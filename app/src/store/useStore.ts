@@ -294,6 +294,11 @@ import { beginMemoryReviewTurn, cancelMemoryReviews } from '@/lib/memoryReviewDe
 import { buildMemoryReviewMessages, preemptReviewBackground } from '@/runtime/memory/review';
 import { renderKnowledgeBaseContextForPrompt } from '@/lib/knowledgeBase';
 import {
+  buildTamiSkillInstruction,
+  resolveTamiSkillPromptBlock,
+} from '@/lib/tamiSkill';
+import { loadTamiSettings, tamiSettingsReady } from '@/lib/tamiSettings';
+import {
   MEMORY_WRITE_INSTRUCTION,
   parseMemoryWrites,
   stripMemoryWrites,
@@ -7584,6 +7589,19 @@ ${previousReply.slice(0, 4000)}
         // model tends to narrate "我开了一个子会话" and then run the work in the
         // parent — the exact regression this protocol exists to fix.
         const spawnForced = userExplicitlyRequestedSpawn(turnText);
+        const tamiSettings = loadTamiSettings();
+        const tamiCheckManifest = tamiSettingsReady(tamiSettings);
+        const tamiSkillBlock = tamiSettings.enabled
+          ? await resolveTamiSkillPromptBlock({
+              prompt: turnText,
+              workspacePath: workspaceRootPath,
+              compact: false,
+              checkManifest: tamiCheckManifest,
+            }).catch(() => '')
+          : '';
+        const tamiSkillCompactBlock = tamiSkillBlock
+          ? buildTamiSkillInstruction(true)
+          : '';
         const chatSystem = [
           SIMPLE_CHAT_SYSTEM,
           languageAdaptationPrompt(state.locale),
@@ -7596,6 +7614,7 @@ ${previousReply.slice(0, 4000)}
           gameExpertBlock,
           simpleAssetCapabilityBlock,
           genInstructionBlock,
+          tamiSkillBlock,
           // Model-driven child sessions. User-gated by default: the model must
           // not spawn on its own (no matter how long the task looks); it may
           // only propose a split and ask first. Explicit user requests are
@@ -7635,6 +7654,7 @@ ${previousReply.slice(0, 4000)}
           // 正好只在需要自动生成的回合占用 argv 预算。
           simpleAssetCapabilityBlock,
           genInstructionBlock,
+          tamiSkillCompactBlock,
           // Argv budget: compact spawn instruction only.
           ch.sessionId ? SPAWN_INSTRUCTION_COMPACT : '',
           ch.sessionId && spawnForced ? SPAWN_FORCED_INSTRUCTION : '',

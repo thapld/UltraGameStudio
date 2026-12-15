@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom';
 import {
   Code2,
+  Columns2,
   ExternalLink,
   FileText,
   FileWarning,
@@ -31,11 +32,19 @@ import { fileSource, registerVisibleSource } from '@/components/temporaryChat/co
 import {
   openLocalPath,
   previewLocalFile,
+  tauriAvailable,
   type LocalFilePreview,
   type WorkspaceChangeFile,
   type WorkspaceChangeLine,
   type WorkspaceChangeLineKind,
 } from '@/lib/tauri';
+import { findAssetByPath } from '@/lib/downloadRegistry';
+import { getDetachedPreviewState } from '@/lib/previewWindow';
+import {
+  extractCompareMetadataFromMeta,
+  isDirectImageSource,
+  type ImageDimensions,
+} from '@/lib/reskinCompare';
 import { useFilePreviewTabs } from '@/store/filePreviewTabs';
 import { cn } from '@/lib/cn';
 import { createObjectUrlFromBase64, revokeObjectUrl } from '@/lib/objectUrl';
@@ -55,6 +64,7 @@ import PdfPreview from './PdfPreview';
 import CopyButton from './CopyButton';
 import { directImagePreviewSource } from './lib/imagePreview';
 import ImagePreviewPane from './ImagePreviewPane';
+import ImageComparePane from './ImageComparePane';
 import PreviewZoomControls from './PreviewZoomControls';
 import { useCtrlWheelZoom, usePreviewZoom } from './lib/previewZoom';
 
@@ -530,6 +540,74 @@ function MarkdownFilePreview({
   </div>;
 }
 
+function ImageCompareToolbar({
+  beforeStatus,
+  beforeError,
+  hasBeforeImage,
+  hasCompareSource,
+  compareViewActive,
+  hasManualCompare,
+  onToggleCompare,
+  onPickCompare,
+  onClearCompare,
+}: {
+  beforeStatus: PreviewState['status'];
+  beforeError?: string;
+  hasBeforeImage: boolean;
+  hasCompareSource: boolean;
+  compareViewActive: boolean;
+  hasManualCompare: boolean;
+  onToggleCompare: () => void;
+  onPickCompare: () => void;
+  onClearCompare: () => void;
+}) {
+  return (
+    <>
+      {beforeStatus === 'loading' && (
+        <span className="ml-2 inline-flex items-center gap-1 text-accent">
+          <Loader2 size={10} className="animate-spin" />加载对比原图中…
+        </span>
+      )}
+      {beforeStatus === 'error' && beforeError && (
+        <span role="status" className="ml-2 text-status-error">
+          对比原图读取失败：{beforeError}
+        </span>
+      )}
+      <div className="ml-auto flex items-center gap-1.5">
+        {hasBeforeImage && (
+          <button
+            type="button"
+            data-preview-compare-toggle="true"
+            onClick={onToggleCompare}
+            className="inline-flex items-center gap-1 rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-dim hover:border-accent hover:text-fg"
+          >
+            <Columns2 size={11} />
+            {compareViewActive ? '单图视图' : 'Before/After 对比'}
+          </button>
+        )}
+        {tauriAvailable() && (
+          <button
+            type="button"
+            onClick={onPickCompare}
+            className="rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-dim hover:border-accent hover:text-fg"
+          >
+            {hasCompareSource ? '更换原图…' : '对比原图…'}
+          </button>
+        )}
+        {hasManualCompare && (
+          <button
+            type="button"
+            onClick={onClearCompare}
+            className="rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-dim hover:border-accent hover:text-fg"
+          >
+            清除对比
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 interface NestedPreviewState {
   ref: FileRef;
   cwd?: string;
@@ -543,6 +621,10 @@ export default function FilePreviewDrawer({
   previewFile = previewLocalFile,
   diffEnabled = false,
   canOpenExternally = true,
+  compareBeforePath,
+  compareBeforeUrl,
+  compareBeforeDimensions,
+  compareAfterDimensions,
   variant = 'overlay',
   overlayContainerRef,
   expandToMain = false,
@@ -558,6 +640,10 @@ export default function FilePreviewDrawer({
   previewFile?: typeof previewLocalFile;
   diffEnabled?: boolean;
   canOpenExternally?: boolean;
+  compareBeforePath?: string | null;
+  compareBeforeUrl?: string | null;
+  compareBeforeDimensions?: ImageDimensions | null;
+  compareAfterDimensions?: ImageDimensions | null;
   variant?: FilePreviewDrawerVariant;
   overlayContainerRef?: RefObject<HTMLElement>;
   expandToMain?: boolean;
@@ -578,6 +664,10 @@ export default function FilePreviewDrawer({
   const [isExpanded, setIsExpanded] = useState(false);
   const [nestedPreview, setNestedPreview] = useState<NestedPreviewState | null>(null);
   const [manualJumpCount, setManualJumpCount] = useState(0);
+  const [manualComparePath, setManualComparePath] = useState<string | null>(null);
+  const [detachedComparePath, setDetachedComparePath] = useState<string | null>(null);
+  const [beforeFileState, setBeforeFileState] = useState<PreviewState>({ status: 'idle' });
+  const [compareViewActive, setCompareViewActive] = useState(false);
   const asideRef = useRef<HTMLElement | null>(null);
   const embeddedPanelRef = useRef<HTMLDivElement | null>(null);
   const { width, onResizeStart } = useResizableWidth({
@@ -593,6 +683,9 @@ export default function FilePreviewDrawer({
 
   useEffect(() => {
     setNestedPreview(null);
+    setManualComparePath(null);
+    setDetachedComparePath(null);
+    setBeforeFileState({ status: 'idle' });
   }, [refPath, customContent]);
 
   useEffect(() => {
@@ -711,6 +804,118 @@ export default function FilePreviewDrawer({
     file?.kind === 'image' ? file.base64 : null,
     file?.kind === 'image' ? file.mime : null,
   );
+  const resolvedTargetPath =
+    file?.path ?? directImageSource ?? (refData ? displayFileRefPath(refData, cwd) : '');
+  const assetCompareMeta = useMemo(() => {
+    const entry = findAssetByPath(resolvedTargetPath);
+    return extractCompareMetadataFromMeta(entry?.meta);
+  }, [resolvedTargetPath]);
+  useEffect(() => {
+    if (
+      variant !== 'main' ||
+      customContent ||
+      compareBeforePath ||
+      compareBeforeUrl ||
+      assetCompareMeta.compareBeforePath ||
+      assetCompareMeta.compareBeforeUrl ||
+      !refPath ||
+      typeof window === 'undefined' ||
+      !tauriAvailable()
+    ) {
+      return;
+    }
+    const previewWindowId = new URLSearchParams(window.location.search).get('previewWindow');
+    if (!previewWindowId) return;
+    let disposed = false;
+    void getDetachedPreviewState(previewWindowId)
+      .then((winState) => {
+        if (disposed) return;
+        const matchingTab = winState.tabs.find(
+          (tab) => tab.payload.kind === 'file' && tab.payload.ref.path === refPath,
+        );
+        if (matchingTab?.payload.kind === 'file' && matchingTab.payload.compareBeforePath) {
+          setDetachedComparePath(matchingTab.payload.compareBeforePath);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [
+    assetCompareMeta.compareBeforePath,
+    assetCompareMeta.compareBeforeUrl,
+    compareBeforePath,
+    compareBeforeUrl,
+    customContent,
+    refPath,
+    variant,
+  ]);
+  const effectiveBeforePath =
+    manualComparePath ??
+    (compareBeforePath?.trim() || null) ??
+    detachedComparePath ??
+    assetCompareMeta.compareBeforePath;
+  const effectiveBeforeUrl = manualComparePath
+    ? null
+    : (compareBeforeUrl?.trim() || null) ?? assetCompareMeta.compareBeforeUrl;
+  const resolvedBeforeDimensions = compareBeforeDimensions ?? assetCompareMeta.originalDimensions;
+  const resolvedAfterDimensions = compareAfterDimensions ?? assetCompareMeta.afterDimensions;
+  const hasCompareSource = Boolean(effectiveBeforeUrl || effectiveBeforePath);
+  useEffect(() => {
+    setCompareViewActive(hasCompareSource);
+  }, [hasCompareSource, refPath]);
+  const isImagePreview = Boolean(!customContent && (directImageSource || file?.kind === 'image'));
+  useEffect(() => {
+    if (!isImagePreview || !effectiveBeforePath || effectiveBeforeUrl || isDirectImageSource(effectiveBeforePath)) {
+      setBeforeFileState({ status: 'idle' });
+      return;
+    }
+    let disposed = false;
+    setBeforeFileState({ status: 'loading' });
+    void previewFile(effectiveBeforePath, { cwd })
+      .then((loaded) => {
+        if (!disposed) setBeforeFileState({ status: 'ready', file: loaded });
+      })
+      .catch((err) => {
+        if (!disposed) setBeforeFileState({ status: 'error', message: errorMessage(err) });
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [cwd, effectiveBeforePath, effectiveBeforeUrl, isImagePreview, previewFile]);
+  const beforeFile = beforeFileState.status === 'ready' ? beforeFileState.file : null;
+  const beforeObjectUrl = useBase64ObjectUrl(
+    beforeFile?.kind === 'image' ? beforeFile.base64 : null,
+    beforeFile?.kind === 'image' ? beforeFile.mime : null,
+  );
+  const beforeImageSrc = useMemo(() => {
+    if (effectiveBeforeUrl) return effectiveBeforeUrl;
+    if (effectiveBeforePath && isDirectImageSource(effectiveBeforePath)) {
+      return effectiveBeforePath.trim();
+    }
+    if (beforeFile?.kind === 'image') {
+      return beforeFile.streamPath ? convertFileSrc(beforeFile.streamPath) : beforeObjectUrl;
+    }
+    return null;
+  }, [beforeFile, beforeObjectUrl, effectiveBeforePath, effectiveBeforeUrl]);
+  const handlePickCompareBefore = useCallback(async () => {
+    if (!tauriAvailable()) return;
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const picked = await open({
+      multiple: false,
+      title: '选择对比原图 (Before)',
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] }],
+    });
+    const selected = typeof picked === 'string' ? picked.trim() : '';
+    if (!selected) return;
+    setManualComparePath(selected);
+    setCompareViewActive(true);
+  }, []);
+  const handleClearCompareBefore = useCallback(() => {
+    setManualComparePath(null);
+    setDetachedComparePath(null);
+    setCompareViewActive(false);
+  }, []);
   const docDir = file?.path ? parentDirectoryPath(file.path) : cwd;
   const linkedPreviewFile = useMemo<typeof previewLocalFile>(() => {
     if (!docDir || !cwd || docDir === cwd) return previewFile;
@@ -905,8 +1110,31 @@ export default function FilePreviewDrawer({
             <div className="flex shrink-0 items-center gap-2 border-b border-border-soft px-3 py-1.5 font-mono text-[10px] text-fg-faint">
               <ImageIcon size={12} />
               {directImageSource.startsWith('data:') ? '嵌入图片' : '远程图片'}
+              <ImageCompareToolbar
+                beforeStatus={beforeFileState.status}
+                beforeError={beforeFileState.status === 'error' ? beforeFileState.message : undefined}
+                hasBeforeImage={Boolean(beforeImageSrc)}
+                hasCompareSource={hasCompareSource}
+                compareViewActive={compareViewActive}
+                hasManualCompare={Boolean(manualComparePath)}
+                onToggleCompare={() => setCompareViewActive((prev) => !prev)}
+                onPickCompare={() => void handlePickCompareBefore()}
+                onClearCompare={handleClearCompareBefore}
+              />
             </div>
-            <ImagePreviewPane src={directImageSource} alt={refData?.basename ?? '图片预览'} />
+            {compareViewActive && beforeImageSrc ? (
+              <ImageComparePane
+                beforeSrc={beforeImageSrc}
+                afterSrc={directImageSource}
+                beforeAlt={assetCompareMeta.compareBeforeLabel ?? '原图 (Before)'}
+                afterAlt={refData?.basename ?? '图片预览'}
+                beforeDimensions={resolvedBeforeDimensions}
+                afterDimensions={resolvedAfterDimensions}
+                onClearCompare={() => setCompareViewActive(false)}
+              />
+            ) : (
+              <ImagePreviewPane src={directImageSource} alt={refData?.basename ?? '图片预览'} />
+            )}
           </div>
         )}
 
@@ -941,11 +1169,34 @@ export default function FilePreviewDrawer({
             <div className="flex shrink-0 items-center gap-2 border-b border-border-soft px-3 py-1.5 font-mono text-[10px] text-fg-faint">
               <ImageIcon size={12} />
               {file.mime} · {formatBytes(file.sizeBytes)}
+              <ImageCompareToolbar
+                beforeStatus={beforeFileState.status}
+                beforeError={beforeFileState.status === 'error' ? beforeFileState.message : undefined}
+                hasBeforeImage={Boolean(beforeImageSrc)}
+                hasCompareSource={hasCompareSource}
+                compareViewActive={compareViewActive}
+                hasManualCompare={Boolean(manualComparePath)}
+                onToggleCompare={() => setCompareViewActive((prev) => !prev)}
+                onPickCompare={() => void handlePickCompareBefore()}
+                onClearCompare={handleClearCompareBefore}
+              />
             </div>
-            <ImagePreviewPane
-              src={file.streamPath ? convertFileSrc(file.streamPath) : (imageUrl ?? '')}
-              alt={file.fileName}
-            />
+            {compareViewActive && beforeImageSrc ? (
+              <ImageComparePane
+                beforeSrc={beforeImageSrc}
+                afterSrc={file.streamPath ? convertFileSrc(file.streamPath) : (imageUrl ?? '')}
+                beforeAlt={assetCompareMeta.compareBeforeLabel ?? '原图 (Before)'}
+                afterAlt={file.fileName}
+                beforeDimensions={resolvedBeforeDimensions}
+                afterDimensions={resolvedAfterDimensions}
+                onClearCompare={() => setCompareViewActive(false)}
+              />
+            ) : (
+              <ImagePreviewPane
+                src={file.streamPath ? convertFileSrc(file.streamPath) : (imageUrl ?? '')}
+                alt={file.fileName}
+              />
+            )}
           </div>
         )}
 

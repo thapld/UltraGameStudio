@@ -2168,15 +2168,11 @@ fn convert_assistant_blocks(blocks: &[Value], out: &mut Vec<Value>) {
     }
 
     if !tool_calls.is_empty() {
-        // OpenAI: assistant with tool_calls; content may be null.
-        let content_val: Value = if text.is_empty() {
-            Value::Null
-        } else {
-            Value::String(text)
-        };
+        // OpenAI-compatible gateways reject `content: null` on assistant
+        // messages with `tool_calls`; emit `""` when text is empty (D-011).
         out.push(json!({
             "role": "assistant",
-            "content": content_val,
+            "content": text,
             "tool_calls": tool_calls,
         }));
     } else {
@@ -3599,5 +3595,29 @@ mod tests {
         let usage = &first(&events, "message_start")["message"]["usage"];
         assert_eq!(usage["cache_creation_input_tokens"], 0);
         assert_eq!(usage["cache_read_input_tokens"], 0);
+    }
+
+    #[test]
+    fn anthropic_tool_use_emits_empty_string_content_instead_of_null() {
+        let body = json!({
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "read_file",
+                        "input": { "path": "a.txt" }
+                    }]
+                }
+            ]
+        });
+        let out = anthropic_to_openai_body(&body, "gpt-x");
+        let msgs = out["messages"].as_array().unwrap();
+        assert_eq!(msgs[0]["role"], "assistant");
+        assert_eq!(msgs[0]["content"], json!(""));
+        assert!(!msgs[0]["content"].is_null());
+        assert_eq!(msgs[0]["tool_calls"][0]["id"], "toolu_1");
+        assert_eq!(msgs[0]["tool_calls"][0]["function"]["name"], "read_file");
     }
 }

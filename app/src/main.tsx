@@ -11,6 +11,7 @@ import { installQuitFlushHandler, registerQuitFlushTask } from "@/lib/quitFlush"
 import { flushComposerDraftsOnQuit } from "@/store/composerDraftPersistence";
 import { initializeGenerationSettingsStore } from "@/lib/generationSettingsStore";
 import { initializeGatewayConfigStore } from "@/lib/gatewayConfig";
+import { initializeTamiSettings } from "@/lib/tamiSettings";
 import { initializeApiConfigStore, syncGatewayFromProviders } from "@/lib/apiConfig";
 import { initializePersonalInstructionsStore } from "@/lib/composerStorage";
 import { refreshModelPricing } from "@/lib/modelPricing";
@@ -29,6 +30,7 @@ async function bootstrap(): Promise<void> {
   await Promise.all([
     initializeGenerationSettingsStore(),
     initializeGatewayConfigStore(),
+    initializeTamiSettings(),
   ]);
   await initializeApiConfigStore();
   // 用权威的 providers 数据重建网关镜像，修复 modelGateway.v1.json 与

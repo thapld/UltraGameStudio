@@ -47,7 +47,8 @@
     "resources": {
       "../cli/dist/ugs.mjs": "cli/ugs.mjs",
       "../cli/dist/ugs-messaging.mjs": "cli/ugs-messaging.mjs",
-      "../cli/ugs-job.mjs": "cli/ugs-job.mjs"
+      "../cli/ugs-job.mjs": "cli/ugs-job.mjs",
+      "resources/skills/tami-reskin/SKILL.md": "skills/tami-reskin/SKILL.md"
     },
     "android": {
       "debugApplicationIdSuffix": ".debug"

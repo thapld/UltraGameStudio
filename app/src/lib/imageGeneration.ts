@@ -16,6 +16,7 @@ export type BuiltInImageProviderId =
   | 'local-vllm-image'
   | 'openai-image'
   | 'openai-compatible-image-router'
+  | 'flow-router'
   | 'google-gemini-image'
   | 'google-imagen'
   | 'bfl-flux'
@@ -147,12 +148,20 @@ export interface ImageGenerationResult {
   model: string;
   prompt: string;
   images: string[];
+  removeBackground?: boolean;
 }
 
 export interface ImageGenerationRequest {
   prompt: string;
   providerId?: ImageProviderId;
   model?: string;
+  referenceImages?: string[];
+  width?: number;
+  height?: number;
+  size?: string;
+  n?: number;
+  removeBackground?: boolean;
+  reskinMode?: boolean;
   signal?: AbortSignal;
 }
 
@@ -361,6 +370,28 @@ export const IMAGE_PROVIDERS: ImageProviderDefinition[] = [
     endpointPlaceholder: '粘贴 OpenAI-compatible /v1 Base URL',
     keyPlaceholder: 'API Key',
     note: '通用图片聚合/代理入口。用于 Midjourney、Jimeng、Banana、Qwen 等非官方或聚合商别名；需填写支持 /images/generations 的 Base URL。',
+  },
+  {
+    id: 'flow-router',
+    label: 'Flow Router (VPS)',
+    category: 'commercial',
+    apiKind: 'openai-images',
+    defaultModel: 'gemini-3-pro-image-preview',
+    models: [
+      'gemini-3-pro-image-preview',
+      'gemini-2.5-flash-image-preview',
+      'gpt-image-1',
+      'gpt-image-1.5',
+      'flux-kontext-pro',
+    ],
+    needsKey: true,
+    local: false,
+    defaultBaseUrl: '',
+    supportsBaseUrl: true,
+    endpointPlaceholder: 'https://your-flow-router.example.com/v1',
+    keyLabel: 'Flow Router Token',
+    keyPlaceholder: 'Bearer token / API key',
+    note: 'OpenAI-compatible VPS image gateway (/v1/models, /v1/images/generations, /v1/images/edits). Supports reference-image reskin with locked layout/dimensions and removeBackground=false.',
   },
   {
     id: 'google-gemini-image',
@@ -729,6 +760,80 @@ function imageDataUrl(data: string, mimeType = 'image/png'): string {
   const trimmed = data.trim();
   if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('data:')) return trimmed;
   return `data:${mimeType};base64,${trimmed}`;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    return new Blob([dataUrl], { type: 'application/octet-stream' });
+  }
+  const meta = dataUrl.slice(5, commaIdx);
+  const payload = dataUrl.slice(commaIdx + 1);
+  const mimeType = meta.split(';')[0] || 'image/png';
+  if (/;base64/i.test(meta)) {
+    const binary = atob(payload);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mimeType });
+  }
+  return new Blob([decodeURIComponent(payload)], { type: mimeType });
+}
+
+function resolveImageSize(
+  request: Pick<ImageGenerationRequest, 'width' | 'height' | 'size'>,
+): string {
+  const explicit = request.size?.trim();
+  if (explicit && /^\d+x\d+$/i.test(explicit)) return explicit;
+  if (
+    typeof request.width === 'number' &&
+    Number.isFinite(request.width) &&
+    request.width > 0 &&
+    typeof request.height === 'number' &&
+    Number.isFinite(request.height) &&
+    request.height > 0
+  ) {
+    return `${Math.round(request.width)}x${Math.round(request.height)}`;
+  }
+  return '1024x1024';
+}
+
+function resolveImageCount(n?: number): number {
+  return typeof n === 'number' && Number.isFinite(n) && n >= 1
+    ? Math.round(n)
+    : 1;
+}
+
+/**
+ * Resolve effective auto-background-removal flag.
+ * Tami reskin (`flow-router` or `reskinMode`) hard-locks `removeBackground: false`
+ * so sprite sheets, texture atlases, and original alpha semantics are preserved.
+ */
+export function resolveImageRemoveBackground(
+  providerId: ImageProviderId,
+  request: Pick<
+    ImageGenerationRequest,
+    'removeBackground' | 'reskinMode' | 'referenceImages'
+  >,
+): boolean {
+  if (providerId === 'flow-router' || request.reskinMode === true) {
+    return false;
+  }
+  if (
+    (request.referenceImages?.length ?? 0) > 0 &&
+    request.removeBackground === false
+  ) {
+    return false;
+  }
+  return request.removeBackground === true;
+}
+
+function buildReskinEditPrompt(prompt: string, size: string): string {
+  const trimmed = prompt.trim();
+  const lockDirective = `[Layout & Dimension Lock: Preserve the exact layout, composition, silhouette framing, aspect ratio, and ${size} dimensions of the reference image(s). Do not remove or alter background alpha automatically (removeBackground=false).]`;
+  if (trimmed.includes('Layout & Dimension Lock:')) return trimmed;
+  return trimmed ? `${trimmed}\n\n${lockDirective}` : lockDirective;
 }
 
 export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
@@ -1111,13 +1216,35 @@ export async function generateImage(
   const provider = imageProviderById(providerId, settings);
   const prompt = stripImageCommand(request.prompt);
   const model = request.model?.trim() || imageProviderModel(providerId, settings);
-  const images = await generateWithProvider(providerId, prompt, model, settings, request.signal);
+  const effectiveRemoveBackground = resolveImageRemoveBackground(
+    providerId,
+    request,
+  );
+  const images = await generateWithProvider(
+    providerId,
+    prompt,
+    model,
+    settings,
+    request.signal,
+    {
+      ...request,
+      removeBackground: effectiveRemoveBackground,
+    },
+  );
+  const includeRemoveBackground =
+    providerId === 'flow-router' ||
+    request.reskinMode === true ||
+    (request.referenceImages?.length ?? 0) > 0 ||
+    request.removeBackground !== undefined;
   return {
     providerId,
     providerLabel: provider.label,
     model,
     prompt,
     images,
+    ...(includeRemoveBackground
+      ? { removeBackground: effectiveRemoveBackground }
+      : {}),
   };
 }
 
@@ -1127,6 +1254,7 @@ async function generateWithProvider(
   model: string,
   settings: ImageGenerationSettings,
   signal?: AbortSignal,
+  request?: ImageGenerationRequest,
 ): Promise<string[]> {
   switch (imageProviderById(providerId, settings).apiKind) {
     case 'cloudflare':
@@ -1139,7 +1267,7 @@ async function generateWithProvider(
       return generateSiliconFlow(providerId, prompt, model, settings, signal);
     case 'openai-images':
     case 'zhipu-openai':
-      return generateOpenAiImages(providerId, prompt, model, settings, signal);
+      return generateOpenAiImages(providerId, prompt, model, settings, signal, request);
     case 'google-gemini-image':
       return generateGoogleGeminiImage(providerId, prompt, model, settings, signal);
     case 'google-imagen':
@@ -1273,22 +1401,91 @@ async function generateOpenAiImages(
   model: string,
   settings: ImageGenerationSettings,
   signal?: AbortSignal,
+  request?: ImageGenerationRequest,
 ): Promise<string[]> {
   const provider = imageProviderById(providerId, settings);
   const apiKey = settings.providerKeys[providerId]?.trim();
   if (provider.needsKey && !apiKey) throw new Error(`${provider.label} API key is missing.`);
+  const baseUrl = imageProviderBaseUrl(providerId, settings);
+  const size = resolveImageSize(request ?? {});
+  const n = resolveImageCount(request?.n);
+  const referenceImages = (request?.referenceImages ?? [])
+    .map((img) => img.trim())
+    .filter(Boolean)
+    .map((img) => imageDataUrl(img));
+
+  if (referenceImages.length > 0) {
+    const editsUrl = `${baseUrl}/images/edits`;
+    const editPrompt = buildReskinEditPrompt(prompt, size);
+    const jsonHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (apiKey) jsonHeaders.Authorization = `Bearer ${apiKey}`;
+
+    let response = await tauriFetch(editsUrl, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        model,
+        prompt: editPrompt,
+        images: referenceImages,
+        size,
+        n,
+      }),
+      signal,
+    });
+
+    if (response.status === 415) {
+      const form = new FormData();
+      form.append('model', model);
+      form.append('prompt', editPrompt);
+      form.append('size', size);
+      form.append('n', String(n));
+      const fieldName = referenceImages.length === 1 ? 'image' : 'image[]';
+      referenceImages.forEach((src, index) => {
+        if (src.startsWith('data:')) {
+          form.append(fieldName, dataUrlToBlob(src), `reference-${index}.png`);
+        } else {
+          form.append(fieldName, src);
+        }
+      });
+      const multipartHeaders: Record<string, string> = {};
+      if (apiKey) multipartHeaders.Authorization = `Bearer ${apiKey}`;
+      if (tauriAvailable()) {
+        const encoded = new Response(form);
+        const contentType = encoded.headers.get('content-type');
+        if (contentType) multipartHeaders['Content-Type'] = contentType;
+        const bodyBytes = new Uint8Array(await encoded.arrayBuffer());
+        response = await tauriFetch(editsUrl, {
+          method: 'POST',
+          headers: multipartHeaders,
+          body: bodyBytes,
+          signal,
+        });
+      } else {
+        response = await tauriFetch(editsUrl, {
+          method: 'POST',
+          headers: multipartHeaders,
+          body: form,
+          signal,
+        });
+      }
+    }
+    return imagesFromResponse(response);
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await tauriFetch(`${imageProviderBaseUrl(providerId, settings)}/images/generations`, {
+  const response = await tauriFetch(`${baseUrl}/images/generations`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
       model,
       prompt,
-      n: 1,
-      size: '1024x1024',
+      n,
+      size,
       response_format: 'url',
     }),
     signal,

@@ -384,7 +384,11 @@ function modelListUrls(
   if (!base) return [];
   const urls = [`${base}/models`];
 
-  if (transport === 'anthropic') {
+  if (transport === 'openai') {
+    if (!/\/v\d+(?:beta)?$/i.test(base) && !/\/models$/i.test(base)) {
+      urls.push(`${base}/v1/models`);
+    }
+  } else {
     const anthropicTrimmed = base.replace(/\/anthropic$/i, '');
     if (anthropicTrimmed !== base) urls.push(`${anthropicTrimmed}/v1/models`);
     const origin = endpointOrigin(base);

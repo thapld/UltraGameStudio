@@ -1,11 +1,19 @@
 import type { RuntimeAdapterId } from '@/lib/adapters';
-import { canUseProviderDirectTransport } from '@/lib/apiConfig';
+import {
+  canUseProviderDirectTransport,
+  isProviderBaseUrlLocal,
+} from '@/lib/apiConfig';
 import {
   isRemoteSettingsProfile,
   readSettingsRaw,
   type SettingsProfileOptions,
   writeSettingsRaw,
 } from '@/lib/generationSettingsStore';
+import { completeAnthropic } from '@/lib/modelGateway/adapters/anthropic';
+import {
+  completeOpenAICompatible,
+  resolveChatCompletionsEndpoint,
+} from '@/lib/modelGateway/adapters/openaiCompatible';
 import type {
   GatewayTransport,
   ResolvedGatewayRoute,
@@ -520,13 +528,15 @@ export function visionProviderReady(
 ): boolean {
   const provider = visionProviderById(id, settings);
   const apiKey = settings.providerKeys[id]?.trim();
+  const baseUrl = visionProviderBaseUrl(id, settings);
+  if (!baseUrl) return false;
   const localConfigured =
     !provider.local ||
     settings.preferredProviderId === id ||
     !!settings.providerBaseUrls[id]?.trim() ||
     !!settings.providerModels[id]?.trim();
   if (!localConfigured) return false;
-  return canUseProviderDirectTransport(apiKey, visionProviderBaseUrl(id, settings)) &&
+  return canUseProviderDirectTransport(apiKey, baseUrl) &&
     (!provider.needsKey || !!apiKey || provider.local);
 }
 
@@ -585,4 +595,138 @@ export function resolveVisionModelRoute(
     label: `${provider.label} · ${model}`,
     source: 'global',
   };
+}
+
+export interface TestVisionProviderConnectionInput {
+  providerId?: VisionProviderId;
+  settings?: VisionModelSettings;
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  apiKind?: VisionProviderApiKind;
+  needsKey?: boolean;
+  local?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface VisionConnectionTestResult {
+  ok: boolean;
+  endpoint: string;
+  model: string;
+  reply?: string;
+  error?: string;
+}
+
+function resolveAnthropicMessagesEndpoint(baseUrl: string): string {
+  const raw = baseUrl.trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  if (raw.endsWith('/messages')) return raw;
+  if (/\/v\d+(?:beta)?$/i.test(raw)) return `${raw}/messages`;
+  return `${raw}/v1/messages`;
+}
+
+/**
+ * Test a Vision/VLM provider connection directly against its configured
+ * `baseUrl` (never validating keys against `api.openai.com`).
+ */
+export async function testVisionProviderConnection(
+  input: TestVisionProviderConnectionInput,
+): Promise<VisionConnectionTestResult> {
+  const settings = input.settings ?? loadVisionModelSettings();
+  const provider = input.providerId
+    ? visionProviderById(input.providerId, settings)
+    : undefined;
+  const baseUrl = (
+    input.baseUrl ??
+    (input.providerId ? visionProviderBaseUrl(input.providerId, settings) : '')
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const apiKey = (
+    input.apiKey ??
+    (input.providerId ? settings.providerKeys[input.providerId] : '') ??
+    ''
+  ).trim();
+  const model =
+    (
+      input.model ??
+      (input.providerId ? visionProviderModel(input.providerId, settings) : '')
+    ).trim() || 'vision-model';
+  const apiKind = input.apiKind ?? provider?.apiKind ?? 'openai-compatible';
+  const local = input.local ?? provider?.local ?? isProviderBaseUrlLocal(baseUrl);
+  const needsKey = input.needsKey ?? provider?.needsKey ?? !local;
+
+  if (!baseUrl) {
+    return { ok: false, endpoint: '', model, error: 'NO_BASE_URL' };
+  }
+
+  const endpoint =
+    apiKind === 'anthropic'
+      ? resolveAnthropicMessagesEndpoint(baseUrl)
+      : resolveChatCompletionsEndpoint(baseUrl);
+
+  if (
+    !canUseProviderDirectTransport(apiKey || undefined, baseUrl) ||
+    (needsKey && !apiKey && !local)
+  ) {
+    return { ok: false, endpoint, model, error: 'NO_API_KEY' };
+  }
+
+  const adapter = routeAdapter(apiKind);
+  const transport = routeTransport(apiKind);
+  const providerTag = input.providerId ? `vision:${input.providerId}` : 'vision:custom';
+  const route: ResolvedGatewayRoute = {
+    selection: {
+      adapter,
+      modelClass: model,
+      providerId: providerTag,
+      channelId: 'vision',
+    },
+    adapter,
+    modelClass: model,
+    model,
+    providerId: providerTag,
+    providerName: provider?.label ?? 'Custom VLM',
+    channelId: 'vision',
+    channelName: 'Vision/VLM',
+    transport,
+    mode: 'direct',
+    apiKey: apiKey || undefined,
+    baseUrl,
+    label: `${provider?.label ?? 'Custom VLM'} · ${model}`,
+    source: 'global',
+  };
+
+  try {
+    const reply =
+      apiKind === 'anthropic'
+        ? await completeAnthropic({
+            route,
+            system: '',
+            userContent: 'Reply with OK.',
+            maxTokens: 16,
+            signal: input.signal,
+          })
+        : await completeOpenAICompatible({
+            route,
+            system: '',
+            userContent: 'Reply with OK.',
+            maxTokens: 16,
+            stream: false,
+            signal: input.signal,
+          });
+    return {
+      ok: true,
+      endpoint,
+      model,
+      reply: reply.trim(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      endpoint,
+      model,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }

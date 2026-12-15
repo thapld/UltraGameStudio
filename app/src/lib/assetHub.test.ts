@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
-import { __resetAssetsForTest, getAssets, initializeAssetIndex, flushAssetIndex, linkKnownAssetsToNearestMessages, linkManagedAssetsFromMessageText, linkModifiedAssetsFromMessage, mergeCachedAssetsFromDisk, registerAsset, removeAsset, updateAssetDetails, markAssetDone } from './downloadRegistry';
-import { filterHubAssets } from './assetHubModel';
+import { __resetAssetsForTest, findAssetByPath, getAssets, initializeAssetIndex, flushAssetIndex, linkKnownAssetsToNearestMessages, linkManagedAssetsFromMessageText, linkModifiedAssetsFromMessage, mergeCachedAssetsFromDisk, registerAsset, removeAsset, updateAssetDetails, markAssetDone } from './downloadRegistry';
+import { buildCompareMetaPatch, filterHubAssets, hasAssetCompareSource, readAssetCompareMeta } from './assetHubModel';
 import { readAssetIndex, writeAssetIndex, type AssetIndexIO } from './assetIndex';
 import { regenerateAsset } from './assetReuse';
 import { saveAssetCopy } from './assetCopy';
@@ -138,5 +138,59 @@ describe('产物另存', () => {
     await saveAssetCopy(source, { ...io, choose: async () => null });
     await expect(saveAssetCopy(source, { ...io, choose: async () => source })).rejects.toThrow('不同的目标文件');
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('Before/After 对比元数据索引', () => {
+  it('支持保存、查找并清除 compareBeforePath 与尺寸元数据且跨刷新保留', async () => {
+    const { io } = memory();
+    const id = registerAsset({
+      kind: 'sprite',
+      source: 'generated',
+      status: 'success',
+      localPath: 'E:\\Game\\reskin\\hero_sheet.png',
+      meta: buildCompareMetaPatch({
+        compareBeforePath: 'E:/Game/orig/hero_sheet.png',
+        originalDimensions: { width: 512, height: 512 },
+        afterDimensions: { width: 512, height: 512 },
+      }),
+    });
+    await initializeAssetIndex(io);
+    await flushAssetIndex();
+
+    const found = findAssetByPath('e:/game/reskin/hero_sheet.png');
+    expect(found?.id).toBe(id);
+    expect(hasAssetCompareSource(found!)).toBe(true);
+    expect(readAssetCompareMeta(found!)).toEqual({
+      compareBeforePath: 'E:/Game/orig/hero_sheet.png',
+      compareBeforeUrl: null,
+      compareBeforeLabel: 'hero_sheet.png',
+      originalDimensions: { width: 512, height: 512 },
+      afterDimensions: { width: 512, height: 512 },
+    });
+
+    // Update dimensions via updateAssetDetails without losing compareBeforePath
+    updateAssetDetails(id, {
+      meta: buildCompareMetaPatch({ afterDimensions: { width: 500, height: 512 } }),
+    });
+    await flushAssetIndex();
+    __resetAssetsForTest();
+    await initializeAssetIndex(io);
+    await flushAssetIndex();
+
+    const reloaded = findAssetByPath('E:/Game/reskin/hero_sheet.png');
+    expect(readAssetCompareMeta(reloaded!)).toEqual({
+      compareBeforePath: 'E:/Game/orig/hero_sheet.png',
+      compareBeforeUrl: null,
+      compareBeforeLabel: 'hero_sheet.png',
+      originalDimensions: { width: 512, height: 512 },
+      afterDimensions: { width: 500, height: 512 },
+    });
+
+    // Clear compareBeforePath cleanly
+    updateAssetDetails(reloaded!.id, {
+      meta: buildCompareMetaPatch({ compareBeforePath: null }),
+    });
+    expect(hasAssetCompareSource(findAssetByPath('E:/Game/reskin/hero_sheet.png')!)).toBe(false);
   });
 });

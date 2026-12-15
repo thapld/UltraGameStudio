@@ -265,8 +265,7 @@ impl ToolRound {
                 json!({"role":"user","content":results}),
             ]
         } else {
-            let mut assistant =
-                json!({"role":"assistant", "content":(!text.is_empty()).then_some(text)});
+            let mut assistant = json!({"role":"assistant", "content": text});
             if let Some(reasoning) = self.reasoning {
                 assistant["reasoning_content"] = json!(reasoning);
             }
@@ -361,4 +360,48 @@ fn index(value: &Value) -> Result<usize, String> {
         .filter(|index| *index < MAX_TOOL_INDEX as u64)
         .map(|index| index as usize)
         .ok_or_else(|| "渠道返回的内容区块序号无效".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn openai_tool_calls_emit_empty_string_content_instead_of_null() {
+        let dir = std::env::temp_dir().join(format!(
+            "ugs-temp-chat-tools-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let project = project::Project::new(dir.clone());
+
+        let mut round = ToolRound::default();
+        round
+            .capture(&json!({
+                "choices": [{
+                    "delta": {
+                        "tool_calls": [{
+                            "index": 0,
+                            "id": "call_1",
+                            "function": {
+                                "name": "list_project_files",
+                                "arguments": "{}"
+                            }
+                        }]
+                    },
+                    "finish_reason": "tool_calls"
+                }]
+            }))
+            .unwrap();
+
+        let messages = round.execute(ChatProtocol::OpenAi, String::new(), &project);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(messages[0]["role"], "assistant");
+        assert_eq!(messages[0]["content"], json!(""));
+        assert!(!messages[0]["content"].is_null());
+        assert_eq!(messages[0]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(messages[1]["role"], "tool");
+        assert_eq!(messages[1]["tool_call_id"], "call_1");
+    }
 }

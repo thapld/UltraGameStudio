@@ -178,6 +178,7 @@ describe('image generation settings and routing', () => {
     expect(commercial).toEqual([
       'openai-image',
       'openai-compatible-image-router',
+      'flow-router',
       'google-gemini-image',
       'google-imagen',
       'bfl-flux',
@@ -402,5 +403,173 @@ describe('image generation settings and routing', () => {
         method: 'POST',
       }),
     );
+  });
+});
+
+describe('flow-router preset and /images/edits reskin', () => {
+  it('registers flow-router in IMAGE_PROVIDERS and requires baseUrl + Bearer key', () => {
+    const def = imageProviderById('flow-router');
+    expect(def.id).toBe('flow-router');
+    expect(def.needsKey).toBe(true);
+    expect(def.supportsBaseUrl).toBe(true);
+    expect(
+      imageProviderReady('flow-router', {
+        ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router': 'fr-token' },
+      }),
+    ).toBe(false);
+    expect(
+      imageProviderReady('flow-router', {
+        ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router': 'fr-token' },
+        providerBaseUrls: { 'flow-router': 'https://vps.example.com/v1' },
+      }),
+    ).toBe(true);
+  });
+
+  it('calls POST {baseUrl}/images/generations when no referenceImages are provided', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ url: 'https://cdn.example.com/generated.png' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const result = await generateImage(
+      {
+        prompt: 'fantasy chest icon',
+        providerId: 'flow-router',
+        model: 'gemini-3-pro-image-preview',
+        width: 512,
+        height: 512,
+      },
+      {
+        ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router': 'fr-secret-token' },
+        providerBaseUrls: { 'flow-router': 'https://vps.example.com/v1/' },
+      },
+    );
+
+    expect(result.images).toEqual(['https://cdn.example.com/generated.png']);
+    expect(result.removeBackground).toBe(false);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://vps.example.com/v1/images/generations',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer fr-secret-token',
+          'Content-Type': 'application/json',
+        }),
+      }),
+    );
+  });
+
+  it('calls POST {baseUrl}/images/edits with JSON images[], WxH size, layout lock, and locked removeBackground=false', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ b64_json: 'reskinnedBase64==' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const result = await generateImage(
+      {
+        prompt: 'reskin wooden shield into neon sci-fi shield',
+        providerId: 'flow-router',
+        model: 'gemini-3-pro-image-preview',
+        referenceImages: ['data:image/png;base64,iVBORw0KGgo='],
+        width: 1024,
+        height: 512,
+        n: 1,
+        removeBackground: true, // must be forced to false for flow-router
+      },
+      {
+        ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router': 'fr-secret-token' },
+        providerBaseUrls: { 'flow-router': 'https://vps.example.com/v1' },
+      },
+    );
+
+    expect(result.removeBackground).toBe(false);
+    expect(result.images).toEqual(['data:image/png;base64,reskinnedBase64==']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://vps.example.com/v1/images/edits');
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toEqual(
+      expect.objectContaining({
+        Authorization: 'Bearer fr-secret-token',
+        'Content-Type': 'application/json',
+      }),
+    );
+    const body = JSON.parse(String(init?.body)) as {
+      model: string;
+      prompt: string;
+      images: string[];
+      size: string;
+      n: number;
+    };
+    expect(body.model).toBe('gemini-3-pro-image-preview');
+    expect(body.images).toEqual(['data:image/png;base64,iVBORw0KGgo=']);
+    expect(body.size).toBe('1024x512');
+    expect(body.n).toBe(1);
+    expect(body.prompt).toContain('reskin wooden shield into neon sci-fi shield');
+    expect(body.prompt).toContain('1024x512');
+    expect(body.prompt).toContain('removeBackground=false');
+  });
+
+  it('automatically falls back to multipart/form-data when /images/edits returns HTTP 415', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response('Unsupported Media Type', { status: 415 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ url: 'https://cdn.example.com/multipart-ok.png' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+
+    const result = await generateImage(
+      {
+        prompt: 'reskin potion bottle',
+        providerId: 'flow-router',
+        referenceImages: ['data:image/png;base64,iVBORw0KGgo='],
+        width: 512,
+        height: 512,
+      },
+      {
+        ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router': 'fr-token' },
+        providerBaseUrls: { 'flow-router': 'https://vps.example.com/v1' },
+      },
+    );
+
+    expect(result.images).toEqual(['https://cdn.example.com/multipart-ok.png']);
+    expect(result.removeBackground).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://vps.example.com/v1/images/edits',
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'https://vps.example.com/v1/images/edits',
+    );
+    const fallbackInit = fetchMock.mock.calls[1][1];
+    expect(fallbackInit?.body).toBeInstanceOf(FormData);
+    const form = fallbackInit?.body as FormData;
+    expect(form.get('model')).toBe('gemini-3-pro-image-preview');
+    expect(form.get('size')).toBe('512x512');
+    expect(form.get('n')).toBe('1');
+    expect(form.get('image')).toBeInstanceOf(Blob);
+    expect(fallbackInit?.headers).toEqual({
+      Authorization: 'Bearer fr-token',
+    });
   });
 });

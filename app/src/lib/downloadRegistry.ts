@@ -292,6 +292,7 @@ function deduplicateAssets(list: AssetEntry[]): AssetEntry[] {
       workspaceId: old.workspaceId ?? entry.workspaceId,
       favorite: old.favorite || entry.favorite,
       tags: [...new Set([...(old.tags ?? []), ...(entry.tags ?? [])])],
+      meta: entry.meta || old.meta ? { ...entry.meta, ...old.meta } : undefined,
       events: [...events.values()].sort((a, b) => b.at - a.at),
     });
   }
@@ -981,11 +982,53 @@ export function linkModifiedAssetsFromMessage(input: {
   linkLocalAssetsToMessages(links);
 }
 
-export function updateAssetDetails(id: string, patch: Pick<AssetEntry, 'favorite' | 'tags' | 'availability' | 'sessionTitle'>): void {
+function mergeAssetMeta(
+  current: Record<string, unknown> | undefined,
+  patch: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!patch) return current;
+  const merged: Record<string, unknown> = { ...(current ?? {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete merged[key];
+    else merged[key] = value;
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+export function findAssetByPath(targetPath: string | null | undefined): AssetEntry | null {
+  const trimmed = targetPath?.trim();
+  if (!trimmed) return null;
+  hydrate();
+  const targetKey = pathKey(trimmed);
+  return (
+    entries.find(
+      (entry) =>
+        (entry.localPath && pathKey(entry.localPath) === targetKey) ||
+        entry.remoteUrl === trimmed,
+    ) ?? null
+  );
+}
+
+export function updateAssetDetails(
+  id: string,
+  patch: Pick<AssetEntry, 'favorite' | 'tags' | 'availability' | 'sessionTitle' | 'meta'>,
+): void {
   hydrate();
   id = canonicalAssetId(id);
-  commit(entries.map(entry => entry.id === id ? { ...entry, ...patch,
-    ...(patch.tags ? { tags: [...new Set(patch.tags.map(tag => tag.trim()).filter(Boolean))] } : {}) } : entry));
+  commit(
+    entries.map((entry) =>
+      entry.id === id
+        ? {
+            ...entry,
+            ...patch,
+            ...(patch.meta ? { meta: mergeAssetMeta(entry.meta, patch.meta) } : {}),
+            ...(patch.tags
+              ? { tags: [...new Set(patch.tags.map((tag) => tag.trim()).filter(Boolean))] }
+              : {}),
+          }
+        : entry,
+    ),
+  );
 }
 
 export function linkKnownManagedAssetsFromMessageText(input: {

@@ -36,10 +36,11 @@ Ghost_of_Yotei_CN/
 tmp_icon/
 
 # Published docs and notes
-/docs/
+/docs/*
+!/docs/specs/
+!/docs/specs/**
 /pencil/
 /tasks/
-/AGENTS.md
 /CLAUDE.md
 
 # Environment and local secrets

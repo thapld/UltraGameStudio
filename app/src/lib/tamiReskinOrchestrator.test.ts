@@ -1,0 +1,445 @@
+import { describe, expect, it, vi } from 'vitest';
+import { TamiClient } from './tamiClient';
+import { ReskinCostGuardError } from './reskinCostGuard';
+import {
+  TamiReskinOrchestrator,
+  createMemoryReskinFs,
+  type TamiReskinManifest,
+} from './tamiReskinOrchestrator';
+import { getAssets, __resetDownloadsForTest } from './downloadRegistry';
+import { extractCompareMetadataFromMeta } from './reskinCompare';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const TINY_PNG_BYTES = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0,
+  0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84, 120,
+  156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68,
+  174, 66, 96, 130,
+]);
+
+const TINY_PNG_DATA_URL = `data:image/png;base64,${Buffer.from(TINY_PNG_BYTES).toString('base64')}`;
+
+describe('TamiReskinOrchestrator end-to-end', () => {
+  it('runs pull -> extractStyle -> pilot -> Cost Guard -> batch + Auto-QA -> Asset Hub Compare -> CoW clone Draft publish (never activates) and itemUpload backup', async () => {
+    __resetDownloadsForTest();
+    const fs = createMemoryReskinFs();
+    const calls: Array<{ url: string; method: string; auth: boolean }> = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const headers = new Headers(init?.headers);
+      calls.push({ url, method, auth: headers.has('Authorization') });
+
+      if (url.endsWith('/api/v1/admin/art/active?game=hero-clash')) {
+        return jsonResponse({
+          success: true,
+          data: { setId: 'active-set-1', status: 'active', name: 'Original' },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/active-set-1/slots')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: [
+              {
+                key: 'icon',
+                present: true,
+                bytes: TINY_PNG_BYTES.byteLength,
+                actualW: 512,
+                actualH: 512,
+                wantW: 512,
+                wantH: 512,
+                sha256: 'sha-icon',
+                kind: 'required',
+                custom: false,
+                previewUrl: '/a/active-set-1/icon.png',
+              },
+              {
+                key: 'logo',
+                present: true,
+                bytes: TINY_PNG_BYTES.byteLength,
+                actualW: 1024,
+                actualH: 512,
+                wantW: 1024,
+                wantH: 512,
+                sha256: 'sha-logo',
+                kind: 'required',
+                custom: false,
+                previewUrl: '/a/active-set-1/logo.png',
+              },
+              {
+                key: 'splash',
+                present: false,
+                bytes: 0,
+                wantW: 1080,
+                wantH: 1920,
+                previewUrl: null,
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith('/a/active-set-1/icon.png') || url.endsWith('/a/active-set-1/logo.png')) {
+        return new Response(TINY_PNG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/active-set-1/clone')) {
+        return jsonResponse(
+          { success: true, data: { setId: 'draft-set-2', status: 'draft' } },
+          201,
+        );
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/draft-set-2/files')) {
+        return jsonResponse(
+          { success: true, data: { ok: true } },
+          201,
+        );
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/draft-set-2/preview?game=hero-clash')) {
+        return jsonResponse({
+          success: true,
+          data: { setId: 'draft-set-2', changed: ['icon', 'logo'] },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/items/blade-7/art?game=hero-clash')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: {
+              icon: { present: true, previewUrl: '/a/items/blade-7/icon.png' },
+            },
+          },
+        });
+      }
+      if (url.endsWith('/a/items/blade-7/icon.png')) {
+        return new Response(TINY_PNG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/items/blade-7/art/icon') && method === 'POST') {
+        return jsonResponse({ success: true, data: { uploaded: true } }, 200);
+      }
+      throw new Error(`Unexpected URL: ${method} ${url}`);
+    });
+
+    const client = new TamiClient({
+      apiKey: 'tami_sk_orch_test',
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+
+    const generateImageMock = vi.fn(async (req) => ({
+      providerId: 'flow-router' as const,
+      providerLabel: 'flow-router',
+      model: req.model ?? 'gpt-image-1',
+      prompt: req.prompt,
+      images: [TINY_PNG_DATA_URL],
+      removeBackground: false,
+    }));
+
+    let verifyAttempt = 0;
+    const verifyAssetMock = vi.fn(async () => {
+      verifyAttempt += 1;
+      if (verifyAttempt === 1) {
+        return {
+          pass: false,
+          score: 52,
+          defects: ['Edge contrast too low'],
+          promptPatch: 'sharpen neon rim light',
+        };
+      }
+      return {
+        pass: true,
+        score: 91,
+        defects: [],
+      };
+    });
+
+    const completeTextMock = vi.fn(async () =>
+      JSON.stringify({
+        stylePromptPrefix: 'Cyberpunk neon cel-shaded game art, crisp dark outlines',
+        styleSummary: 'High-contrast neon cyan/magenta palette',
+      }),
+    );
+
+    const tinyJpegEncoder = vi.fn(async () => 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+
+    const orchestrator = new TamiReskinOrchestrator({
+      client,
+      fs,
+      workspaceDir: '/ws/hero-clash',
+      generateImageFn: generateImageMock,
+      verifyAssetFn: verifyAssetMock,
+      completeTextFn: completeTextMock,
+      encodeImage: tinyJpegEncoder,
+    });
+
+    // 1. Pull (filters out empty `splash`, downloads public images without Authorization)
+    const pullRes = await orchestrator.pull({ gameSlug: 'hero-clash' });
+    expect(pullRes.sourceSetId).toBe('active-set-1');
+    expect(pullRes.pulledSlots.map((s) => s.key)).toEqual(['icon', 'logo']);
+    expect(pullRes.skippedCount).toBe(1);
+    const manifestRaw = await fs.readText('/ws/hero-clash/.tami-reskin/manifest.json');
+    const manifest = JSON.parse(manifestRaw!) as TamiReskinManifest;
+    expect(manifest.slots.icon.compareBeforePath).toBe(
+      '/ws/hero-clash/.tami-reskin/originals/active-set-1/icon.png',
+    );
+    expect(
+      calls.filter((c) => c.url.includes('/a/')).every((c) => c.auth === false),
+    ).toBe(true);
+
+    // 2. Extract style (contact sheet <= 160 KB JPEG)
+    const styleRes = await orchestrator.extractStyle({
+      gameSlug: 'hero-clash',
+      selection: { adapter: 'codex', modelClass: 'gpt-4o', providerId: 'openai', channelId: 'default' },
+    });
+    expect(styleRes.contactSheetBytes).toBeLessThanOrEqual(160_000);
+    expect(styleRes.stylePromptPrefix).toContain('Cyberpunk neon');
+
+    // 3. Pilot 1 slot
+    const pilotRes = await orchestrator.pilot({
+      gameSlug: 'hero-clash',
+      slotKey: 'icon',
+      prompt: 'Neon cyber icon',
+      stylePromptPrefix: styleRes.stylePromptPrefix,
+      registerInAssetHub: true,
+    });
+    expect(pilotRes.slotKey).toBe('icon');
+    expect(pilotRes.size).toBe('512x512');
+    expect(generateImageMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: 'flow-router',
+        size: '512x512',
+        removeBackground: false,
+        reskinMode: true,
+        referenceImages: [expect.stringMatching(/^data:image\/png;base64,/)],
+      }),
+    );
+
+    // Asset Hub entry carries compareBeforePath for ImageComparePane
+    const assets = getAssets();
+    expect(assets.length).toBeGreaterThanOrEqual(1);
+    const compareMeta = extractCompareMetadataFromMeta(assets[0].meta);
+    expect(compareMeta.compareBeforePath).toBe(
+      '/ws/hero-clash/.tami-reskin/originals/active-set-1/icon.png',
+    );
+
+    // 4. Batch blocked by Cost Guard when unconfirmed (slotCount = 2 > 1)
+    await expect(
+      orchestrator.batch({
+        gameSlug: 'hero-clash',
+        prompt: 'Cyberpunk reskin',
+        confirmed: false,
+        verifyEnabled: true,
+        verifyMaxRetries: 1,
+      }),
+    ).rejects.toBeInstanceOf(ReskinCostGuardError);
+
+    // Confirmed batch runs with Vision Auto-QA retry loop folding promptPatch
+    const batchRes = await orchestrator.batch({
+      gameSlug: 'hero-clash',
+      prompt: 'Cyberpunk reskin',
+      confirmed: true,
+      verifyEnabled: true,
+      verifyMaxRetries: 1,
+      selection: { adapter: 'codex', modelClass: 'gpt-4o', providerId: 'openai', channelId: 'default' },
+    });
+    expect(batchRes.items).toHaveLength(2);
+    expect(batchRes.items[0].attempts).toBe(2);
+    expect(generateImageMock.mock.calls[2][0].prompt).toContain('sharpen neon rim light');
+
+    // 5. Publish uses CoW clone Draft and NEVER calls /activate
+    const pubRes = await orchestrator.publish({
+      gameSlug: 'hero-clash',
+      draftName: 'Cyberpunk Draft',
+    });
+    expect(pubRes.strategy).toBe('clone');
+    expect(pubRes.draftSetId).toBe('draft-set-2');
+    expect(pubRes.status).toBe('draft');
+    expect(pubRes.activated).toBe(false);
+    expect(pubRes.uploadedSlots).toEqual(['icon', 'logo']);
+    expect(calls.some((c) => c.url.includes('/activate'))).toBe(false);
+
+    // 6. itemUpload writes >0 byte backup before overwriting
+    const itemRes = await orchestrator.itemUpload({
+      itemId: 'blade-7',
+      gameSlug: 'hero-clash',
+      slot: 'icon',
+      contentBase64: Buffer.from(TINY_PNG_BYTES).toString('base64'),
+      ext: 'png',
+    });
+    expect(itemRes.backupBytes).toBeGreaterThan(0);
+    expect(itemRes.backupPath).toMatch(
+      /^\/ws\/hero-clash\/\.tami-reskin\/backups\/items\/hero-clash\/blade-7\/icon-\d+\.png$/,
+    );
+  });
+
+  it('falls back to createDraftArtSet when no active set exists', async () => {
+    const fs = createMemoryReskinFs();
+    await fs.mkdir('/ws/empty-game/.tami-reskin/reskinned/local');
+    await fs.writeBinary(
+      '/ws/empty-game/.tami-reskin/reskinned/local/icon.png',
+      TINY_PNG_BYTES,
+    );
+    await fs.writeText(
+      '/ws/empty-game/.tami-reskin/manifest.json',
+      JSON.stringify({
+        version: 1,
+        gameSlug: 'empty-game',
+        sourceSetId: null,
+        pulledAt: Date.now(),
+        slots: {
+          icon: {
+            key: 'icon',
+            compareBeforePath: '',
+            compareBeforeUrl: '',
+            actualW: 512,
+            actualH: 512,
+            wantW: 512,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+            reskinnedPath: '/ws/empty-game/.tami-reskin/reskinned/local/icon.png',
+            reskinnedExt: 'png',
+          },
+        },
+      }),
+    );
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/v1/admin/art/active?game=empty-game')) {
+        return jsonResponse({ success: true, data: null }, 404);
+      }
+      if (url.endsWith('/api/v1/admin/art/sets') && method === 'POST') {
+        return jsonResponse(
+          { success: true, data: { setId: 'created-draft-1', status: 'draft' } },
+          201,
+        );
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/created-draft-1/files')) {
+        return jsonResponse({ success: true, data: { ok: true } }, 201);
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/created-draft-1/preview?game=empty-game')) {
+        return jsonResponse({ success: true, data: { setId: 'created-draft-1' } });
+      }
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+
+    const client = new TamiClient({
+      apiKey: 'tami_sk_fallback',
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+    const orchestrator = new TamiReskinOrchestrator({
+      client,
+      fs,
+      workspaceDir: '/ws/empty-game',
+    });
+
+    const pub = await orchestrator.publish({
+      gameSlug: 'empty-game',
+      draftName: 'Brand New Draft',
+    });
+    expect(pub.strategy).toBe('create');
+    expect(pub.draftSetId).toBe('created-draft-1');
+    expect(pub.activated).toBe(false);
+  });
+
+  it('clamps verifyMaxRetries via Cost Guard decision so total generation calls never exceed decision.maxApiCalls', async () => {
+    const fs = createMemoryReskinFs();
+    await fs.mkdir('/ws/clamp-game/.tami-reskin/originals/set-1');
+    await fs.writeBinary('/ws/clamp-game/.tami-reskin/originals/set-1/icon.png', TINY_PNG_BYTES);
+    await fs.writeBinary('/ws/clamp-game/.tami-reskin/originals/set-1/logo.png', TINY_PNG_BYTES);
+    await fs.writeText(
+      '/ws/clamp-game/.tami-reskin/manifest.json',
+      JSON.stringify({
+        version: 1,
+        gameSlug: 'clamp-game',
+        sourceSetId: 'set-1',
+        pulledAt: Date.now(),
+        slots: {
+          icon: {
+            key: 'icon',
+            compareBeforePath: '/ws/clamp-game/.tami-reskin/originals/set-1/icon.png',
+            compareBeforeUrl: '/a/set-1/icon.png',
+            actualW: 512,
+            actualH: 512,
+            wantW: 512,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+          logo: {
+            key: 'logo',
+            compareBeforePath: '/ws/clamp-game/.tami-reskin/originals/set-1/logo.png',
+            compareBeforeUrl: '/a/set-1/logo.png',
+            actualW: 1024,
+            actualH: 512,
+            wantW: 1024,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+        },
+      }),
+    );
+
+    const generateImageMock = vi.fn(async (req) => ({
+      providerId: 'flow-router' as const,
+      providerLabel: 'flow-router',
+      model: req.model ?? 'gpt-image-1',
+      prompt: req.prompt,
+      images: [TINY_PNG_DATA_URL],
+      removeBackground: false,
+    }));
+    const verifyAssetMock = vi.fn(async () => ({
+      pass: false,
+      score: 30,
+      defects: ['style mismatch'],
+      promptPatch: 'boost contrast',
+    }));
+
+    const orchestrator = new TamiReskinOrchestrator({
+      client: new TamiClient({ apiKey: 'tami_sk_clamp' }),
+      fs,
+      workspaceDir: '/ws/clamp-game',
+      generateImageFn: generateImageMock,
+      verifyAssetFn: verifyAssetMock,
+    });
+
+    const result = await orchestrator.batch({
+      gameSlug: 'clamp-game',
+      prompt: 'Reskin clamp test',
+      confirmed: true,
+      verifyEnabled: true,
+      verifyMaxRetries: 5,
+    });
+
+    expect(result.decision.verifyMaxRetries).toBe(3);
+    expect(result.decision.maxApiCalls).toBe(8);
+    expect(generateImageMock.mock.calls.length).toBeLessThanOrEqual(
+      result.decision.maxApiCalls,
+    );
+    expect(generateImageMock).toHaveBeenCalledTimes(8);
+    expect(result.items.map((item) => item.attempts)).toEqual([4, 4]);
+  });
+});

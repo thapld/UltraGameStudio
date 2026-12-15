@@ -1,4 +1,21 @@
 import { isOutputAsset, type AssetEntry } from './downloadRegistry';
+import {
+  buildCompareMetaPatch,
+  extractCompareMetadataFromMeta,
+  type AssetCompareMetadata,
+} from './reskinCompare';
+
+export { buildCompareMetaPatch, type AssetCompareMetadata };
+
+export function readAssetCompareMeta(entry: Pick<AssetEntry, 'meta'>): AssetCompareMetadata {
+  return extractCompareMetadataFromMeta(entry.meta);
+}
+
+export function hasAssetCompareSource(entry: Pick<AssetEntry, 'kind' | 'meta'>): boolean {
+  if (entry.kind !== 'image' && entry.kind !== 'sprite') return false;
+  const compare = readAssetCompareMeta(entry);
+  return Boolean(compare.compareBeforePath || compare.compareBeforeUrl);
+}
 
 export type AssetCategory = 'all' | 'link' | 'image' | 'video' | 'audio' | 'mesh' | 'file' | 'input' | 'installed';
 export type AssetScope = 'workspace' | 'session' | 'all';

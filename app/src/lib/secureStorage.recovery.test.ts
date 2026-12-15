@@ -90,7 +90,7 @@ describe('secure storage initialization recovery', () => {
     expect(secure.readSecureRecord(gateway)).toEqual({ '["configured","default"]': 'fixture-key' });
     expect(secure.readSecureRecord(secure.REMOTE_RUNNER_CONNECTION_SECRET)).toEqual({ token: 'fixture-runner' });
     expect(secure.secureStorageAvailable()).toBe(false);
-    expect(backend.getMany.mock.calls.filter(([names]) => names.length === 1)).toHaveLength(6);
+    expect(backend.getMany.mock.calls.filter(([names]) => names.length === 1)).toHaveLength(8);
     expect(backend.set).not.toHaveBeenCalled();
   });
 

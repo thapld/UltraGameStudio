@@ -9,6 +9,7 @@ export type DetachedPreviewPayload =
       cwd?: string;
       diffEnabled: boolean;
       canOpenExternally: boolean;
+      compareBeforePath?: string;
     }
   | {
       kind: 'browser';

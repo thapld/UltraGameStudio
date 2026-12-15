@@ -309,6 +309,25 @@ program.command('tools <action> [query-or-tool-id]')
     const { runTools } = await import('../commands/tools'); return runTools(action, tool, opts);
   }));
 
+program
+  .command('tami <action> [args...]')
+  .description('Tami Art CMS reskin CLI: games | sets | pull | pilot | batch | publish | preview | item-upload | activate')
+  .option('--set <setId>', 'source or target art set id')
+  .option('--slot <key>', 'slot key (default icon)')
+  .option('--prompt <text>', 'reskin style prompt')
+  .option('--name <draftName>', 'new draft art set name')
+  .option('--out <dir>', 'workspace output directory')
+  .option('--model <id>', 'flow-router image model override')
+  .option('--yes', 'confirm batch Cost Guard spend')
+  .option('--confirm-live-activate', 'explicit confirmation required to activate live')
+  .option('--reason <text>', 'audit reason for activate')
+  .action((action: string, args: string[], local: import('../commands/tami').TamiCliOptions) =>
+    dispatch(async () => {
+      const { runTami } = await import('../commands/tami');
+      return runTami(action, args ?? [], withGlobals(local));
+    }),
+  );
+
 program.parseAsync(process.argv).catch((err) => {
   process.stderr.write(`ugs: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exitCode = 1;

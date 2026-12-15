@@ -44,6 +44,8 @@ pub enum DetachedPreviewPayload {
         diff_enabled: bool,
         #[serde(default = "default_true")]
         can_open_externally: bool,
+        #[serde(default, rename = "compareBeforePath", alias = "compare_before_path")]
+        compare_before_path: Option<String>,
     },
     Browser {
         #[serde(default)]
@@ -1076,4 +1078,69 @@ pub async fn preview_window_drop_tab(
     }
 
     Ok("none".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detached_preview_payload_file_deserializes_without_compare_before_path() {
+        let json = r#"{
+            "kind": "file",
+            "ref": { "path": "E:/assets/hero_reskin.png", "basename": "hero_reskin.png" },
+            "cwd": "E:/assets",
+            "diffEnabled": false
+        }"#;
+        let payload: DetachedPreviewPayload =
+            serde_json::from_str(json).expect("legacy payload without compareBeforePath should deserialize");
+        match payload {
+            DetachedPreviewPayload::File {
+                file_ref,
+                cwd,
+                diff_enabled,
+                can_open_externally,
+                compare_before_path,
+            } => {
+                assert_eq!(file_ref.path, "E:/assets/hero_reskin.png");
+                assert_eq!(file_ref.basename, "hero_reskin.png");
+                assert_eq!(cwd.as_deref(), Some("E:/assets"));
+                assert!(!diff_enabled);
+                assert!(can_open_externally);
+                assert_eq!(compare_before_path, None);
+            }
+            DetachedPreviewPayload::Browser { .. } => panic!("expected File payload"),
+        }
+    }
+
+    #[test]
+    fn detached_preview_payload_file_roundtrips_compare_before_path() {
+        let json = r#"{
+            "kind": "file",
+            "ref": { "path": "E:/assets/hero_reskin.png", "basename": "hero_reskin.png" },
+            "diffEnabled": false,
+            "canOpenExternally": true,
+            "compareBeforePath": "E:/assets/hero_orig.png"
+        }"#;
+        let payload: DetachedPreviewPayload =
+            serde_json::from_str(json).expect("payload with compareBeforePath should deserialize");
+        match &payload {
+            DetachedPreviewPayload::File {
+                compare_before_path,
+                ..
+            } => {
+                assert_eq!(
+                    compare_before_path.as_deref(),
+                    Some("E:/assets/hero_orig.png")
+                );
+            }
+            DetachedPreviewPayload::Browser { .. } => panic!("expected File payload"),
+        }
+
+        let serialized = serde_json::to_value(&payload).expect("serialize payload");
+        assert_eq!(
+            serialized.get("compareBeforePath").and_then(|v| v.as_str()),
+            Some("E:/assets/hero_orig.png")
+        );
+    }
 }

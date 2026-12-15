@@ -2,6 +2,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GatewayTextRequest } from '../types';
 import { completeOpenAICompatible } from './openaiCompatible';
+import {
+  OPENAI_BODY_MAX_BYTES,
+  OPENAI_IMAGE_MAX_BYTES,
+  estimateDataUrlBytes,
+  utf8ByteLength,
+} from '@/lib/openaiPayloadGuard';
+
+const tauriMocks = vi.hoisted(() => ({
+  tauriAvailable: vi.fn(() => false),
+  tauriFetch: vi.fn<typeof fetch>(),
+}));
+
+vi.mock('@/lib/tauri', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/tauri')>();
+  return {
+    ...actual,
+    tauriAvailable: tauriMocks.tauriAvailable,
+    tauriFetch: tauriMocks.tauriFetch,
+  };
+});
 
 function mockOpenAIStream(text: string): Response {
   const sse =
@@ -51,6 +71,9 @@ function mockOpenAIJson(text: string): Response {
 describe('completeOpenAICompatible', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    tauriMocks.tauriAvailable.mockReset().mockReturnValue(false);
+    tauriMocks.tauriFetch.mockReset();
   });
 
   describe('Gemini service overload', () => {
@@ -383,5 +406,209 @@ describe('completeOpenAICompatible', () => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body.reasoning_effort).toBeUndefined();
     expect(body.thinking).toBeUndefined();
+  });
+
+  it('guards vision payloads (<=160KB JPEG, <=700KB body, schema cleanup) and goes directly to custom baseUrl', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => mockOpenAIJson('{"pass":true}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const bigPng = `data:image/png;base64,${'A'.repeat(280_000)}`;
+    const loneHigh = String.fromCharCode(0xd800);
+
+    const reply = await completeOpenAICompatible({
+      route: {
+        selection: { adapter: 'codex', modelClass: 'vlm-pro', providerId: 'vision:custom:cdn' },
+        adapter: 'codex',
+        modelClass: 'vlm-pro',
+        model: 'vlm-pro',
+        providerId: 'vision:custom:cdn',
+        channelId: 'vision',
+        transport: 'openai-compatible',
+        mode: 'direct',
+        apiKey: 'sk-custom',
+        baseUrl: 'https://api-cdn.example.com',
+        label: 'CDN VLM',
+        source: 'global',
+      },
+      system: 'QA',
+      userContent: 'check',
+      responseFormat: { type: 'json_object' },
+      encodeImage: async () => new Uint8Array(150_000),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: `old${loneHigh}` },
+            { type: 'image_url', image_url: { url: bigPng, detail: 'high' } },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }],
+        },
+        { role: 'tool', name: 'f', tool_call_id: 'c1', content: 'ok' },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'latest-1' },
+            { type: 'image_url', image_url: { url: bigPng, detail: 'high' } },
+            { type: 'image_url', image_url: { url: bigPng } },
+            { type: 'image_url', image_url: { url: bigPng } },
+          ],
+        },
+      ],
+    });
+
+    expect(reply).toBe('{"pass":true}');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [calledUrl, init] = fetchMock.mock.calls[0]!;
+    expect(calledUrl).toBe('https://api-cdn.example.com/v1/chat/completions');
+    expect(String(calledUrl)).not.toContain('api.openai.com');
+
+    const rawBody = String((init as RequestInit).body);
+    expect(utf8ByteLength(rawBody)).toBeLessThanOrEqual(OPENAI_BODY_MAX_BYTES);
+    const parsed = JSON.parse(rawBody) as {
+      stream: boolean;
+      stream_options?: unknown;
+      response_format?: unknown;
+      messages: Array<Record<string, unknown>>;
+    };
+    expect(parsed.stream).toBe(false);
+    expect(parsed.stream_options).toBeUndefined();
+    expect(parsed.response_format).toEqual({ type: 'json_object' });
+    // Old image was evicted to stay <= 700 KB; surrogates stripped.
+    expect(parsed.messages[0].content).toEqual([{ type: 'text', text: 'old' }]);
+    // Assistant tool_calls content is "" and tool.name removed.
+    expect(parsed.messages[1].content).toBe('');
+    expect('name' in parsed.messages[2]).toBe(false);
+    // Latest image compressed <= 160 KB JPEG without detail.
+    const latestParts = parsed.messages[3].content as Array<Record<string, unknown>>;
+    const keptImg = latestParts.find((p) => p.type === 'image_url') as
+      | { image_url: { url: string; detail?: string } }
+      | undefined;
+    expect(keptImg?.image_url.detail).toBeUndefined();
+    expect(keptImg?.image_url.url.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(estimateDataUrlBytes(keptImg!.image_url.url)).toBeLessThanOrEqual(
+      OPENAI_IMAGE_MAX_BYTES,
+    );
+  });
+
+  it.each([400, 422])(
+    'retries without response_format when gateway rejects it with HTTP %i',
+    async (status) => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('unsupported response_format', { status }))
+        .mockResolvedValueOnce(mockOpenAIJson('{"pass":true}'));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const reply = await completeOpenAICompatible({
+        route: {
+          selection: { adapter: 'codex', modelClass: 'vlm' },
+          adapter: 'codex',
+          modelClass: 'vlm',
+          model: 'vlm',
+          transport: 'openai-compatible',
+          mode: 'direct',
+          apiKey: 'sk-test',
+          baseUrl: 'https://api-cdn.example.com/v1',
+          label: 'CDN',
+          source: 'global',
+        },
+        system: 's',
+        userContent: 'hi',
+        responseFormat: { type: 'json_object' },
+      });
+
+      expect(reply).toBe('{"pass":true}');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const firstBody = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
+      const secondBody = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body));
+      expect(firstBody.response_format).toEqual({ type: 'json_object' });
+      expect(secondBody.response_format).toBeUndefined();
+    },
+  );
+
+  it('uses tauriFetch with stream:false in Tauri for vision/JSON calls and falls back on CORS TypeError', async () => {
+    tauriMocks.tauriAvailable.mockReturnValue(true);
+    tauriMocks.tauriFetch.mockResolvedValueOnce(mockOpenAIJson('via-tauri'));
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res1 = await completeOpenAICompatible({
+      route: {
+        selection: { adapter: 'codex', modelClass: 'vlm' },
+        adapter: 'codex',
+        modelClass: 'vlm',
+        model: 'vlm',
+        transport: 'openai-compatible',
+        mode: 'direct',
+        apiKey: 'sk-test',
+        baseUrl: 'https://api-cdn.example.com/v1',
+        label: 'CDN',
+        source: 'global',
+      },
+      system: 's',
+      userContent: 'describe',
+      userImages: ['data:image/jpeg;base64,/9j/AAAA'],
+    });
+    expect(res1).toBe('via-tauri');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(tauriMocks.tauriFetch).toHaveBeenCalledOnce();
+    const tauriBody = JSON.parse(String((tauriMocks.tauriFetch.mock.calls[0]?.[1] as RequestInit).body));
+    expect(tauriBody.stream).toBe(false);
+
+    // Non-Tauri fetch throws TypeError (CORS on api-cdn.*): falls back to tauriFetch with stream:false.
+    tauriMocks.tauriAvailable.mockReturnValue(false);
+    tauriMocks.tauriFetch.mockReset().mockResolvedValueOnce(mockOpenAIJson('cors-fallback'));
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    const res2 = await completeOpenAICompatible({
+      route: {
+        selection: { adapter: 'codex', modelClass: 'vlm' },
+        adapter: 'codex',
+        modelClass: 'vlm',
+        model: 'vlm',
+        transport: 'openai-compatible',
+        mode: 'direct',
+        apiKey: 'sk-test',
+        baseUrl: 'https://api-cdn.example.com/v1',
+        label: 'CDN',
+        source: 'global',
+      },
+      system: 's',
+      userContent: 'hello',
+    });
+    expect(res2).toBe('cors-fallback');
+    expect(tauriMocks.tauriFetch).toHaveBeenCalledOnce();
+    const fallbackBody = JSON.parse(String((tauriMocks.tauriFetch.mock.calls[0]?.[1] as RequestInit).body));
+    expect(fallbackBody.stream).toBe(false);
+    expect(fallbackBody.stream_options).toBeUndefined();
+  });
+
+  it('rejects a vision route without baseUrl instead of falling back to api.openai.com', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      completeOpenAICompatible({
+        route: {
+          selection: { adapter: 'codex', modelClass: 'vlm', providerId: 'vision:custom:test' },
+          adapter: 'codex',
+          modelClass: 'vlm',
+          model: 'vlm',
+          providerId: 'vision:custom:test',
+          transport: 'openai-compatible',
+          mode: 'direct',
+          apiKey: 'sk-test',
+          baseUrl: '',
+          label: 'Custom',
+          source: 'global',
+        },
+        system: 's',
+        userContent: 'hi',
+      }),
+    ).rejects.toThrow('NO_BASE_URL');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

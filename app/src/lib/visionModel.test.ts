@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_VISION_MODEL_SETTINGS,
   VISION_PROVIDERS,
@@ -7,6 +7,7 @@ import {
   preferredReadyVisionProviderId,
   resolveVisionModelRoute,
   saveVisionModelSettings,
+  testVisionProviderConnection,
   visionProviderBaseUrl,
   visionProviderReady,
   visionProviders,
@@ -14,6 +15,8 @@ import {
 
 afterEach(() => {
   window.localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('Vision/VLM settings and routing', () => {
@@ -120,5 +123,85 @@ describe('Vision/VLM settings and routing', () => {
       providerKeys: { openai: 'sk-test' },
       providerModels: { openai: 'gpt-4.1' },
     });
+  });
+
+  it('tests custom OpenAI-compatible VLM directly against configured baseUrl without calling api.openai.com', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'OK' } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settings = normalizeVisionModelSettings({
+      preferredProviderId: 'custom:my-vlm',
+      customProviders: [
+        {
+          id: 'custom:my-vlm',
+          label: 'My VLM',
+          category: 'commercial',
+          region: 'global',
+          apiKind: 'openai-compatible',
+          defaultModel: 'qwen-vl-max',
+          models: ['qwen-vl-max'],
+          needsKey: true,
+          local: false,
+          defaultBaseUrl: 'https://api-cdn.example.com',
+          note: 'custom',
+        },
+      ],
+      providerKeys: { 'custom:my-vlm': 'sk-custom-key' },
+    });
+
+    const result = await testVisionProviderConnection({
+      providerId: 'custom:my-vlm',
+      settings,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      endpoint: 'https://api-cdn.example.com/v1/chat/completions',
+      model: 'qwen-vl-max',
+      reply: 'OK',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://api-cdn.example.com/v1/chat/completions',
+    );
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('api.openai.com');
+  });
+
+  it('reports connection errors without falling back to api.openai.com', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response('invalid token', { status: 401 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const failed = await testVisionProviderConnection({
+      baseUrl: 'https://gateway.example.com/v1',
+      apiKey: 'sk-bad',
+      model: 'vlm-1',
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.endpoint).toBe('https://gateway.example.com/v1/chat/completions');
+    expect(failed.error).toContain('HTTP 401');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('api.openai.com');
+
+    const missingBase = await testVisionProviderConnection({
+      baseUrl: '',
+      apiKey: 'sk-anything',
+      model: 'vlm-1',
+    });
+    expect(missingBase).toEqual({
+      ok: false,
+      endpoint: '',
+      model: 'vlm-1',
+      error: 'NO_BASE_URL',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

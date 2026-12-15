@@ -7,6 +7,7 @@ import {
   looksLikeSpriteGenerationRequest,
   normalizeSpriteGenerationSettings,
   preferredReadySpriteProviderId,
+  resolveSpriteRemoveBackground,
   spriteProviderBaseUrl,
   spriteProviderById,
   spriteProviderModel,
@@ -240,6 +241,75 @@ describe('sprite generation settings and routing', () => {
     const imagePrompt = decodeURIComponent(url.pathname.replace(/^\/image\//, ''));
     expect(result.frameCount).toBe(6);
     expect(imagePrompt).toContain('exact layout: 2 rows x 3 columns, 6 frames');
+  });
+
+  it('hard-locks removeBackground=false for flow-router and Tami reskin sprite sheets', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ url: 'https://cdn.example.test/reskin-atlas.png' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    expect(
+      resolveSpriteRemoveBackground(
+        'flow-router',
+        { removeBackground: true },
+        DEFAULT_SPRITE_GENERATION_SETTINGS,
+      ),
+    ).toBe(false);
+    expect(
+      resolveSpriteRemoveBackground(
+        'pollinations',
+        { reskinMode: true, removeBackground: true },
+        DEFAULT_SPRITE_GENERATION_SETTINGS,
+      ),
+    ).toBe(false);
+    expect(
+      resolveSpriteRemoveBackground(
+        'pollinations',
+        { removeBackground: false },
+        DEFAULT_SPRITE_GENERATION_SETTINGS,
+      ),
+    ).toBe(false);
+
+    const result = await generateSprite(
+      {
+        prompt: 'reskin hero sprite atlas to cyber armor',
+        providerId: 'flow-router',
+        referenceImages: ['data:image/png;base64,iVBORw0KGgo='],
+        width: 512,
+        height: 512,
+        removeBackground: true, // must still lock to false
+      },
+      DEFAULT_SPRITE_GENERATION_SETTINGS, // settings.removeBackground is true by default
+      {
+        ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+        preferredProviderId: 'flow-router',
+        providerKeys: { 'flow-router': 'fr-key' },
+        providerBaseUrls: { 'flow-router': 'https://vps.example.com/v1' },
+      },
+    );
+
+    expect(result.removeBackground).toBe(false);
+    expect(result.spritesheets).toEqual([
+      'https://cdn.example.test/reskin-atlas.png',
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://vps.example.com/v1/images/edits');
+    const body = JSON.parse(String(init?.body)) as {
+      prompt: string;
+      images: string[];
+      size: string;
+    };
+    expect(body.images).toEqual(['data:image/png;base64,iVBORw0KGgo=']);
+    expect(body.size).toBe('512x512');
+    expect(body.prompt).toContain('removeBackground=false');
+    expect(body.prompt).not.toContain('solid #FF00FF chroma key');
+    expect(body.prompt).not.toContain('chroma-key cleanup');
   });
 
 });

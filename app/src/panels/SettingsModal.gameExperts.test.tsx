@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import SettingsModal from './SettingsModal';
 import { defaultBlueprint } from '@/core/defaultBlueprint';
 import { DEFAULT_GAME_EXPERT_SETTINGS } from '@/lib/gameExperts';
+import { resetGenerationSettingsStoreForTests } from '@/lib/generationSettingsStore';
+import {
+  GENERATION_PROVIDER_KEYS_SECRET,
+  generationProviderSecretKey,
+  readSecureRecord,
+  resetSecureStorageForTests,
+} from '@/lib/secureStorage';
+import { loadSpeechGenerationSettings } from '@/lib/speechGeneration';
+import { loadVideoGenerationSettings } from '@/lib/videoGeneration';
 import {
   installSkillFromUrl,
   isTauri,
@@ -113,6 +122,8 @@ async function typeInput(input: HTMLInputElement, value: string): Promise<void> 
 
 afterEach(() => {
   window.localStorage.clear();
+  resetGenerationSettingsStoreForTests();
+  resetSecureStorageForTests();
   document.body.innerHTML = '';
   vi.restoreAllMocks();
 });
@@ -274,7 +285,18 @@ describe('SettingsModal game feature navigation', () => {
       const saved = JSON.parse(
         window.localStorage.getItem('ultragamestudio.videoGeneration.v1') ?? '{}',
       );
-      expect(saved.providerKeys['replicate-video']).toBe('r8_test_video_key');
+      expect(saved.providerKeys).toEqual({});
+      expect(loadVideoGenerationSettings().providerKeys['replicate-video']).toBe(
+        'r8_test_video_key',
+      );
+      expect(
+        readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET)[
+          generationProviderSecretKey(
+            'settings/videoGeneration.v1.json',
+            'replicate-video',
+          )
+        ],
+      ).toBe('r8_test_video_key');
     } finally {
       await view.cleanup();
     }
@@ -305,7 +327,18 @@ describe('SettingsModal game feature navigation', () => {
         window.localStorage.getItem('ultragamestudio.videoGeneration.v1') ?? '{}',
       );
       expect(saved.providerBaseUrls.runway).toBe('https://video.example.test/v1');
-      expect(saved.providerKeys.runway).toBe('key_test_video');
+      expect(saved.providerKeys).toEqual({});
+      expect(loadVideoGenerationSettings().providerKeys.runway).toBe(
+        'key_test_video',
+      );
+      expect(
+        readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET)[
+          generationProviderSecretKey(
+            'settings/videoGeneration.v1.json',
+            'runway',
+          )
+        ],
+      ).toBe('key_test_video');
     } finally {
       await view.cleanup();
     }
@@ -352,7 +385,18 @@ describe('SettingsModal game feature navigation', () => {
       const saved = JSON.parse(
         window.localStorage.getItem('ultragamestudio.speechGeneration.v1') ?? '{}',
       );
-      expect(saved.providerKeys.elevenlabs).toBe('xi_test_speech_key');
+      expect(saved.providerKeys).toEqual({});
+      expect(loadSpeechGenerationSettings().providerKeys.elevenlabs).toBe(
+        'xi_test_speech_key',
+      );
+      expect(
+        readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET)[
+          generationProviderSecretKey(
+            'settings/speechGeneration.v1.json',
+            'elevenlabs',
+          )
+        ],
+      ).toBe('xi_test_speech_key');
     } finally {
       await view.cleanup();
     }
@@ -385,7 +429,18 @@ describe('SettingsModal game feature navigation', () => {
       expect(saved.providerBaseUrls.elevenlabs).toBe(
         'https://speech.example.test/v1',
       );
-      expect(saved.providerKeys.elevenlabs).toBe('xi_test_speech');
+      expect(saved.providerKeys).toEqual({});
+      expect(loadSpeechGenerationSettings().providerKeys.elevenlabs).toBe(
+        'xi_test_speech',
+      );
+      expect(
+        readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET)[
+          generationProviderSecretKey(
+            'settings/speechGeneration.v1.json',
+            'elevenlabs',
+          )
+        ],
+      ).toBe('xi_test_speech');
     } finally {
       await view.cleanup();
     }

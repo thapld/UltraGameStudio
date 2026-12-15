@@ -29,6 +29,7 @@ import {
   ArrowLeft,
   Link2,
   Search,
+  Columns2,
   type LucideIcon,
 } from 'lucide-react';
 import { t } from '@/lib/i18n';
@@ -61,7 +62,7 @@ import { historyStore } from '@/store/history/store';
 import VideoPlayer from '@/components/ai/VideoPlayer';
 import AssetDetails from '@/components/ai/AssetDetails';
 import { assetThumbnail, probeAssetFile } from '@/lib/assetPreviewCache';
-import { ASSET_CATEGORIES, ASSET_SOURCE_LABELS, assetCategory, assetInScope, filterHubAssets, type AssetCategory, type AssetScope } from '@/lib/assetHubModel';
+import { ASSET_CATEGORIES, ASSET_SOURCE_LABELS, assetCategory, assetInScope, filterHubAssets, hasAssetCompareSource, type AssetCategory, type AssetScope } from '@/lib/assetHubModel';
 import './ArtifactsPanel.css';
 
 /**
@@ -385,6 +386,7 @@ function DownloadRow({
   const Icon = isLink ? Link2 : KIND_ICON[entry.kind] ?? FileDown;
   const size = formatBytes(entry.sizeBytes);
   const isTerminal = entry.status !== 'pending';
+  const hasCompare = hasAssetCompareSource(entry);
   const canJumpToSession = Boolean(
     onJumpToSession && entry.sessionId,
   );
@@ -458,6 +460,18 @@ function DownloadRow({
         onKeyDown={(event) => event.stopPropagation()}
       >
         <button type="button" aria-label={entry.favorite ? '取消收藏' : '收藏产物'} title={entry.favorite ? '取消收藏' : '收藏产物'} onClick={() => updateAssetDetails(entry.id, { favorite: !entry.favorite })} className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-accent"><Star size={13} fill={entry.favorite ? 'currentColor' : 'none'} /></button>
+        {hasCompare && (
+          <button
+            type="button"
+            data-asset-compare-action="true"
+            aria-label={`Before/After 对比：${entry.title}`}
+            title="Before/After 对比"
+            onClick={() => onDetails(entry)}
+            className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-accent"
+          >
+            <Columns2 size={13} />
+          </button>
+        )}
         <button type="button" aria-label="产物详情" title="产物详情" onClick={() => onDetails(entry)} className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-fg-dim"><Info size={13} /></button>
         {entry.status === 'success' && entry.localPath && (
           <>

@@ -8,6 +8,7 @@ import type { RuntimeAdapterId } from '@/lib/adapters';
 import type { UsageMeterContext } from '@/lib/usageMeter';
 import type { SkillNativeToolEvent } from '@/runtime/skills/types';
 import type { NativeCliSkillToolsOptions } from '@/lib/tauri';
+import type { OpenAIImageEncoder } from '@/lib/openaiPayloadGuard';
 
 export type { GatewaySelection, ModelClass, NodeGatewayOverride };
 
@@ -108,6 +109,17 @@ export interface GatewayTextRequest {
    * freshly generated image/sprite render and judge whether it matches intent.
    */
   userImages?: string[];
+  /**
+   * Optional pre-built OpenAI-compatible message history (e.g. multi-turn
+   * tool calls + images). Normalized and guarded by `openaiPayloadGuard`.
+   */
+  messages?: Array<Record<string, unknown>>;
+  /** Optional structured output format (e.g. `{ type: 'json_object' }`). */
+  responseFormat?: Record<string, unknown>;
+  /** Override streaming mode (`false` for vision/JSON calls via `tauriFetch`). */
+  stream?: boolean;
+  /** Optional injectable JPEG encoder for deterministic tests. */
+  encodeImage?: OpenAIImageEncoder;
   maxTokens?: number;
   signal?: AbortSignal;
   runId?: string;

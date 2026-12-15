@@ -1,9 +1,24 @@
-import {
-  isTauri,
-  secureSecretDelete,
-  secureSecretGetMany,
-  secureSecretSet,
-} from "@/lib/tauri";
+import * as tauriBridge from "@/lib/tauri";
+
+function isTauri(): boolean {
+  if (typeof tauriBridge.isTauri === "function") return tauriBridge.isTauri();
+  if (typeof tauriBridge.tauriAvailable === "function") {
+    return tauriBridge.tauriAvailable();
+  }
+  return false;
+}
+
+function secureSecretDelete(name: string): Promise<void> {
+  return tauriBridge.secureSecretDelete(name);
+}
+
+function secureSecretGetMany(names: string[]): Promise<Record<string, string>> {
+  return tauriBridge.secureSecretGetMany(names);
+}
+
+function secureSecretSet(name: string, value: string): Promise<void> {
+  return tauriBridge.secureSecretSet(name, value);
+}
 
 export const PROVIDER_API_KEYS_SECRET = "providers.apiKeys.v1";
 export const GATEWAY_CHANNEL_API_KEYS_SECRET = "gateway.channelApiKeys.v1";
@@ -11,6 +26,8 @@ export const FREE_CHANNEL_API_KEYS_SECRET = "freeChannels.apiKeys.v1";
 export const FREE_PROXY_TOKEN_SECRET = "freeProxy.token.v1";
 export const REMOTE_WORKSPACE_SECRET = "remoteWorkspaces.secrets.v1";
 export const REMOTE_RUNNER_CONNECTION_SECRET = "remoteRunner.connection.v1";
+export const GENERATION_PROVIDER_KEYS_SECRET = "generation.providerKeys.v1";
+export const TAMI_CREDENTIALS_SECRET = "tami.credentials.v1";
 
 const SECRET_NAMES = [
   PROVIDER_API_KEYS_SECRET,
@@ -19,7 +36,36 @@ const SECRET_NAMES = [
   FREE_PROXY_TOKEN_SECRET,
   REMOTE_WORKSPACE_SECRET,
   REMOTE_RUNNER_CONNECTION_SECRET,
+  GENERATION_PROVIDER_KEYS_SECRET,
+  TAMI_CREDENTIALS_SECRET,
 ];
+
+const GENERATION_LEGACY_STORAGE_TARGETS: ReadonlyArray<
+  readonly [relPath: string, legacyKey: string]
+> = [
+  ["settings/imageGeneration.v1.json", "ultragamestudio.imageGeneration.v1"],
+  ["settings/videoGeneration.v1.json", "ultragamestudio.videoGeneration.v1"],
+  ["settings/visionModel.v1.json", "ultragamestudio.visionModel.v1"],
+  ["settings/spriteGeneration.v1.json", "ultragamestudio.spriteGeneration.v1"],
+  ["settings/animationGeneration.v1.json", "ultragamestudio.animationGeneration.v1"],
+  ["settings/musicGeneration.v1.json", "ultragamestudio.musicGeneration.v1"],
+  ["settings/threeDGeneration.v1.json", "ultragamestudio.threeDGeneration.v1"],
+  ["settings/speechGeneration.v1.json", "ultragamestudio.speechGeneration.v1"],
+  ["settings/uiDesignChannels.v1.json", "ultragamestudio.uiDesignChannels.v1"],
+  ["settings/comfyui.v1.json", "ultragamestudio.comfyui.v1"],
+  ["settings/meshLibrary.v1.json", "ultragamestudio.meshLibrary.v1"],
+  ["settings/worldModelGeneration.v1.json", "ultragamestudio.worldModelGeneration.v1"],
+];
+const GENERATION_SECRET_SETTINGS_REL_PATHS = new Set<string>(
+  GENERATION_LEGACY_STORAGE_TARGETS.map(([relPath]) => relPath),
+);
+
+export function isGenerationSecretSettingsRelPath(relPath: string): boolean {
+  return GENERATION_SECRET_SETTINGS_REL_PATHS.has(relPath);
+}
+
+const SETTINGS_PROFILE_REGISTRY_KEY = "ultragamestudio.settingsProfiles.v1";
+const TAMI_SETTINGS_STORAGE = "ultragamestudio.tami.v1";
 
 const PROVIDERS_STORAGE = "ugs_providers";
 const ACTIVE_PROVIDER_STORAGE = "ugs_active_provider_id";
@@ -57,6 +103,10 @@ export function secureStorageAllowsInlineFallback(secretName: string): boolean {
   return !isTauri() || (readsCompleted && !initializationPromise
     && !secretReadErrors.has(secretName) && !storedSecretNames.has(secretName)
     && !secretWriteChains.has(secretName) && !secretWriteErrors.has(secretName));
+}
+
+export function secureStorageHasStoredRecord(secretName: string): boolean {
+  return storedSecretNames.has(secretName);
 }
 
 function assertSecretWritable(secretName: string, duringInitialization = false): void {
@@ -345,6 +395,295 @@ export function gatewayChannelSecretKey(
   return JSON.stringify([providerId, channelId]);
 }
 
+export function generationProviderSecretKey(
+  relPath: string,
+  providerId: string,
+  profileId?: string | null,
+  section?: string,
+): string {
+  const normalizedProfile = profileId?.trim() || "";
+  if (section) {
+    return JSON.stringify([relPath, normalizedProfile, section, providerId]);
+  }
+  return normalizedProfile
+    ? JSON.stringify([relPath, normalizedProfile, providerId])
+    : JSON.stringify([relPath, providerId]);
+}
+
+function parseGenerationProviderSecretKey(key: string): {
+  relPath: string;
+  profileId: string;
+  section: string;
+  providerId: string;
+} | null {
+  if (!key.startsWith("[")) return null;
+  try {
+    const parsed = JSON.parse(key) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    if (
+      parsed.length === 2 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string"
+    ) {
+      return {
+        relPath: parsed[0],
+        profileId: "",
+        section: "",
+        providerId: parsed[1],
+      };
+    }
+    if (
+      parsed.length === 3 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string" &&
+      typeof parsed[2] === "string"
+    ) {
+      return {
+        relPath: parsed[0],
+        profileId: parsed[1],
+        section: "",
+        providerId: parsed[2],
+      };
+    }
+    if (
+      parsed.length === 4 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string" &&
+      typeof parsed[2] === "string" &&
+      typeof parsed[3] === "string"
+    ) {
+      return {
+        relPath: parsed[0],
+        profileId: parsed[1],
+        section: parsed[2],
+        providerId: parsed[3],
+      };
+    }
+  } catch {
+    /* ignore malformed secret key */
+  }
+  return null;
+}
+
+export interface StrippedGenerationSecrets {
+  sanitizedJson: string;
+  changed: boolean;
+  extractedKeys: Record<string, string>;
+  hadInlineKeys: boolean;
+  hasSecretContainers: boolean;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Extract and strip inline API keys (`providerKeys`, `channelKeys`, and
+ * `rigging.providerKeys`) from a serialized generation settings JSON payload.
+ */
+export function extractAndStripGenerationSecrets(
+  relPath: string,
+  rawJson: string,
+  profileId?: string | null,
+): StrippedGenerationSecrets {
+  const parsed = parseJsonObject(rawJson);
+  if (!parsed) {
+    return {
+      sanitizedJson: rawJson,
+      changed: false,
+      extractedKeys: {},
+      hadInlineKeys: false,
+      hasSecretContainers: false,
+    };
+  }
+  const clone: Record<string, unknown> = { ...parsed };
+  const extractedKeys: Record<string, string> = {};
+  let changed = false;
+  let hadInlineKeys = false;
+  let hasSecretContainers = false;
+
+  const stripField = (
+    target: Record<string, unknown>,
+    field: string,
+    section?: string,
+  ): void => {
+    if (!(field in target)) return;
+    hasSecretContainers = true;
+    const rawMap = target[field];
+    if (isPlainRecord(rawMap)) {
+      const entries = Object.entries(rawMap);
+      for (const [providerId, rawSecret] of entries) {
+        if (typeof rawSecret !== "string") continue;
+        const secret = rawSecret.trim();
+        if (!secret) continue;
+        hadInlineKeys = true;
+        extractedKeys[
+          generationProviderSecretKey(relPath, providerId, profileId, section)
+        ] = secret;
+      }
+      if (entries.length > 0) {
+        changed = true;
+        target[field] = {};
+      }
+      return;
+    }
+    if (rawMap !== undefined) {
+      changed = true;
+      target[field] = {};
+    }
+  };
+
+  stripField(clone, "providerKeys");
+  stripField(clone, "channelKeys", "channelKeys");
+  if (isPlainRecord(clone.rigging)) {
+    const riggingClone: Record<string, unknown> = { ...clone.rigging };
+    stripField(riggingClone, "providerKeys", "rigging");
+    clone.rigging = riggingClone;
+  }
+
+  return {
+    sanitizedJson: changed ? JSON.stringify(clone) : rawJson,
+    changed,
+    extractedKeys,
+    hadInlineKeys,
+    hasSecretContainers,
+  };
+}
+
+/**
+ * Persist extracted generation keys for `(relPath, profileId)` in
+ * `GENERATION_PROVIDER_KEYS_SECRET`, replacing keys in that scope while
+ * keeping other settings files and profiles intact.
+ */
+export function syncGenerationProviderSecrets(
+  relPath: string,
+  extractedKeys: Record<string, string>,
+  profileId?: string | null,
+): boolean {
+  if (secureStorageReadFailed(GENERATION_PROVIDER_KEYS_SECRET)) {
+    return false;
+  }
+  const normalizedProfile = profileId?.trim() || "";
+  const record = readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET);
+  for (const existingKey of Object.keys(record)) {
+    const parsedKey = parseGenerationProviderSecretKey(existingKey);
+    if (
+      parsedKey &&
+      parsedKey.relPath === relPath &&
+      parsedKey.profileId === normalizedProfile
+    ) {
+      delete record[existingKey];
+    }
+  }
+  for (const [secretKey, secretValue] of Object.entries(extractedKeys)) {
+    const trimmed = secretValue.trim();
+    if (trimmed) record[secretKey] = trimmed;
+  }
+  writeSecureRecord(GENERATION_PROVIDER_KEYS_SECRET, record);
+  return true;
+}
+
+/**
+ * Re-hydrate generation provider keys from `GENERATION_PROVIDER_KEYS_SECRET`
+ * back into the in-memory JSON string returned by `readSettingsRaw`.
+ */
+export function hydrateGenerationSecrets(
+  relPath: string,
+  rawJson: string | null,
+  profileId?: string | null,
+): string | null {
+  if (!isGenerationSecretSettingsRelPath(relPath)) {
+    return rawJson;
+  }
+  const normalizedProfile = profileId?.trim() || "";
+  const canReadSecure = !secureStorageReadFailed(GENERATION_PROVIDER_KEYS_SECRET);
+  const record = canReadSecure
+    ? readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET)
+    : {};
+
+  const topKeys: Record<string, string> = {};
+  const channelKeys: Record<string, string> = {};
+  const riggingKeys: Record<string, string> = {};
+  for (const [secretKey, secretValue] of Object.entries(record)) {
+    const parsedKey = parseGenerationProviderSecretKey(secretKey);
+    if (
+      !parsedKey ||
+      parsedKey.relPath !== relPath ||
+      parsedKey.profileId !== normalizedProfile ||
+      !secretValue.trim()
+    ) {
+      continue;
+    }
+    if (parsedKey.section === "channelKeys") {
+      channelKeys[parsedKey.providerId] = secretValue;
+    } else if (parsedKey.section === "rigging") {
+      riggingKeys[parsedKey.providerId] = secretValue;
+    } else if (!parsedKey.section) {
+      topKeys[parsedKey.providerId] = secretValue;
+    }
+  }
+
+  const hasHydrated =
+    Object.keys(topKeys).length > 0 ||
+    Object.keys(channelKeys).length > 0 ||
+    Object.keys(riggingKeys).length > 0;
+
+  if (rawJson === null) {
+    if (!isTauri() || !hasHydrated) return null;
+    const synthetic: Record<string, unknown> = {};
+    if (Object.keys(topKeys).length > 0) synthetic.providerKeys = topKeys;
+    if (Object.keys(channelKeys).length > 0) synthetic.channelKeys = channelKeys;
+    if (Object.keys(riggingKeys).length > 0) {
+      synthetic.rigging = { providerKeys: riggingKeys };
+    }
+    return JSON.stringify(synthetic);
+  }
+
+  const parsed = parseJsonObject(rawJson);
+  if (!parsed) return rawJson;
+
+  const allowInline = secureStorageAllowsInlineFallback(
+    GENERATION_PROVIDER_KEYS_SECRET,
+  );
+  const hasInlineTop =
+    isPlainRecord(parsed.providerKeys) &&
+    Object.keys(parsed.providerKeys).length > 0;
+  const hasInlineChannel =
+    isPlainRecord(parsed.channelKeys) &&
+    Object.keys(parsed.channelKeys).length > 0;
+  const hasInlineRigging =
+    isPlainRecord(parsed.rigging) &&
+    isPlainRecord(parsed.rigging.providerKeys) &&
+    Object.keys(parsed.rigging.providerKeys).length > 0;
+
+  if (!hasHydrated && (allowInline || (!hasInlineTop && !hasInlineChannel && !hasInlineRigging))) {
+    return rawJson;
+  }
+
+  const next: Record<string, unknown> = { ...parsed };
+  const mergeMap = (
+    inlineRaw: unknown,
+    hydrated: Record<string, string>,
+  ): Record<string, string> => {
+    const out = allowInline ? parseStringRecord(inlineRaw) : {};
+    return { ...out, ...hydrated };
+  };
+
+  if ("providerKeys" in next || Object.keys(topKeys).length > 0) {
+    next.providerKeys = mergeMap(parsed.providerKeys, topKeys);
+  }
+  if ("channelKeys" in next || Object.keys(channelKeys).length > 0) {
+    next.channelKeys = mergeMap(parsed.channelKeys, channelKeys);
+  }
+  if (isPlainRecord(parsed.rigging) || Object.keys(riggingKeys).length > 0) {
+    const baseRigging = isPlainRecord(parsed.rigging) ? { ...parsed.rigging } : {};
+    baseRigging.providerKeys = mergeMap(baseRigging.providerKeys, riggingKeys);
+    next.rigging = baseRigging;
+  }
+
+  return JSON.stringify(next);
+}
+
 function genProviderId(): string {
   try {
     const crypto = globalThis.crypto;
@@ -494,10 +833,98 @@ async function persistVerifiedMigration(secretName: string, value: string): Prom
   }
 }
 
+function encodeGenerationProfilePart(profileId: string): string {
+  return encodeURIComponent(profileId).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+function listRegisteredGenerationProfiles(): string[] {
+  const raw = rawGet(SETTINGS_PROFILE_REGISTRY_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0 && item !== "local");
+  } catch {
+    return [];
+  }
+}
+
+function stripGenerationLocalStorageSecrets(
+  generationKeys: Record<string, string>,
+  migrateKeys: boolean,
+): Array<[storageKey: string, sanitizedJson: string]> {
+  const updates: Array<[string, string]> = [];
+  const profileIds = listRegisteredGenerationProfiles();
+  for (const [relPath, legacyKey] of GENERATION_LEGACY_STORAGE_TARGETS) {
+    const scopes: Array<{ storageKey: string; profileId: string | null }> = [
+      { storageKey: legacyKey, profileId: null },
+      ...profileIds.map((profileId) => ({
+        storageKey: `${legacyKey}.profile.${encodeGenerationProfilePart(profileId)}`,
+        profileId,
+      })),
+    ];
+    for (const scope of scopes) {
+      const raw = rawGet(scope.storageKey);
+      if (!raw) continue;
+      const stripped = extractAndStripGenerationSecrets(
+        relPath,
+        raw,
+        scope.profileId,
+      );
+      if (migrateKeys) {
+        for (const [secretKey, secretValue] of Object.entries(
+          stripped.extractedKeys,
+        )) {
+          if (!generationKeys[secretKey]) {
+            generationKeys[secretKey] = secretValue;
+          }
+        }
+      }
+      if (stripped.changed) {
+        updates.push([scope.storageKey, stripped.sanitizedJson]);
+      }
+    }
+  }
+  return updates;
+}
+
+function stripTamiLocalStorageSecrets(
+  tamiCredentials: Record<string, string>,
+  migrateKeys: boolean,
+): { value: string | null; changed: boolean } {
+  const parsed = parseJsonObject(rawGet(TAMI_SETTINGS_STORAGE));
+  if (!parsed) return { value: null, changed: false };
+  const next = { ...parsed };
+  let changed = false;
+  for (const field of ["apiKey", "token", "bearerToken"] as const) {
+    if (field in next) {
+      const rawSecret = next[field];
+      const secret = typeof rawSecret === "string" ? rawSecret.trim() : "";
+      if (migrateKeys && secret && !tamiCredentials.apiKey) {
+        tamiCredentials.apiKey = secret;
+      }
+      delete next[field];
+      changed = true;
+    }
+  }
+  return {
+    value: changed ? JSON.stringify(next) : null,
+    changed,
+  };
+}
+
 async function migrateLocalStorageSecrets(): Promise<void> {
   const providerKeys = readSecureRecord(PROVIDER_API_KEYS_SECRET);
   const gatewayKeys = readSecureRecord(GATEWAY_CHANNEL_API_KEYS_SECRET);
   const freeChannelKeys = readSecureRecord(FREE_CHANNEL_API_KEYS_SECRET);
+  const generationKeys = readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET);
+  const tamiCredentials = readSecureRecord(TAMI_CREDENTIALS_SECRET);
   const providerStorage = stripProviderSecrets(providerKeys, !storedSecretNames.has(PROVIDER_API_KEYS_SECRET));
   const gatewayStorage = stripGatewaySecrets(gatewayKeys, !storedSecretNames.has(GATEWAY_CHANNEL_API_KEYS_SECRET));
   const freeKeys = collectFreeChannelKeys();
@@ -505,6 +932,14 @@ async function migrateLocalStorageSecrets(): Promise<void> {
     if (value && !storedSecretNames.has(FREE_CHANNEL_API_KEYS_SECRET)) freeChannelKeys[id] = value;
   }
   const proxyToken = (rawGet(FREE_PROXY_TOKEN_STORAGE) ?? "").trim();
+  const generationUpdates = stripGenerationLocalStorageSecrets(
+    generationKeys,
+    !storedSecretNames.has(GENERATION_PROVIDER_KEYS_SECRET),
+  );
+  const tamiStorage = stripTamiLocalStorageSecrets(
+    tamiCredentials,
+    !storedSecretNames.has(TAMI_CREDENTIALS_SECRET),
+  );
 
   // Persist back ONLY when the migration actually merged/stripped something.
   // The previous version rewrote all three records on every boot; for chunked
@@ -528,11 +963,25 @@ async function migrateLocalStorageSecrets(): Promise<void> {
     && proxyToken !== readSecureSecret(FREE_PROXY_TOKEN_SECRET)) {
     await persistVerifiedMigration(FREE_PROXY_TOKEN_SECRET, proxyToken);
   }
+  const generationSerialized = serializeRecord(generationKeys);
+  if (generationSerialized !== serializeRecord(readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET))) {
+    await persistVerifiedMigration(GENERATION_PROVIDER_KEYS_SECRET, generationSerialized);
+  }
+  const tamiSerialized = serializeRecord(tamiCredentials);
+  if (tamiSerialized !== serializeRecord(readSecureRecord(TAMI_CREDENTIALS_SECRET))) {
+    await persistVerifiedMigration(TAMI_CREDENTIALS_SECRET, tamiSerialized);
+  }
 
   if (providerStorage.value !== null)
     rawSet(PROVIDERS_STORAGE, providerStorage.value);
   if (gatewayStorage.value !== null) {
     rawSet(GATEWAY_CONFIG_STORAGE, gatewayStorage.value);
+  }
+  for (const [storageKey, sanitizedJson] of generationUpdates) {
+    rawSet(storageKey, sanitizedJson);
+  }
+  if (tamiStorage.value !== null) {
+    rawSet(TAMI_SETTINGS_STORAGE, tamiStorage.value);
   }
   for (const key of freeKeys.keysToRemove) rawRemove(key);
   rawRemove(API_KEY_STORAGE);

@@ -20,6 +20,7 @@ import {
   createCustomVisionProviderId,
   loadVisionModelSettings,
   saveVisionModelSettings,
+  testVisionProviderConnection,
   visionProviderBaseUrl,
   visionProviderModel,
   visionProviderReady,
@@ -335,6 +336,11 @@ function VisionProviderRow({
     loading: boolean;
     error: string | null;
   }>({ loading: false, error: null });
+  const [connectionTest, setConnectionTest] = useState<{
+    loading: boolean;
+    ok: boolean | null;
+    message: string | null;
+  }>({ loading: false, ok: null, message: null });
   const keyValue = settings.providerKeys[provider.id] ?? '';
   const baseUrl = settings.providerBaseUrls[provider.id] ?? '';
   const effectiveBaseUrl = visionProviderBaseUrl(provider.id, settings);
@@ -408,6 +414,34 @@ function VisionProviderRow({
     }
   };
 
+  const canTestConnection =
+    !!effectiveBaseUrl && (!provider.needsKey || !!keyValue.trim() || provider.local);
+
+  const runConnectionTest = async () => {
+    if (connectionTest.loading || !canTestConnection) return;
+    setConnectionTest({ loading: true, ok: null, message: null });
+    const result = await testVisionProviderConnection({
+      providerId: provider.id,
+      settings,
+    });
+    if (result.ok) {
+      setConnectionTest({
+        loading: false,
+        ok: true,
+        message:
+          locale === 'zh-CN'
+            ? `连接成功 (${result.model})`
+            : `Connected (${result.model})`,
+      });
+    } else {
+      setConnectionTest({
+        loading: false,
+        ok: false,
+        message: result.error || (locale === 'zh-CN' ? '连接失败' : 'Connection failed'),
+      });
+    }
+  };
+
   return (
     <div
       className="space-y-3 rounded-lg border border-border bg-bg-alt p-4"
@@ -454,6 +488,16 @@ function VisionProviderRow({
               : t(locale, 'settings.freeChannels.getKey')}
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => void runConnectionTest()}
+          disabled={!canTestConnection || connectionTest.loading}
+          className="inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-xs text-fg-dim transition-colors hover:border-accent hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {connectionTest.loading
+            ? (locale === 'zh-CN' ? '测试中...' : 'Testing...')
+            : (locale === 'zh-CN' ? '测试连接' : 'Test')}
+        </button>
         {onDelete && (
           <button
             type="button"
@@ -542,6 +586,17 @@ function VisionProviderRow({
           onRefresh={() => void refreshModels()}
         />
       </div>
+      {connectionTest.message && (
+        <p
+          role="status"
+          className={cn(
+            'text-[11px]',
+            connectionTest.ok ? 'text-status-success' : 'text-status-error',
+          )}
+        >
+          {connectionTest.message}
+        </p>
+      )}
     </div>
   );
 }

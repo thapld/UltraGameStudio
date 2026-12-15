@@ -422,6 +422,7 @@ import SkillLearningPanel from '@/panels/settings/SkillLearningPanel';
 import KnowledgeBaseSettings from '@/panels/settings/KnowledgeBaseSettings';
 import VisionModelSettings from '@/panels/settings/VisionModelSettings';
 import TemporaryChatSettings from '@/panels/settings/TemporaryChatSettings';
+import TamiSettings from '@/panels/settings/TamiSettings';
 import {
   UI_DESIGN_CHANNELS,
   loadUiDesignChannelSettings,
@@ -474,6 +475,7 @@ import {
   | 'threeDGeneration'
   | 'meshLibrary'
   | 'spriteGeneration'
+  | 'tami'
   | 'uiDesign'
   | 'rigging'
   | 'capturePerf'
@@ -510,6 +512,7 @@ const tabs: { id: SettingsTab; labelKey: TranslationKey; Icon: LucideIcon }[] = 
   { id: 'threeDGeneration', labelKey: 'settings.tabs.threeDGeneration', Icon: Box },
   { id: 'meshLibrary', labelKey: 'settings.tabs.meshLibrary', Icon: Boxes },
   { id: 'spriteGeneration', labelKey: 'settings.tabs.spriteGeneration', Icon: Boxes },
+  { id: 'tami', labelKey: 'settings.tabs.tami', Icon: Gamepad2 },
   { id: 'uiDesign', labelKey: 'settings.tabs.uiDesign', Icon: Palette },
   { id: 'rigging', labelKey: 'settings.tabs.rigging', Icon: Bone },
   { id: 'capturePerf', labelKey: 'settings.tabs.capturePerf', Icon: DownloadCloud },
@@ -894,6 +897,10 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                     settingsProfile={settingsProfile}
                     remoteProfile={remoteSettingsProfile}
                   />
+                </ErrorBoundary>
+              ) : tab === 'tami' ? (
+                <ErrorBoundary label={t(locale, 'settings.tabs.tami')}>
+                  <TamiSettings locale={locale} />
                 </ErrorBoundary>
               ) : tab === 'imageGeneration' ? (
                 <ErrorBoundary label={t(locale, 'settings.tabs.imageGeneration')}>

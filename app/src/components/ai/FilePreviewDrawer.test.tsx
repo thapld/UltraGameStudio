@@ -2,6 +2,7 @@ import { act, createElement, useCallback, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FilePreviewDrawer, { rewriteLocalAssetsInHtml } from './FilePreviewDrawer';
+import { __resetAssetsForTest, registerAsset } from '@/lib/downloadRegistry';
 import { MainSurfaceProvider, useMainSurface } from '@/components/MainSurface';
 import { useFilePreviewTabs } from '@/store/filePreviewTabs';
 import { ensureLocalAssetScope, openLocalPath, previewLocalFile, workspaceFileDiff } from '@/lib/tauri';
@@ -47,6 +48,8 @@ describe('FilePreviewDrawer', () => {
   });
 
   afterEach(async () => {
+    __resetAssetsForTest();
+    window.localStorage.clear();
     await act(async () => {
       root.unmount();
     });
@@ -852,6 +855,121 @@ describe('FilePreviewDrawer', () => {
     expect(aside).not.toBeNull();
     expect(aside?.textContent).toContain('slides.pptx');
     expect(aside?.textContent).toContain('12 页');
+  });
+
+  it('renders ImageComparePane when compareBeforePath is provided and allows switching back to single image view', async () => {
+    const reskinPath = 'E:\\Game\\reskin\\icon.png';
+    const beforePath = 'E:\\Game\\orig\\icon.png';
+    vi.mocked(previewLocalFile).mockImplementation(async (path) => {
+      if (path === reskinPath) {
+        return {
+          path: reskinPath,
+          fileName: 'icon.png',
+          kind: 'image',
+          mime: 'image/png',
+          sizeBytes: 2048,
+          truncated: false,
+          text: null,
+          base64: null,
+          streamPath: reskinPath,
+        };
+      }
+      if (path === beforePath) {
+        return {
+          path: beforePath,
+          fileName: 'icon.png',
+          kind: 'image',
+          mime: 'image/png',
+          sizeBytes: 1800,
+          truncated: false,
+          text: null,
+          base64: null,
+          streamPath: beforePath,
+        };
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(FilePreviewDrawer, {
+          refData: { path: reskinPath, basename: 'icon.png' },
+          compareBeforePath: beforePath,
+          compareBeforeDimensions: { width: 512, height: 512 },
+          compareAfterDimensions: { width: 512, height: 512 },
+          variant: 'main',
+          onClose: vi.fn(),
+        }),
+      );
+    });
+
+    const comparePane = container.querySelector('[data-image-compare-pane="true"]');
+    expect(comparePane).not.toBeNull();
+    expect(comparePane?.querySelector('[data-dimension-status="match"]')?.textContent).toContain(
+      'Gốc 512×512 vs Mới 512×512',
+    );
+    const images = Array.from(comparePane?.querySelectorAll<HTMLImageElement>('img') ?? []);
+    expect(images.map((img) => img.getAttribute('src'))).toEqual([
+      `http://asset.localhost/${encodeURIComponent(reskinPath)}`,
+      `http://asset.localhost/${encodeURIComponent(beforePath)}`,
+    ]);
+
+    // Toggle to single image view
+    const toggleBtn = container.querySelector<HTMLButtonElement>('[data-preview-compare-toggle="true"]');
+    expect(toggleBtn?.textContent).toContain('单图视图');
+    await act(async () => {
+      toggleBtn?.click();
+    });
+    expect(container.querySelector('[data-image-compare-pane="true"]')).toBeNull();
+    expect(container.querySelector('.ai-image-preview-viewport')).not.toBeNull();
+  });
+
+  it('auto-resolves compareBeforePath from Asset Hub registry metadata in detached/main preview', async () => {
+    const reskinPath = 'E:/Game/reskin/banner.png';
+    const beforePath = 'E:/Game/orig/banner.png';
+    registerAsset({
+      kind: 'image',
+      source: 'generated',
+      status: 'success',
+      localPath: reskinPath,
+      meta: {
+        compareBeforePath: beforePath,
+        originalWidth: 1200,
+        originalHeight: 630,
+        reskinWidth: 1024,
+        reskinHeight: 630,
+      },
+    });
+    vi.mocked(previewLocalFile).mockImplementation(async (path) => ({
+      path,
+      fileName: 'banner.png',
+      kind: 'image',
+      mime: 'image/png',
+      sizeBytes: 4096,
+      truncated: false,
+      text: null,
+      base64: null,
+      streamPath: path,
+    }));
+
+    await act(async () => {
+      root.render(
+        createElement(FilePreviewDrawer, {
+          refData: { path: reskinPath, basename: 'banner.png' },
+          variant: 'main',
+          onClose: vi.fn(),
+        }),
+      );
+    });
+
+    const comparePane = container.querySelector('[data-image-compare-pane="true"]');
+    expect(comparePane).not.toBeNull();
+    expect(comparePane?.querySelector('[data-dimension-status="mismatch"]')?.textContent).toContain(
+      'Gốc 1200×630 vs Mới 1024×630',
+    );
+    expect(comparePane?.querySelector('[data-dimension-warning="true"]')?.textContent).toContain(
+      '-176×+0 px',
+    );
   });
 });
 

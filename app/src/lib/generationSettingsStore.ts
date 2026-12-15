@@ -14,6 +14,16 @@
 // a synchronous mirror so the cache can be rebuilt and the browser path just works.
 
 import { tauriAvailable } from "@/lib/tauri";
+import {
+  GENERATION_PROVIDER_KEYS_SECRET,
+  extractAndStripGenerationSecrets,
+  hydrateGenerationSecrets,
+  isGenerationSecretSettingsRelPath,
+  readSecureRecord,
+  secureStorageReadFailed,
+  syncGenerationProviderSecrets,
+  writeSecureRecord,
+} from "@/lib/secureStorage";
 
 export interface SettingsProfileOptions {
   /**
@@ -63,6 +73,10 @@ const MANAGED_SETTINGS: ReadonlyArray<
   ["settings/cacheCleanup.v1.json", "ultragamestudio.cacheCleanup.v1"],
   ["settings/autosave.v1.json", "ultragamestudio.autosave.v1"],
   ["settings/knowledgeBase.v1.json", "ultragamestudio.knowledgeBase.v1"],
+  [
+    "settings/worldModelGeneration.v1.json",
+    "ultragamestudio.worldModelGeneration.v1",
+  ],
 ];
 
 // relPath -> serialized JSON. Authoritative in-memory view once `diskReady`.
@@ -289,6 +303,43 @@ function diskWriteSoon(
   });
 }
 
+function stripAndMigrateLoadedGenerationJson(
+  relPath: string,
+  rawJson: string,
+  profileId: string | null,
+): { sanitizedJson: string; rewritten: boolean } {
+  if (!isGenerationSecretSettingsRelPath(relPath)) {
+    return { sanitizedJson: rawJson, rewritten: false };
+  }
+  const stripped = extractAndStripGenerationSecrets(
+    relPath,
+    rawJson,
+    profileId,
+  );
+  if (!stripped.changed) {
+    return { sanitizedJson: rawJson, rewritten: false };
+  }
+  if (secureStorageReadFailed(GENERATION_PROVIDER_KEYS_SECRET)) {
+    return { sanitizedJson: rawJson, rewritten: false };
+  }
+  if (stripped.hadInlineKeys) {
+    const record = readSecureRecord(GENERATION_PROVIDER_KEYS_SECRET);
+    let recordChanged = false;
+    for (const [secretKey, secretValue] of Object.entries(
+      stripped.extractedKeys,
+    )) {
+      if (!record[secretKey]) {
+        record[secretKey] = secretValue;
+        recordChanged = true;
+      }
+    }
+    if (recordChanged) {
+      writeSecureRecord(GENERATION_PROVIDER_KEYS_SECRET, record);
+    }
+  }
+  return { sanitizedJson: stripped.sanitizedJson, rewritten: true };
+}
+
 /**
  * Boot-time load. For each managed file: read from disk into the cache. If the
  * disk has nothing yet but a legacy localStorage value exists, migrate it to
@@ -323,17 +374,41 @@ export async function initializeGenerationSettingsStore(): Promise<void> {
     preloadEntries.map(async (scoped) => {
       const fromDisk = await diskRead(scoped.relPath, scoped.profileId);
       if (fromDisk != null) {
-        cache.set(scoped.cacheKey, fromDisk);
+        const migrated = stripAndMigrateLoadedGenerationJson(
+          scoped.relPath,
+          fromDisk,
+          scoped.profileId,
+        );
+        cache.set(scoped.cacheKey, migrated.sanitizedJson);
         // Keep the localStorage mirror in sync so the browser fallback and any
         // synchronous reader see the same value.
-        localSet(scoped.legacyKey, fromDisk);
+        localSet(scoped.legacyKey, migrated.sanitizedJson);
+        if (migrated.rewritten) {
+          diskWriteSoon(
+            scoped.relPath,
+            migrated.sanitizedJson,
+            scoped.profileId,
+          );
+        }
         return;
       }
       // One-time migration: seed disk from the legacy localStorage value.
       const legacy = localGet(scoped.legacyKey);
       if (legacy != null) {
-        cache.set(scoped.cacheKey, legacy);
-        diskWriteSoon(scoped.relPath, legacy, scoped.profileId);
+        const migrated = stripAndMigrateLoadedGenerationJson(
+          scoped.relPath,
+          legacy,
+          scoped.profileId,
+        );
+        cache.set(scoped.cacheKey, migrated.sanitizedJson);
+        if (migrated.rewritten) {
+          localSet(scoped.legacyKey, migrated.sanitizedJson);
+        }
+        diskWriteSoon(
+          scoped.relPath,
+          migrated.sanitizedJson,
+          scoped.profileId,
+        );
       }
     }),
   );
@@ -353,14 +428,38 @@ export async function preloadSettingsProfile(
       });
       const fromDisk = await diskRead(scoped.relPath, scoped.profileId);
       if (fromDisk != null) {
-        cache.set(scoped.cacheKey, fromDisk);
-        localSet(scoped.legacyKey, fromDisk);
+        const migrated = stripAndMigrateLoadedGenerationJson(
+          scoped.relPath,
+          fromDisk,
+          scoped.profileId,
+        );
+        cache.set(scoped.cacheKey, migrated.sanitizedJson);
+        localSet(scoped.legacyKey, migrated.sanitizedJson);
+        if (migrated.rewritten) {
+          diskWriteSoon(
+            scoped.relPath,
+            migrated.sanitizedJson,
+            scoped.profileId,
+          );
+        }
         return;
       }
       const legacy = localGet(scoped.legacyKey);
       if (legacy != null) {
-        cache.set(scoped.cacheKey, legacy);
-        diskWriteSoon(scoped.relPath, legacy, scoped.profileId);
+        const migrated = stripAndMigrateLoadedGenerationJson(
+          scoped.relPath,
+          legacy,
+          scoped.profileId,
+        );
+        cache.set(scoped.cacheKey, migrated.sanitizedJson);
+        if (migrated.rewritten) {
+          localSet(scoped.legacyKey, migrated.sanitizedJson);
+        }
+        diskWriteSoon(
+          scoped.relPath,
+          migrated.sanitizedJson,
+          scoped.profileId,
+        );
       }
     }),
   );
@@ -376,18 +475,26 @@ export function readSettingsRaw(
   options: SettingsProfileOptions = {},
 ): string | null {
   const scoped = scopedStorage(relPath, legacyKey, options);
+  let raw: string | null = null;
   if (tauriAvailable() || scoped.remote) {
     const cached = cache.get(scoped.cacheKey);
-    if (cached != null) return cached;
+    if (cached != null) raw = cached;
   }
-  return localGet(scoped.legacyKey);
+  if (raw == null) {
+    raw = localGet(scoped.legacyKey);
+  }
+  if (!isGenerationSecretSettingsRelPath(scoped.relPath)) {
+    return raw;
+  }
+  return hydrateGenerationSecrets(scoped.relPath, raw, scoped.profileId);
 }
 
 /**
  * Synchronous write. Updates the in-memory cache and the localStorage mirror, and
  * schedules an async disk write under Tauri. Returns true when the value was
  * durably accepted (cache+disk under Tauri, or localStorage in the browser),
- * false only when the sole available sink (browser localStorage) rejected it.
+ * false only when the sole available sink (browser localStorage) rejected it
+ * or when secure key storage refused a write after a failed keychain read.
  */
 export function writeSettingsRaw(
   relPath: string,
@@ -396,17 +503,36 @@ export function writeSettingsRaw(
   options: SettingsProfileOptions = {},
 ): boolean {
   const scoped = scopedStorage(relPath, legacyKey, options);
+  let persistedJson = json;
+  if (isGenerationSecretSettingsRelPath(scoped.relPath)) {
+    const stripped = extractAndStripGenerationSecrets(
+      scoped.relPath,
+      json,
+      scoped.profileId,
+    );
+    persistedJson = stripped.sanitizedJson;
+    if (stripped.hasSecretContainers) {
+      const synced = syncGenerationProviderSecrets(
+        scoped.relPath,
+        stripped.extractedKeys,
+        scoped.profileId,
+      );
+      if (!synced) {
+        return false;
+      }
+    }
+  }
   registerProfile(scoped.profileId);
   if (tauriAvailable()) {
-    cache.set(scoped.cacheKey, json);
-    localSet(scoped.legacyKey, json); // best-effort mirror; disk is the source of truth
-    diskWriteSoon(scoped.relPath, json, scoped.profileId);
+    cache.set(scoped.cacheKey, persistedJson);
+    localSet(scoped.legacyKey, persistedJson); // best-effort mirror; disk is the source of truth
+    diskWriteSoon(scoped.relPath, persistedJson, scoped.profileId);
     return true;
   }
   // Browser/dev: localStorage is the only durable sink, so surface failures.
   if (!hasLocalStorage()) return false;
   try {
-    window.localStorage.setItem(scoped.legacyKey, json);
+    window.localStorage.setItem(scoped.legacyKey, persistedJson);
     return true;
   } catch (err) {
     console.error(

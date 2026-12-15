@@ -7,6 +7,12 @@ import {
   type ModelUsageReport,
 } from '@/lib/usageMeter';
 import { canUseProviderDirectTransport } from '@/lib/apiConfig';
+import {
+  guardOpenAIPayload,
+  shouldRetryWithoutResponseFormat,
+  stripResponseFormat,
+} from '@/lib/openaiPayloadGuard';
+import { tauriAvailable, tauriFetch } from '@/lib/tauri';
 import { delay } from '@/runtime/concurrency';
 
 export async function completeOpenAICompatible(
@@ -15,6 +21,12 @@ export async function completeOpenAICompatible(
   const apiKey = request.route.apiKey?.trim();
   if (!canUseProviderDirectTransport(apiKey, request.route.baseUrl)) {
     throw new Error('NO_API_KEY');
+  }
+  if (
+    request.route.providerId?.startsWith('vision:') &&
+    !request.route.baseUrl?.trim()
+  ) {
+    throw new Error('NO_BASE_URL');
   }
   const model = request.route.model?.trim();
   if (!model) throw new Error('NO_MODEL');
@@ -28,46 +40,103 @@ export async function completeOpenAICompatible(
     ? [1000, 2000]
     : [];
 
-  const send = async (includeUsage: boolean): Promise<Response> => {
-    const init = {
+  const isVisionOrJson = Boolean(
+    (request.userImages?.length ?? 0) > 0 ||
+      request.responseFormat !== undefined ||
+      request.stream === false ||
+      request.route.providerId?.startsWith('vision:') ||
+      request.route.channelId === 'vision' ||
+      request.messages?.length,
+  );
+  const stream = request.stream !== undefined ? request.stream : !isVisionOrJson;
+
+  const rawBody = openAICompatibleBody(request, model, stream);
+  const guarded = await guardOpenAIPayload(rawBody, {
+    encodeImage: request.encodeImage,
+  });
+
+  const dispatchOnce = async (
+    payload: Record<string, unknown>,
+  ): Promise<Response> => {
+    const init: RequestInit = {
       method: 'POST',
       headers,
-      body: JSON.stringify(openAICompatibleBody(request, model, includeUsage)),
+      body: JSON.stringify(payload),
       signal: request.signal,
     };
-    let response = await fetch(endpoint, init);
+    if (isVisionOrJson && tauriAvailable()) {
+      return tauriFetch(endpoint, init);
+    }
+    try {
+      return await fetch(endpoint, init);
+    } catch (err) {
+      if (err instanceof TypeError) {
+        // Browser WebView hit CORS / network TypeError (e.g. api-cdn.*); retry
+        // via Rust proxy_http (`tauriFetch`) with non-streaming JSON.
+        const fallbackPayload: Record<string, unknown> = {
+          ...payload,
+          stream: false,
+        };
+        delete fallbackPayload.stream_options;
+        return tauriFetch(endpoint, {
+          ...init,
+          body: JSON.stringify(fallbackPayload),
+        });
+      }
+      throw err;
+    }
+  };
+
+  const send = async (payload: Record<string, unknown>): Promise<Response> => {
+    let response = await dispatchOnce(payload);
     for (const delayMs of retryDelays) {
       if (response.status !== 503 || response.headers.has('retry-after')) break;
       await response.body?.cancel().catch(() => undefined);
       await delay(delayMs);
       request.signal?.throwIfAborted();
-      response = await fetch(endpoint, init);
+      response = await dispatchOnce(payload);
     }
     return response;
   };
 
-  let res = await send(true);
-  if (!res.ok || !res.body) {
+  let currentBody: Record<string, unknown> = guarded.body;
+  let allowStreamUsageRetry = stream;
+  let allowResponseFormatRetry = currentBody.response_format !== undefined;
+
+  let res = await send(currentBody);
+  while (!res.ok || (stream && !res.body)) {
     const detail = await safeText(res);
-    if (shouldRetryWithoutStreamUsage(res.status, detail)) {
-      res = await send(false);
-      if (res.ok && res.body) {
-        return readOpenAICompatibleResponse(res, request);
-      }
-      const retryDetail = await safeText(res);
-      throw new Error(`HTTP ${res.status}: ${retryDetail}`);
+    if (
+      allowStreamUsageRetry &&
+      shouldRetryWithoutStreamUsage(res.status, detail)
+    ) {
+      allowStreamUsageRetry = false;
+      const nextBody = { ...currentBody };
+      delete nextBody.stream_options;
+      currentBody = nextBody;
+      res = await send(currentBody);
+      continue;
+    }
+    if (
+      allowResponseFormatRetry &&
+      shouldRetryWithoutResponseFormat(res.status, currentBody)
+    ) {
+      allowResponseFormatRetry = false;
+      currentBody = stripResponseFormat(currentBody);
+      res = await send(currentBody);
+      continue;
     }
     throw new Error(`HTTP ${res.status}: ${detail}`);
   }
 
-  return readOpenAICompatibleResponse(res, request);
+  return readOpenAICompatibleResponse(res, request, Boolean(currentBody.stream));
 }
 
 function openAICompatibleBody(
   request: GatewayTextRequest,
   model: string,
-  includeUsage: boolean,
-) {
+  stream: boolean,
+): Record<string, unknown> {
   // 思考深度：OpenAI 兼容体用标准 `reasoning_effort`（DeepSeek 族关闭思考时
   // 用 `thinking: {type: disabled}`，由族表的 offBody 给出）。档位拼写与开关
   // 字段全部来自 `thinkingLevels`，这里只做合并。
@@ -78,17 +147,22 @@ function openAICompatibleBody(
     model,
     fastModeModels: request.route.selection.fastModeModels,
   });
+  const messages =
+    request.messages && request.messages.length > 0
+      ? request.messages
+      : [
+          { role: 'system', content: request.system },
+          { role: 'user', content: openAICompatibleUserContent(request) },
+        ];
   return {
     model,
-    stream: true,
-    ...(includeUsage ? { stream_options: { include_usage: true } } : {}),
+    stream,
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
     max_tokens: request.maxTokens ?? 4096,
+    ...(request.responseFormat ? { response_format: request.responseFormat } : {}),
     ...(plan?.openaiBody ?? {}),
     ...(fast ?? {}),
-    messages: [
-      { role: 'system', content: request.system },
-      { role: 'user', content: openAICompatibleUserContent(request) },
-    ],
+    messages,
   };
 }
 
@@ -120,12 +194,60 @@ function openAICompatibleUserContent(
 async function readOpenAICompatibleResponse(
   res: Response,
   request: GatewayTextRequest,
+  isStreaming: boolean,
 ): Promise<string> {
   const contentType = res.headers.get('content-type') ?? '';
   if (/\bjson\b/i.test(contentType)) {
     return readOpenAICompatibleJson(await res.text(), request);
   }
+  if (!isStreaming && !/text\/event-stream/i.test(contentType)) {
+    const raw = await res.text();
+    if (/^\s*\{/.test(raw)) {
+      return readOpenAICompatibleJson(raw, request);
+    }
+    return readOpenAICompatibleSseText(raw, request);
+  }
   return readOpenAICompatibleStream(res, request);
+}
+
+function readOpenAICompatibleSseText(
+  raw: string,
+  request: GatewayTextRequest,
+): string {
+  let full = '';
+  let usage: ModelUsageReport | null = null;
+  let finishReason: string | null = null;
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) continue;
+    const data = trimmed.slice(5).trim();
+    if (!data || data === '[DONE]') continue;
+    try {
+      const evt = JSON.parse(data) as {
+        choices?: Array<OpenAIChoice>;
+        usage?: unknown;
+      };
+      const report = usageReportFromOpenAI(evt.usage);
+      const reason = evt.choices?.[0]?.finish_reason;
+      if (typeof reason === 'string') {
+        finishReason = reason;
+      }
+      full = appendOpenAIText(full, evt.choices?.[0], request);
+      if (report) {
+        usage = mergeUsageReports(usage, report);
+        if (usage) request.onUsage?.(usage);
+      }
+    } catch {
+      /* ignore malformed keep-alive lines */
+    }
+  }
+  if (!full.trim() && finishReason === 'content_filter') {
+    throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
+  }
+  if (!full.trim()) {
+    throw new Error('模型返回空内容：未收到任何文本 token（可能原因：上游鉴权失败、模型不可用或请求被拦截）。');
+  }
+  return full;
 }
 
 async function readOpenAICompatibleStream(
@@ -191,22 +313,26 @@ function readOpenAICompatibleJson(
   raw: string,
   request: GatewayTextRequest,
 ): string {
+  let evt: {
+    choices?: Array<OpenAIChoice>;
+    usage?: unknown;
+  };
   try {
-    const evt = JSON.parse(raw) as {
+    evt = JSON.parse(raw) as {
       choices?: Array<OpenAIChoice>;
       usage?: unknown;
     };
-    const usage = usageReportFromOpenAI(evt.usage);
-    if (usage) request.onUsage?.(usage);
-    const reason = evt.choices?.[0]?.finish_reason;
-    const text = appendOpenAIText('', evt.choices?.[0], request);
-    if (!text.trim() && reason === 'content_filter') {
-      throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
-    }
-    return text;
   } catch {
     return '';
   }
+  const usage = usageReportFromOpenAI(evt.usage);
+  if (usage) request.onUsage?.(usage);
+  const reason = evt.choices?.[0]?.finish_reason;
+  const text = appendOpenAIText('', evt.choices?.[0], request);
+  if (!text.trim() && reason === 'content_filter') {
+    throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
+  }
+  return text;
 }
 
 function appendOpenAIText(
@@ -266,7 +392,7 @@ function shouldRetryWithoutStreamUsage(status: number, detail: string): boolean 
   );
 }
 
-function resolveChatCompletionsEndpoint(baseUrl?: string): string {
+export function resolveChatCompletionsEndpoint(baseUrl?: string): string {
   const raw = baseUrl?.trim().replace(/\/+$/, '');
   if (!raw) return 'https://api.openai.com/v1/chat/completions';
   if (raw.endsWith('/chat/completions')) return raw;

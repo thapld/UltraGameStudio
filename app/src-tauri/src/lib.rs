@@ -16660,9 +16660,10 @@ fn append_cli_error_context(err: String, output: &str, stderr: &str) -> String {
 
 /// Emit a live progress chunk for a given run to the frontend.
 pub(crate) fn emit_progress(app: &tauri::AppHandle, run_id: &str, text: &str) {
+    let safe_text = redact_for_ai_cli_run(run_id, text);
     let _ = app.emit(
         "ai-cli-progress",
-        serde_json::json!({ "runId": run_id, "text": text }),
+        serde_json::json!({ "runId": run_id, "text": safe_text }),
     );
     touch_visible_progress(run_id);
 }
@@ -18587,6 +18588,283 @@ fn kimi_failure_hint(detail: &str) -> Option<&'static str> {
 /// The optional `model` maps the node's model tier (haiku/sonnet/opus) onto
 /// `--model`. stdin is closed; the call is bounded by a timeout that kills the
 /// child so a stuck CLI surfaces an error instead of hanging "运行中" forever.
+const DEFAULT_TAMI_BASE_URL: &str = "https://tami.demover.site";
+
+fn parse_json_string_map(raw: Option<&str>) -> HashMap<String, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return HashMap::new();
+    };
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for (k, v) in map {
+        if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            out.insert(k, s.to_string());
+        }
+    }
+    out
+}
+
+fn insert_env_if_missing(env: &mut HashMap<String, String>, key: &str, value: &str) {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let already_set = env
+        .get(key)
+        .map(|existing| !existing.trim().is_empty())
+        .unwrap_or(false);
+    if !already_set {
+        env.insert(key.to_string(), trimmed.to_string());
+    }
+}
+
+struct ParsedGenerationProviderSecretKey {
+    rel_path: String,
+    profile_id: String,
+    section: String,
+    provider_id: String,
+}
+
+fn parse_generation_provider_secret_key(key: &str) -> Option<ParsedGenerationProviderSecretKey> {
+    if !key.starts_with('[') {
+        return None;
+    }
+    let parsed = serde_json::from_str::<Vec<serde_json::Value>>(key).ok()?;
+    let parts: Vec<String> = parsed
+        .into_iter()
+        .map(|value| value.as_str().map(str::to_string))
+        .collect::<Option<Vec<String>>>()?;
+    match parts.as_slice() {
+        [rel_path, provider_id] => Some(ParsedGenerationProviderSecretKey {
+            rel_path: rel_path.clone(),
+            profile_id: String::new(),
+            section: String::new(),
+            provider_id: provider_id.clone(),
+        }),
+        [rel_path, profile_id, provider_id] => Some(ParsedGenerationProviderSecretKey {
+            rel_path: rel_path.clone(),
+            profile_id: profile_id.clone(),
+            section: String::new(),
+            provider_id: provider_id.clone(),
+        }),
+        [rel_path, profile_id, section, provider_id] => Some(ParsedGenerationProviderSecretKey {
+            rel_path: rel_path.clone(),
+            profile_id: profile_id.clone(),
+            section: section.clone(),
+            provider_id: provider_id.clone(),
+        }),
+        _ => None,
+    }
+}
+
+fn resolve_flow_router_key_from_map(gen_keys: &HashMap<String, String>) -> Option<String> {
+    let mut exact_default: Option<String> = None;
+    let mut profile_matches: Vec<(String, String)> = Vec::new();
+    for (raw_key, value) in gen_keys {
+        if let Some(parsed) = parse_generation_provider_secret_key(raw_key) {
+            if parsed.rel_path == "settings/imageGeneration.v1.json"
+                && parsed.section.is_empty()
+                && parsed.provider_id == "flow-router"
+            {
+                if parsed.profile_id.is_empty() {
+                    exact_default = Some(value.clone());
+                    break;
+                }
+                profile_matches.push((parsed.profile_id, value.clone()));
+            }
+        }
+    }
+    if exact_default.is_some() {
+        return exact_default;
+    }
+    if !profile_matches.is_empty() {
+        profile_matches.sort_by(|a, b| a.0.cmp(&b.0));
+        return Some(profile_matches.into_iter().next().unwrap().1);
+    }
+    gen_keys
+        .get("settings/imageGeneration.v1.json::flow-router")
+        .cloned()
+        .or_else(|| {
+            gen_keys
+                .iter()
+                .find(|(k, _)| k.ends_with("::flow-router"))
+                .map(|(_, v)| v.clone())
+        })
+}
+
+fn inject_tami_and_flow_router_env_from_maps(
+    env: &mut HashMap<String, String>,
+    secrets: &HashMap<String, String>,
+    tami_settings_json: Option<&str>,
+    image_settings_json: Option<&str>,
+) {
+    let tami_parsed = tami_settings_json
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+    let tami_enabled = tami_parsed
+        .as_ref()
+        .and_then(|v| v.get("enabled"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let tami_base_url = tami_parsed
+        .as_ref()
+        .and_then(|v| v.get("baseUrl"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().trim_end_matches('/'))
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_TAMI_BASE_URL);
+
+    if tami_enabled {
+        let tami_creds = parse_json_string_map(secrets.get("tami.credentials.v1").map(String::as_str));
+        if let Some(api_key) = tami_creds.get("apiKey") {
+            insert_env_if_missing(env, "TAMI_API_KEY", api_key);
+            insert_env_if_missing(env, "TAMI_BASE_URL", tami_base_url);
+        }
+    }
+
+    let gen_keys = parse_json_string_map(
+        secrets
+            .get("generation.providerKeys.v1")
+            .map(String::as_str),
+    );
+    if let Some(key) = resolve_flow_router_key_from_map(&gen_keys) {
+        insert_env_if_missing(env, "FLOW_ROUTER_API_KEY", &key);
+    }
+
+    if let Some(flow_base) = image_settings_json
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|v| v.get("providerBaseUrls").cloned())
+        .and_then(|urls| urls.get("flow-router").and_then(|u| u.as_str()).map(str::to_string))
+    {
+        let clean = flow_base.trim().trim_end_matches('/');
+        insert_env_if_missing(env, "FLOW_ROUTER_BASE_URL", clean);
+    }
+}
+
+fn inject_tami_and_flow_router_env(
+    env: &mut HashMap<String, String>,
+    secrets: &HashMap<String, String>,
+    global_root: Option<&Path>,
+) {
+    let tami_json = global_root
+        .map(|root| root.join("settings").join("tami.v1.json"))
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    let image_json = global_root
+        .map(|root| root.join("settings").join("imageGeneration.v1.json"))
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    inject_tami_and_flow_router_env_from_maps(
+        env,
+        secrets,
+        tami_json.as_deref(),
+        image_json.as_deref(),
+    );
+}
+
+fn redact_tami_secrets_text(input: &str, extra_secrets: &[&str]) -> String {
+    let mut out = input.to_string();
+    while let Some(pos) = out.find("tami_sk_") {
+        let rest = &out[pos..];
+        let token_len = rest
+            .char_indices()
+            .take_while(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .last()
+            .map(|(idx, c)| idx + c.len_utf8())
+            .unwrap_or(8);
+        out.replace_range(pos..pos + token_len, "[REDACTED]");
+    }
+    for secret in extra_secrets {
+        let trimmed = secret.trim();
+        if !trimmed.is_empty() {
+            out = out.replace(trimmed, "[REDACTED]");
+        }
+    }
+    out
+}
+
+fn active_ai_cli_redactions() -> &'static Mutex<HashMap<String, Vec<String>>> {
+    static ACTIVE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    ACTIVE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn collect_tami_redaction_secrets(env_vars: Option<&HashMap<String, String>>) -> Vec<String> {
+    let Some(env) = env_vars else {
+        return Vec::new();
+    };
+    let mut secrets = Vec::new();
+    for key in ["TAMI_API_KEY", "FLOW_ROUTER_API_KEY"] {
+        if let Some(val) = env.get(key).map(String::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            if !secrets.iter().any(|existing| existing == val) {
+                secrets.push(val.to_string());
+            }
+        }
+    }
+    secrets
+}
+
+struct AiCliRedactionGuard(String);
+
+impl AiCliRedactionGuard {
+    fn register(run_id: &str, secrets: Vec<String>) -> Self {
+        if !secrets.is_empty() {
+            if let Ok(mut map) = active_ai_cli_redactions().lock() {
+                map.insert(run_id.to_string(), secrets);
+            }
+        }
+        Self(run_id.to_string())
+    }
+}
+
+impl Drop for AiCliRedactionGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = active_ai_cli_redactions().lock() {
+            map.remove(&self.0);
+        }
+    }
+}
+
+fn redact_for_ai_cli_run(run_id: &str, text: &str) -> String {
+    let secrets = active_ai_cli_redactions()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(run_id).cloned())
+        .unwrap_or_default();
+    let refs: Vec<&str> = secrets.iter().map(String::as_str).collect();
+    redact_tami_secrets_text(text, &refs)
+}
+
+fn redact_json_strings_for_run(run_id: &str, value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(s) => {
+            *s = redact_for_ai_cli_run(run_id, s);
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_strings_for_run(run_id, item);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for val in map.values_mut() {
+                redact_json_strings_for_run(run_id, val);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn finalize_ai_cli_outcome(
+    run_id: &str,
+    outcome: Result<AiCliResult, String>,
+) -> Result<AiCliResult, String> {
+    match outcome {
+        Ok(mut res) => {
+            res.text = redact_for_ai_cli_run(run_id, &res.text);
+            Ok(res)
+        }
+        Err(err) => Err(redact_for_ai_cli_run(run_id, &err)),
+    }
+}
+
 #[tauri::command]
 async fn ai_cli(
     prompt: String,
@@ -18661,6 +18939,28 @@ async fn ai_cli_runtime(
         .map(|_| skills::native_launch::NativeSkillCliOwner::register(&run_id))
         .transpose()?;
     let mut env_vars = normalize_spawn_env(env_vars);
+    #[cfg(not(test))]
+    if env_vars
+        .as_ref()
+        .is_some_and(|env| env.contains_key("UGS_TOOL_CATALOG_SCOPE"))
+    {
+        let keychain_secrets = secure_store::secure_secret_get_many(vec![
+            "tami.credentials.v1".to_string(),
+            "generation.providerKeys.v1".to_string(),
+        ])
+        .await
+        .unwrap_or_default();
+        let target_env = env_vars.get_or_insert_with(HashMap::new);
+        inject_tami_and_flow_router_env(
+            target_env,
+            &keychain_secrets,
+            storage_paths::global_root().ok().as_deref(),
+        );
+    }
+    let _redaction_guard = AiCliRedactionGuard::register(
+        &run_id,
+        collect_tami_redaction_secrets(env_vars.as_ref()),
+    );
     let protocol = cli_runtime::adapter_protocol(&adapter);
     let gemini_google_account = protocol == "gemini"
         && env_vars.as_ref().is_some_and(gemini_account::is_selected);
@@ -18668,18 +18968,22 @@ async fn ai_cli_runtime(
         let started = std::time::Instant::now();
         let binary = gemini_account::ensure_installed(|percent| {
             let stage = format!("正在下载 Google Antigravity CLI · {percent}%");
-            let text = encode_running_status_patch(&run_id, started.elapsed().as_secs(), &stage);
+            let text = redact_for_ai_cli_run(
+                &run_id,
+                &encode_running_status_patch(&run_id, started.elapsed().as_secs(), &stage),
+            );
             let _ = app.emit("ai-cli-progress", serde_json::json!({ "runId": run_id, "text": text }));
         }).await?;
         if take_ai_cli_cancelled(&run_id) {
-            return Err("CLI 任务已取消。".into());
+            return Err(redact_for_ai_cli_run(&run_id, "CLI 任务已取消。"));
         }
         Some(binary)
     } else {
         None
     };
     let stream_slot = Arc::new(native_background::stream_lane().try_acquire_owned().map_err(|_| "CLI 后台任务繁忙，请稍后重试。")?);
-    tauri::async_runtime::spawn_blocking(move || -> Result<AiCliResult, String> {
+    let run_id_for_outcome = run_id.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || -> Result<AiCliResult, String> {
         let _cancel_owner = cancel_owner;
         // Resolve the shipped CLI here: the agent's cwd need not be the UGS repository.
         if let Some(env) = env_vars.as_mut().filter(|env| env.contains_key("UGS_TOOL_CATALOG_SCOPE")) {
@@ -20428,6 +20732,7 @@ async fn ai_cli_runtime(
                     payload["requestRunId"] = run2.clone().into();
                 }
                 if let Some(catalog) = &catalog_reader { catalog.observe(&payload); }
+                redact_json_strings_for_run(&run2, &mut payload);
                 let _ = app2.emit(event, payload);
             };
             let mut init_done = false;
@@ -21722,11 +22027,12 @@ async fn ai_cli_runtime(
         } else {
             streamed_output
         };
+        let output = redact_for_ai_cli_run(&run_id, &output);
         let stderr_bytes = match native_background::join_until(err_handle, drain_deadline) {
             Ok(output) => output,
             Err(error) => { drain_error.get_or_insert(error); Vec::new() }
         };
-        let stderr = String::from_utf8_lossy(&stderr_bytes);
+        let stderr = redact_for_ai_cli_run(&run_id, &String::from_utf8_lossy(&stderr_bytes));
         let cancelled = take_ai_cli_cancelled(&run_id);
         unregister_ai_cli(&run_id);
         if let Some(error) = drain_error { return Err(append_cli_error_context(error, &output, &stderr)); }
@@ -21902,7 +22208,8 @@ async fn ai_cli_runtime(
         }
     })
     .await
-    .map_err(|e| format!("CLI 任务调度失败: {e}"))?
+    .map_err(|e| format!("CLI 任务调度失败: {e}"))?;
+    finalize_ai_cli_outcome(&run_id_for_outcome, outcome)
 }
 
 #[cfg(test)]
@@ -25907,6 +26214,155 @@ requires_openai_auth = true\n";
 
         // Idempotent when applied twice.
         assert_eq!(merge_windows_webview2_browser_args(Some(&merged)), merged);
+    }
+
+    #[test]
+    fn inject_tami_and_flow_router_env_from_keychain_and_settings() {
+        let mut secrets = HashMap::new();
+        secrets.insert(
+            "tami.credentials.v1".to_string(),
+            r#"{"apiKey":"tami_sk_keychain_abc"}"#.to_string(),
+        );
+        secrets.insert(
+            "generation.providerKeys.v1".to_string(),
+            serde_json::json!({
+                "[\"settings/imageGeneration.v1.json\",\"flow-router\"]": "fr_secret_xyz",
+                "[\"settings/imageGeneration.v1.json\",\"profile-a\",\"flow-router\"]": "fr_secret_profile_a",
+                "[\"settings/videoGeneration.v1.json\",\"flow-router\"]": "fr_video_should_ignore"
+            })
+            .to_string(),
+        );
+
+        let mut env = HashMap::new();
+        inject_tami_and_flow_router_env_from_maps(
+            &mut env,
+            &secrets,
+            Some(r#"{"enabled":true,"baseUrl":"https://tami.custom.site/"}"#),
+            Some(r#"{"providerBaseUrls":{"flow-router":"https://flow.vps.example/v1/"}}"#),
+        );
+        assert_eq!(env.get("TAMI_API_KEY").map(String::as_str), Some("tami_sk_keychain_abc"));
+        assert_eq!(env.get("TAMI_BASE_URL").map(String::as_str), Some("https://tami.custom.site"));
+        assert_eq!(env.get("FLOW_ROUTER_API_KEY").map(String::as_str), Some("fr_secret_xyz"));
+        assert_eq!(env.get("FLOW_ROUTER_BASE_URL").map(String::as_str), Some("https://flow.vps.example/v1"));
+
+        // 3-element profile key fallback when default 2-element key is absent.
+        let mut profile_only_secrets = HashMap::new();
+        profile_only_secrets.insert(
+            "generation.providerKeys.v1".to_string(),
+            serde_json::json!({
+                "[\"settings/videoGeneration.v1.json\",\"flow-router\"]": "fr_video_should_ignore",
+                "[\"settings/imageGeneration.v1.json\",\"profile-1\",\"channelKeys\",\"flow-router\"]": "fr_channel_should_ignore",
+                "[\"settings/imageGeneration.v1.json\",\"profile-1\",\"flow-router\"]": "fr_profile_only"
+            })
+            .to_string(),
+        );
+        let mut env_profile = HashMap::new();
+        inject_tami_and_flow_router_env_from_maps(&mut env_profile, &profile_only_secrets, None, None);
+        assert_eq!(
+            env_profile.get("FLOW_ROUTER_API_KEY").map(String::as_str),
+            Some("fr_profile_only")
+        );
+
+        // Default base URL when settings JSON is absent, and explicit env is not overwritten.
+        let mut env_default = HashMap::new();
+        env_default.insert("TAMI_BASE_URL".to_string(), "https://override.local".to_string());
+        inject_tami_and_flow_router_env_from_maps(&mut env_default, &secrets, None, None);
+        assert_eq!(env_default.get("TAMI_API_KEY").map(String::as_str), Some("tami_sk_keychain_abc"));
+        assert_eq!(env_default.get("TAMI_BASE_URL").map(String::as_str), Some("https://override.local"));
+
+        // Disabled Tami settings skips TAMI_* injection.
+        let mut env_disabled = HashMap::new();
+        inject_tami_and_flow_router_env_from_maps(
+            &mut env_disabled,
+            &secrets,
+            Some(r#"{"enabled":false}"#),
+            None,
+        );
+        assert!(!env_disabled.contains_key("TAMI_API_KEY"));
+        assert_eq!(env_disabled.get("FLOW_ROUTER_API_KEY").map(String::as_str), Some("fr_secret_xyz"));
+
+        // Reads settings/tami.v1.json and settings/imageGeneration.v1.json from global_root.
+        let temp_root = std::env::temp_dir().join(format!(
+            "ugs-tami-env-{}-{}",
+            std::process::id(),
+            super::temp_stamp()
+        ));
+        let settings_dir = temp_root.join("settings");
+        std::fs::create_dir_all(&settings_dir).unwrap();
+        std::fs::write(
+            settings_dir.join("tami.v1.json"),
+            r#"{"enabled":true,"baseUrl":"https://tami.disk.site/"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            settings_dir.join("imageGeneration.v1.json"),
+            r#"{"providerBaseUrls":{"flow-router":"https://flow.disk.site/v1"}}"#,
+        )
+        .unwrap();
+        let mut env_disk = HashMap::new();
+        inject_tami_and_flow_router_env(&mut env_disk, &secrets, Some(&temp_root));
+        let _ = std::fs::remove_dir_all(&temp_root);
+        assert_eq!(env_disk.get("TAMI_API_KEY").map(String::as_str), Some("tami_sk_keychain_abc"));
+        assert_eq!(env_disk.get("TAMI_BASE_URL").map(String::as_str), Some("https://tami.disk.site"));
+        assert_eq!(env_disk.get("FLOW_ROUTER_API_KEY").map(String::as_str), Some("fr_secret_xyz"));
+        assert_eq!(env_disk.get("FLOW_ROUTER_BASE_URL").map(String::as_str), Some("https://flow.disk.site/v1"));
+    }
+
+    #[test]
+    fn redact_tami_secrets_text_masks_tokens() {
+        let text = "auth failed for tami_sk_live_999 with flow key fr_secret_123";
+        let clean = redact_tami_secrets_text(text, &["fr_secret_123"]);
+        assert!(!clean.contains("tami_sk_live_999"));
+        assert!(!clean.contains("fr_secret_123"));
+        assert_eq!(clean, "auth failed for [REDACTED] with flow key [REDACTED]");
+    }
+
+    #[test]
+    fn ai_cli_runtime_tami_redaction_masks_output_errors_and_json_events() {
+        let run_id = format!("test-redact-{}", super::temp_stamp());
+        let mut env = HashMap::new();
+        env.insert("TAMI_API_KEY".to_string(), "tami_sk_runtime_abc".to_string());
+        env.insert("FLOW_ROUTER_API_KEY".to_string(), "fr_runtime_xyz".to_string());
+
+        let secrets = collect_tami_redaction_secrets(Some(&env));
+        assert_eq!(secrets.len(), 2);
+
+        {
+            let _guard = AiCliRedactionGuard::register(&run_id, secrets);
+            let ok_outcome = finalize_ai_cli_outcome(
+                &run_id,
+                Ok(AiCliResult {
+                    text: "stdout tami_sk_runtime_abc and fr_runtime_xyz".to_string(),
+                    usage: None,
+                }),
+            )
+            .unwrap();
+            assert_eq!(ok_outcome.text, "stdout [REDACTED] and [REDACTED]");
+
+            let err_outcome = finalize_ai_cli_outcome(
+                &run_id,
+                Err("stderr failed with fr_runtime_xyz and tami_sk_other_999".to_string()),
+            );
+            let err_msg = err_outcome.err().unwrap();
+            assert!(!err_msg.contains("fr_runtime_xyz"));
+            assert!(!err_msg.contains("tami_sk_other_999"));
+            assert!(err_msg.contains("[REDACTED]"));
+
+            let mut payload = serde_json::json!({
+                "phase": "end",
+                "output": "token=fr_runtime_xyz",
+                "nested": ["tami_sk_runtime_abc"]
+            });
+            redact_json_strings_for_run(&run_id, &mut payload);
+            assert_eq!(payload["output"], "token=[REDACTED]");
+            assert_eq!(payload["nested"][0], "[REDACTED]");
+        }
+
+        // Guard drop clears run-specific secret table while still redacting tami_sk_* patterns.
+        assert_eq!(
+            redact_for_ai_cli_run(&run_id, "fr_runtime_xyz tami_sk_after_drop"),
+            "fr_runtime_xyz [REDACTED]"
+        );
     }
 }
 

@@ -69,6 +69,11 @@ export interface SpriteGenerationRequest {
   mode?: SpriteGenerationMode;
   frameCount?: number;
   frameSize?: number;
+  referenceImages?: string[];
+  width?: number;
+  height?: number;
+  size?: string;
+  reskinMode?: boolean;
   removeBackground?: boolean;
   autoTrim?: boolean;
   alignFrames?: boolean;
@@ -84,6 +89,7 @@ export interface SpriteGenerationResult {
   mode: SpriteGenerationMode;
   frameCount: number;
   frameSize: number;
+  removeBackground: boolean;
   spritesheets: string[];
   frames: string[];
   gifs: string[];
@@ -454,6 +460,27 @@ export function inferSpriteMode(prompt: string): SpriteGenerationMode {
   return 'text-to-sprite';
 }
 
+/**
+ * Resolve effective background-removal flag for sprite generation.
+ * Tami reskin (`flow-router`, `reskinMode: true`, or explicit `removeBackground: false`)
+ * hard-locks `removeBackground` to `false` to preserve sprite sheet / texture atlas
+ * pixel coordinates and alpha transparency.
+ */
+export function resolveSpriteRemoveBackground(
+  providerId: ImageProviderId,
+  request: Pick<SpriteGenerationRequest, 'removeBackground' | 'reskinMode'>,
+  settings: Pick<SpriteGenerationSettings, 'removeBackground'>,
+): boolean {
+  if (
+    providerId === 'flow-router' ||
+    request.reskinMode === true ||
+    request.removeBackground === false
+  ) {
+    return false;
+  }
+  return request.removeBackground ?? settings.removeBackground;
+}
+
 export async function generateSprite(
   request: SpriteGenerationRequest,
   settings = loadSpriteGenerationSettings(),
@@ -477,6 +504,13 @@ export async function generateSprite(
     settings.defaultFrameSize,
   );
   const mode = request.mode ?? inferSpriteMode(prompt);
+  const providerId = request.providerId ?? imageSettings.preferredProviderId;
+  const isReskin = providerId === 'flow-router' || request.reskinMode === true;
+  const removeBackground = resolveSpriteRemoveBackground(
+    providerId,
+    request,
+    settings,
+  );
   const imageResult = await generateImage(
     {
       prompt: spritePromptWithContract({
@@ -485,9 +519,10 @@ export async function generateSprite(
         mode,
         frameCount,
         frameSize,
-        removeBackground: request.removeBackground ?? settings.removeBackground,
-        autoTrim: request.autoTrim ?? settings.autoTrim,
-        alignFrames: request.alignFrames ?? settings.alignFrames,
+        removeBackground,
+        reskinMode: isReskin,
+        autoTrim: isReskin ? false : (request.autoTrim ?? settings.autoTrim),
+        alignFrames: isReskin ? false : (request.alignFrames ?? settings.alignFrames),
         packSpritesheet: request.packSpritesheet ?? settings.packSpritesheet,
         sheetPreset: settings.sheetPreset,
         sheetRows: settingsGrid.rows,
@@ -498,8 +533,14 @@ export async function generateSprite(
         rejectEdgeTouch: settings.rejectEdgeTouch,
         fitScale: settings.fitScale,
       }),
-      providerId: request.providerId ?? imageSettings.preferredProviderId,
+      providerId,
       model: request.model,
+      referenceImages: request.referenceImages,
+      width: request.width,
+      height: request.height,
+      size: request.size,
+      removeBackground,
+      reskinMode: isReskin,
       signal: request.signal,
     },
     imageSettings,
@@ -512,6 +553,7 @@ export async function generateSprite(
     mode,
     frameCount,
     frameSize,
+    removeBackground,
     spritesheets: imageResult.images,
     frames: [],
     gifs: [],
@@ -527,6 +569,7 @@ interface SpriteProviderPayload {
   frameCount: number;
   frameSize: number;
   removeBackground: boolean;
+  reskinMode: boolean;
   autoTrim: boolean;
   alignFrames: boolean;
   packSpritesheet: boolean;
@@ -553,9 +596,18 @@ function spriteGridForPayload(
 
 function spritePromptWithContract(payload: SpriteProviderPayload): string {
   const grid = spriteGridForPayload(payload);
-  const backgroundLine = payload.removeBackground
-    ? `raw sheet background must be solid ${payload.chromaKey} chroma key, perfectly flat, no transparency before postprocess`
-    : 'clean transparent or flat plain background';
+  if (!payload.removeBackground || payload.reskinMode) {
+    return [
+      payload.prompt.trim(),
+      '',
+      'Sprite / texture atlas preservation constraints (removeBackground=false):',
+      '- preserve exact pixel coordinates, cell grid boundaries, proportions, and layout from the reference sprite sheet / texture atlas',
+      '- preserve original background and alpha transparency semantics; do NOT run automatic background removal or replace background with chroma key',
+      '- keep one consistent subject style, lighting, and silhouette alignment inside each existing frame slot without shifting or cropping cells',
+      '- no text, labels, UI, watermark, extra borders, or unrequested grid lines',
+    ].join('\n');
+  }
+  const backgroundLine = `raw sheet background must be solid ${payload.chromaKey} chroma key, perfectly flat, no transparency before postprocess`;
   return [
     payload.prompt.trim(),
     '',

@@ -261,3 +261,87 @@ describe('custom video providers', () => {
     );
   });
 });
+
+describe('flow-router-video preset', () => {
+  it('registers flow-router-video and requires both baseUrl and Bearer key', () => {
+    const def = videoProviderById('flow-router-video');
+    expect(def.id).toBe('flow-router-video');
+    expect(def.needsKey).toBe(true);
+    expect(def.supportsBaseUrl).toBe(true);
+
+    expect(
+      videoProviderReady('flow-router-video', {
+        ...DEFAULT_VIDEO_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router-video': 'fr-vid-key' },
+      }),
+    ).toBe(false);
+
+    expect(
+      videoProviderReady('flow-router-video', {
+        ...DEFAULT_VIDEO_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router-video': 'fr-vid-key' },
+        providerBaseUrls: {
+          'flow-router-video': 'https://vps.example.com/v1',
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it('POSTs to {baseUrl}/videos with Bearer auth and polls task status', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'vid-task-99' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'succeeded',
+            video_url: 'https://vps.example.com/assets/vid-task-99.mp4',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+
+    const pending = generateVideo(
+      {
+        prompt: '/video knight idle animation loop',
+        providerId: 'flow-router-video',
+        model: 'veo-3.1-fast-generate-preview',
+      },
+      {
+        ...DEFAULT_VIDEO_GENERATION_SETTINGS,
+        providerKeys: { 'flow-router-video': 'fr-vid-key' },
+        providerBaseUrls: {
+          'flow-router-video': 'https://vps.example.com/v1/',
+        },
+      },
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    const result = await pending;
+
+    expect(result.providerId).toBe('flow-router-video');
+    expect(result.videos).toEqual([
+      'https://vps.example.com/assets/vid-task-99.mp4',
+    ]);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://vps.example.com/v1/videos',
+    );
+    expect(fetchMock.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer fr-vid-key',
+          'Content-Type': 'application/json',
+        }),
+      }),
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'https://vps.example.com/v1/videos/vid-task-99',
+    );
+  });
+});

@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canVerifyAsset, verifyAsset } from './assetVerify';
 import type { GatewaySelection } from './modelGateway';
+import {
+  OPENAI_IMAGE_MAX_BYTES,
+  estimateDataUrlBytes,
+} from './openaiPayloadGuard';
 
 const mocks = vi.hoisted(() => ({
   completeGatewayText: vi.fn(),
@@ -139,5 +143,70 @@ describe('verifyAsset', () => {
     });
     expect(verdict?.pass).toBe(true);
     expect(verdict?.score).toBe(65);
+  });
+
+  it('pairs [referenceSource, reskinSource] compressed to <= 160 KB JPEG and verifies layout, sprite coordinates, WxH, and background artifacts', async () => {
+    const openaiVisionRoute = {
+      transport: 'openai-compatible',
+      apiKey: 'sk-vision',
+      baseUrl: 'https://api-cdn.example.com/v1',
+      model: 'vlm-qa',
+    };
+    mocks.resolveVisionModelRoute.mockReturnValue(openaiVisionRoute);
+    mocks.completeGatewayText.mockResolvedValue(
+      JSON.stringify({
+        score: 52,
+        pass: false,
+        defects: ['误去背景导致边缘白边', 'Sprite 帧坐标偏移'],
+        promptPatch: '保留原始背景并严格对齐 512x512 网格',
+      }),
+    );
+
+    const bigOriginalPng = `data:image/png;base64,${'R'.repeat(280_000)}`;
+    const bigReskinPng = `data:image/png;base64,${'G'.repeat(280_000)}`;
+    const encodeImage = vi.fn(async ({ dataUrl }: { dataUrl: string }) =>
+      dataUrl.includes('RRRR')
+        ? new Uint8Array(110_000).fill(1)
+        : new Uint8Array(120_000).fill(2),
+    );
+
+    const verdict = await verifyAsset({
+      kind: 'sprite',
+      prompt: 'cyberpunk knight sprite sheet',
+      referenceSource: bigOriginalPng,
+      sources: [bigReskinPng, DATA_URL],
+      expectedSize: '512x512',
+      encodeImage,
+      selection: SELECTION,
+    });
+
+    expect(verdict).toEqual({
+      pass: false,
+      score: 52,
+      defects: ['误去背景导致边缘白边', 'Sprite 帧坐标偏移'],
+      promptPatch: '保留原始背景并严格对齐 512x512 网格',
+    });
+
+    expect(encodeImage).toHaveBeenCalledTimes(2);
+    const call = mocks.completeGatewayText.mock.calls[0][0];
+    expect(call.stream).toBe(false);
+    expect(call.responseFormat).toEqual({ type: 'json_object' });
+    expect(call.userImages).toHaveLength(2);
+    expect(call.userImages[0].startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(call.userImages[1].startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(estimateDataUrlBytes(call.userImages[0])).toBeLessThanOrEqual(
+      OPENAI_IMAGE_MAX_BYTES,
+    );
+    expect(estimateDataUrlBytes(call.userImages[1])).toBeLessThanOrEqual(
+      OPENAI_IMAGE_MAX_BYTES,
+    );
+    expect(estimateDataUrlBytes(call.userImages[0])).toBe(110_000);
+    expect(estimateDataUrlBytes(call.userImages[1])).toBe(120_000);
+
+    expect(call.system).toContain('512x512');
+    expect(call.system).toContain('Sprite/Atlas');
+    expect(call.system).toContain('误去背景');
+    expect(call.userContent).toContain('512x512');
+    expect(call.userContent).toContain('图 1 为原图参考，图 2 为 Reskin 结果');
   });
 });

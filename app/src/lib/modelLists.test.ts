@@ -25,13 +25,17 @@ const tauriMocks = vi.hoisted(() => ({
   listRemoteModels: vi.fn(),
 }));
 
-vi.mock('@/lib/tauri', () => ({
-  listGeminiAccountCatalog: tauriMocks.listGeminiAccountCatalog,
-  listGrokAccountModels: tauriMocks.listGrokAccountModels,
-  listLocalModels: tauriMocks.listLocalModels,
-  listRemoteModels: tauriMocks.listRemoteModels,
-  tauriAvailable: () => false,
-}));
+vi.mock('@/lib/tauri', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/tauri')>();
+  return {
+    ...actual,
+    listGeminiAccountCatalog: tauriMocks.listGeminiAccountCatalog,
+    listGrokAccountModels: tauriMocks.listGrokAccountModels,
+    listLocalModels: tauriMocks.listLocalModels,
+    listRemoteModels: tauriMocks.listRemoteModels,
+    tauriAvailable: () => false,
+  };
+});
 
 afterEach(() => {
   window.localStorage.clear();
@@ -281,5 +285,31 @@ describe('editable model options (add / delete incl. built-ins)', () => {
       transport: 'openai',
     });
     expect(result.models).toEqual(['@cf/black-forest-labs/flux-1-schnell']);
+  });
+
+  it('refreshEndpointModels probes ${base}/v1/models for custom OpenAI-compatible bases without /v1 and never calls api.openai.com', async () => {
+    tauriMocks.listRemoteModels.mockResolvedValueOnce({
+      models: ['custom-vlm-1'],
+      url: 'https://api-cdn.example.com/v1/models',
+    });
+
+    const result = await refreshEndpointModels({
+      cacheKey: 'vision:custom:cdn:https://api-cdn.example.com',
+      baseUrl: 'https://api-cdn.example.com/',
+      apiKey: 'sk-custom',
+      transport: 'openai',
+    });
+
+    expect(tauriMocks.listRemoteModels).toHaveBeenCalledWith({
+      urls: [
+        'https://api-cdn.example.com/models',
+        'https://api-cdn.example.com/v1/models',
+      ],
+      apiKey: 'sk-custom',
+      transport: 'openai',
+    });
+    const calledUrls = tauriMocks.listRemoteModels.mock.calls[0]?.[0]?.urls ?? [];
+    expect(calledUrls.some((url: string) => url.includes('api.openai.com'))).toBe(false);
+    expect(result.models).toEqual(['custom-vlm-1']);
   });
 });

@@ -18,6 +18,7 @@ export type BuiltInVideoProviderId =
   | 'stability-video'
   | 'openai-sora'
   | 'video-router'
+  | 'flow-router-video'
   | 'bytedance-seedance'
   | 'lightricks-ltx'
   | 'stepfun-video'
@@ -46,6 +47,7 @@ type VideoProviderApiKind =
   | 'vidu'
   | 'stability-video'
   | 'openai-sora'
+  | 'flow-router-video'
   | 'bytedance-seedance'
   | 'generic-online-video'
   | 'replicate'
@@ -398,6 +400,28 @@ export const VIDEO_PROVIDERS: VideoProviderDefinition[] = [
     keyLabel: 'API Key',
     keyPlaceholder: 'API Key',
     note: '通用视频聚合入口。用于 Midjourney Video、HappyHorse、Wanxiang、新版 Kling/Hailuo/Vidu/PixVerse 等聚合商别名；Base URL 可填完整生成 endpoint。',
+  },
+  {
+    id: 'flow-router-video',
+    label: 'Flow Router Video (VPS)',
+    category: 'commercial',
+    apiKind: 'flow-router-video',
+    defaultModel: 'veo-3.1-fast-generate-preview',
+    models: [
+      'veo-3.1-fast-generate-preview',
+      'veo-3.1-generate-preview',
+      'sora-2',
+      'kling-v2-5-turbo',
+      'wan2.5-t2v-preview',
+    ],
+    needsKey: true,
+    local: false,
+    defaultBaseUrl: '',
+    supportsBaseUrl: true,
+    endpointPlaceholder: 'https://your-flow-router.example.com/v1',
+    keyLabel: 'Flow Router Token',
+    keyPlaceholder: 'Bearer token / API key',
+    note: 'OpenAI-compatible VPS video gateway (/v1/models, /v1/videos) with Bearer auth.',
   },
   {
     id: 'bytedance-seedance',
@@ -1006,6 +1030,8 @@ async function generateWithProvider(
     case 'openai-sora':
     case 'generic-online-video':
       return generateGenericOnlineVideo(providerId, prompt, model, settings, targetDurationSeconds, signal);
+    case 'flow-router-video':
+      return generateFlowRouterVideo(providerId, prompt, model, settings, targetDurationSeconds, signal);
     case 'bytedance-seedance':
       return generateSeedanceVideo(providerId, prompt, model, settings, targetDurationSeconds, signal);
     case 'replicate':
@@ -1361,6 +1387,58 @@ async function generateGenericOnlineVideo(
           `${videoProviderBaseUrl(providerId, settings).replace(/\/+$/, '')}/${encodeURIComponent(
             taskId ?? '',
           )}`,
+        { headers, signal },
+      ),
+    provider.label,
+    signal,
+  );
+  const videos = videosFromJson(done);
+  if (videos.length > 0) return videos;
+  throw new Error(`${provider.label} returned no video.`);
+}
+
+async function generateFlowRouterVideo(
+  providerId: VideoProviderId,
+  prompt: string,
+  model: string,
+  settings: VideoGenerationSettings,
+  targetDurationSeconds: number,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const provider = videoProviderById(providerId, settings);
+  const apiKey = videoProviderKey(providerId, settings);
+  if (provider.needsKey && !apiKey) throw new Error(`${provider.label} API key is missing.`);
+  const baseUrl = videoProviderBaseUrl(providerId, settings);
+  if (!baseUrl) throw new Error(`${provider.label} base URL is missing.`);
+  const createUrl = /\/videos$/i.test(baseUrl) ? baseUrl : `${baseUrl}/videos`;
+  const headers: Record<string, string> = {
+    Accept: 'video/mp4, video/*, application/json',
+    'Content-Type': 'application/json',
+  };
+  if (apiKey) {
+    headers.Authorization = apiKey.toLowerCase().startsWith('bearer ')
+      ? apiKey
+      : `Bearer ${apiKey}`;
+  }
+  const response = await tauriFetch(createUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(videoRequestBody(prompt, model, targetDurationSeconds)),
+    signal,
+  });
+  const started = await readResponseJsonOrVideos(response, provider.label);
+  const immediate = videosFromJson(started);
+  if (immediate.length > 0 && isTerminalSuccess(started)) return immediate;
+  const statusUrl = statusUrlFromUnknown(started);
+  const taskId = taskIdFromJson(started);
+  if (!statusUrl && !taskId) {
+    if (immediate.length > 0) return immediate;
+    throw new Error(`${provider.label} returned no video.`);
+  }
+  const done = await pollJson(
+    () =>
+      tauriFetch(
+        statusUrl || `${createUrl}/${encodeURIComponent(taskId ?? '')}`,
         { headers, signal },
       ),
     provider.label,

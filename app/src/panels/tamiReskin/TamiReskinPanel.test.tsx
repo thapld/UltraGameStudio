@@ -1287,4 +1287,427 @@ describe('TamiReskinPanel & tamiReskinI18n', () => {
     expect(container.textContent).toContain('Resumed local manifest (1 slots)');
     expect(container.textContent).not.toContain('Pulled 1 slots');
   });
+
+  it('paginates >50 slots at 48 cards, requests thumbnails only for visible cards, and filters by Core/Custom/Search', async () => {
+    saveTamiSettings({
+      enabled: true,
+      baseUrl: 'https://tami.demover.site',
+      apiKey: 'tami_sk_pagination_test',
+    });
+
+    const sixtySlots = [
+      {
+        key: 'icon',
+        present: true,
+        bytes: TINY_PNG_BYTES.byteLength,
+        actualW: 512,
+        actualH: 512,
+        wantW: 512,
+        wantH: 512,
+        sha256: null,
+        kind: 'required',
+        custom: false,
+        previewUrl: 'https://cdn.example.com/icon.png',
+      },
+      ...Array.from({ length: 39 }, (_, i) => ({
+        key: `core_asset_${i}`,
+        present: true,
+        bytes: TINY_PNG_BYTES.byteLength,
+        actualW: 128,
+        actualH: 128,
+        wantW: 128,
+        wantH: 128,
+        sha256: null,
+        kind: 'optional',
+        custom: false,
+        previewUrl: `https://cdn.example.com/core_asset_${i}.png`,
+      })),
+      ...Array.from({ length: 20 }, (_, i) => ({
+        key: `custom_prop_${i}`,
+        present: true,
+        bytes: TINY_PNG_BYTES.byteLength,
+        actualW: 128,
+        actualH: 128,
+        wantW: 128,
+        wantH: 128,
+        sha256: null,
+        kind: 'custom',
+        custom: true,
+        previewUrl: `https://cdn.example.com/custom_prop_${i}.png`,
+      })),
+    ];
+
+    vi.spyOn(TamiClient.prototype, 'listGames').mockResolvedValue([
+      { slug: 'clawmaster', name: 'Claw Master' },
+    ]);
+    vi.spyOn(TamiClient.prototype, 'listArtSets').mockResolvedValue([
+      { setId: 'set-60', gameSlug: 'clawmaster', name: 'Live', status: 'active' },
+    ]);
+    vi.spyOn(TamiClient.prototype, 'listArtSlotsWithReport').mockResolvedValue({
+      slots: sixtySlots,
+      skippedCount: 0,
+    });
+    vi.spyOn(TamiClient.prototype, 'downloadPublicAsset').mockResolvedValue({
+      bytes: TINY_PNG_BYTES,
+      contentType: 'image/png',
+      byteLength: TINY_PNG_BYTES.byteLength,
+      url: 'https://cdn.example.com/asset.png',
+    });
+
+    const readSpy = vi
+      .spyOn(TamiReskinOrchestrator.prototype, 'readSlotDataUrl')
+      .mockResolvedValue(TINY_PNG_DATA_URL);
+
+    await renderPanel();
+    await clickButton('Claw Master');
+    await clickButton('Pull Art Set');
+    await flushEffects();
+
+    // Only 48 cards rendered initially and only 48 thumbnails requested
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(48);
+    expect(readSpy).toHaveBeenCalledTimes(48);
+
+    // Filter to Custom (20)
+    await clickButton('Custom (20)');
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(20);
+    expect(container.querySelector('[data-slot-key="custom_prop_0"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot-key="icon"]')).toBeNull();
+
+    // Filter to Core (40)
+    await clickButton('Core (40)');
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(40);
+    expect(container.querySelector('[data-slot-key="icon"]')).not.toBeNull();
+
+    // Search slots
+    const searchInput = container.querySelector(
+      'input[placeholder="Search slots..."]',
+    ) as HTMLInputElement;
+    expect(searchInput).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(searchInput, 'core_asset_12');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flushEffects();
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(1);
+    expect(container.querySelector('[data-slot-key="core_asset_12"]')).not.toBeNull();
+
+    // Clear search, switch back to All (60), then click Show more (+12)
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(searchInput, '');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flushEffects();
+    await clickButton('All (60)');
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(48);
+
+    await clickButton('Show more (+12)');
+    await flushEffects();
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(60);
+    expect(readSpy).toHaveBeenCalledTimes(60);
+
+    // #3: Re-pulling after Show more must synchronously cap at 48 visible slots & <=48 thumbnail requests
+    readSpy.mockClear();
+    await clickButton('Pull Art Set');
+    await flushEffects();
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(48);
+    expect(readSpy).toHaveBeenCalledTimes(48);
+
+    // #2: Select All and Select Unfinished operate only on filteredSlots, and disable when 0 match
+    await clickButton('Custom (20)');
+    await clickButton('Select All');
+    expect(container.textContent).toContain('Apply to Selected (20)');
+    expect(container.textContent).not.toContain('Apply to Selected (60)');
+
+    await clickButton('Core (40)');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(searchInput, 'core_asset_12');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flushEffects();
+    await clickButton('Select Unfinished');
+    expect(container.textContent).toContain('Apply to Selected (1)');
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(searchInput, 'nonexistent_slot_xyz');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flushEffects();
+    const selectAllBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Select All'),
+    ) as HTMLButtonElement | undefined;
+    const selectUnfinishedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Select Unfinished'),
+    ) as HTMLButtonElement | undefined;
+    expect(selectAllBtn?.disabled).toBe(true);
+    expect(selectUnfinishedBtn?.disabled).toBe(true);
+  });
+
+  it('caps thumbnails at 48 when switching to another >48 filter after Show more', async () => {
+    saveTamiSettings({
+      enabled: true,
+      baseUrl: 'https://tami.demover.site',
+      apiKey: 'tami_sk_filter_page_test',
+    });
+
+    const hundredSlots = [
+      ...Array.from({ length: 50 }, (_, i) => ({
+        key: `core_${i}`,
+        present: true,
+        bytes: TINY_PNG_BYTES.byteLength,
+        actualW: 128,
+        actualH: 128,
+        wantW: 128,
+        wantH: 128,
+        sha256: null,
+        kind: 'optional',
+        custom: false,
+        previewUrl: `https://cdn.example.com/core_${i}.png`,
+      })),
+      ...Array.from({ length: 50 }, (_, i) => ({
+        key: `custom_${i}`,
+        present: true,
+        bytes: TINY_PNG_BYTES.byteLength,
+        actualW: 128,
+        actualH: 128,
+        wantW: 128,
+        wantH: 128,
+        sha256: null,
+        kind: 'custom',
+        custom: true,
+        previewUrl: `https://cdn.example.com/custom_${i}.png`,
+      })),
+    ];
+
+    vi.spyOn(TamiClient.prototype, 'listGames').mockResolvedValue([
+      { slug: 'clawmaster', name: 'Claw Master' },
+    ]);
+    vi.spyOn(TamiClient.prototype, 'listArtSets').mockResolvedValue([
+      { setId: 'set-100', gameSlug: 'clawmaster', name: 'Live', status: 'active' },
+    ]);
+    vi.spyOn(TamiClient.prototype, 'listArtSlotsWithReport').mockResolvedValue({
+      slots: hundredSlots,
+      skippedCount: 0,
+    });
+    vi.spyOn(TamiClient.prototype, 'downloadPublicAsset').mockResolvedValue({
+      bytes: TINY_PNG_BYTES,
+      contentType: 'image/png',
+      byteLength: TINY_PNG_BYTES.byteLength,
+      url: 'https://cdn.example.com/asset.png',
+    });
+    const readSpy = vi
+      .spyOn(TamiReskinOrchestrator.prototype, 'readSlotDataUrl')
+      .mockResolvedValue(TINY_PNG_DATA_URL);
+
+    await renderPanel();
+    await clickButton('Claw Master');
+    await clickButton('Pull Art Set');
+    await flushEffects();
+    expect(readSpy).toHaveBeenCalledTimes(48);
+
+    await clickButton('Show more (+48)');
+    await flushEffects();
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(96);
+
+    readSpy.mockClear();
+    await clickButton('Custom (50)');
+    await flushEffects();
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(48);
+    // custom_0..custom_45 were already cached from Show more; only custom_46 and custom_47 are newly requested (not 48/49)
+    expect(readSpy).toHaveBeenCalledTimes(2);
+    expect(readSpy.mock.calls.map((c) => c[0]?.key)).toEqual([
+      'custom_46',
+      'custom_47',
+    ]);
+  });
+
+  it('cancels an in-flight pull via Cancel button, filters Reskinned (N), and resets search/filter on game switch', async () => {
+    saveTamiSettings({
+      enabled: true,
+      baseUrl: 'https://tami.demover.site',
+      apiKey: 'tami_sk_cancel_reskinned_test',
+    });
+
+    vi.spyOn(TamiClient.prototype, 'listGames').mockResolvedValue([
+      { slug: 'clawmaster', name: 'Claw Master' },
+      { slug: 'hero-clash', name: 'Hero Clash' },
+    ]);
+    vi.spyOn(TamiClient.prototype, 'listArtSets').mockImplementation(async (slug) => [
+      { setId: `set-${slug}`, gameSlug: slug, name: 'Live', status: 'active' },
+    ]);
+    vi.spyOn(TamiClient.prototype, 'listArtSlotsWithReport').mockImplementation(async (setId) => ({
+      slots: [
+        {
+          key: setId === 'set-clawmaster' ? 'claw_arm' : 'hero_sword',
+          present: true,
+          bytes: TINY_PNG_BYTES.byteLength,
+          actualW: 128,
+          actualH: 128,
+          wantW: 128,
+          wantH: 128,
+          sha256: null,
+          kind: 'required',
+          custom: false,
+          previewUrl: `https://cdn.example.com/${setId}_1.png`,
+        },
+        {
+          key: setId === 'set-clawmaster' ? 'claw_bg' : 'hero_shield',
+          present: true,
+          bytes: TINY_PNG_BYTES.byteLength,
+          actualW: 128,
+          actualH: 128,
+          wantW: 128,
+          wantH: 128,
+          sha256: null,
+          kind: 'custom',
+          custom: true,
+          previewUrl: `https://cdn.example.com/${setId}_2.png`,
+        },
+      ],
+      skippedCount: 0,
+    }));
+    vi.spyOn(TamiClient.prototype, 'downloadPublicAsset').mockResolvedValue({
+      bytes: TINY_PNG_BYTES,
+      contentType: 'image/png',
+      byteLength: TINY_PNG_BYTES.byteLength,
+      url: 'https://cdn.example.com/asset.png',
+    });
+    vi.spyOn(TamiReskinOrchestrator.prototype, 'readSlotDataUrl').mockResolvedValue(
+      TINY_PNG_DATA_URL,
+    );
+
+    // 1. Cancel in-flight pull
+    let capturedSignal: AbortSignal | undefined;
+    const pullSpy = vi
+      .spyOn(TamiReskinOrchestrator.prototype, 'pull')
+      .mockImplementationOnce(async (opts) => {
+        capturedSignal = opts.signal;
+        return await new Promise((_, reject) => {
+          opts.signal?.addEventListener(
+            'abort',
+            () => {
+              const err = new Error('Tami pull cancelled');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+        });
+      });
+
+    await renderPanel();
+    await clickButton('Claw Master');
+    await act(async () => {
+      const pullBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Pull Art Set'),
+      );
+      pullBtn?.click();
+      await Promise.resolve();
+    });
+
+    await clickButton('Cancel');
+    await flushEffects();
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(container.textContent).toContain('Pull cancelled.');
+    expect(
+      Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Cancel'),
+      ),
+    ).toBeUndefined();
+    pullSpy.mockRestore();
+
+    // 2. Reskinned (1) filter pill
+    const loadManifestSpy = vi
+      .spyOn(TamiReskinOrchestrator.prototype, 'loadManifest')
+      .mockImplementation(async function (this: TamiReskinOrchestrator) {
+        return {
+          version: 1,
+          gameSlug: 'clawmaster',
+          sourceSetId: 'set-clawmaster',
+          pulledAt: Date.now(),
+          slots: {
+            claw_arm: {
+              key: 'claw_arm',
+              compareBeforePath: '/ws/.tami-reskin/originals/set-clawmaster/claw_arm.png',
+              compareBeforeUrl: 'https://cdn.example.com/claw_arm.png',
+              actualW: 128,
+              actualH: 128,
+              wantW: 128,
+              wantH: 128,
+              sha256: null,
+              kind: 'required',
+              custom: false,
+              bytes: TINY_PNG_BYTES.byteLength,
+              ext: 'png',
+              reskinnedPath: '/ws/.tami-reskin/reskinned/claw_arm.png',
+              qaPassed: true,
+            },
+            claw_bg: {
+              key: 'claw_bg',
+              compareBeforePath: '/ws/.tami-reskin/originals/set-clawmaster/claw_bg.png',
+              compareBeforeUrl: 'https://cdn.example.com/claw_bg.png',
+              actualW: 128,
+              actualH: 128,
+              wantW: 128,
+              wantH: 128,
+              sha256: null,
+              kind: 'custom',
+              custom: true,
+              bytes: TINY_PNG_BYTES.byteLength,
+              ext: 'png',
+            },
+          },
+        };
+      });
+
+    await clickButton('Claw Master');
+    await flushEffects();
+    await clickButton('Reskinned (1)');
+    expect(container.querySelectorAll('[data-slot-key]')).toHaveLength(1);
+    expect(container.querySelector('[data-slot-key="claw_arm"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot-key="claw_bg"]')).toBeNull();
+
+    // 3. Search + filter reset when switching games
+    const searchInput = container.querySelector(
+      'input[placeholder="Search slots..."]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(searchInput, 'claw_arm');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flushEffects();
+
+    loadManifestSpy.mockRestore();
+    await clickButton('Hero Clash');
+    await flushEffects();
+    await clickButton('Pull Art Set');
+    await flushEffects();
+    const updatedSearchInput = container.querySelector(
+      'input[placeholder="Search slots..."]',
+    ) as HTMLInputElement;
+    expect(updatedSearchInput.value).toBe('');
+    const allPill = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.startsWith('All ('),
+    );
+    expect(allPill?.getAttribute('aria-pressed')).toBe('true');
+  });
 });

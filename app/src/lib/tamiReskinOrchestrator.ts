@@ -146,6 +146,20 @@ export interface TamiReskinOrchestratorDeps {
   fetchFn?: typeof fetch;
 }
 
+export interface PullReskinProgressEvent {
+  completed: number;
+  total: number;
+  slotKey: string;
+}
+
+export interface PullReskinOptions {
+  gameSlug: string;
+  setId?: string;
+  concurrency?: number;
+  onProgress?: (event: PullReskinProgressEvent) => void;
+  signal?: AbortSignal;
+}
+
 export interface PullReskinResult {
   gameSlug: string;
   sourceSetId: string;
@@ -299,6 +313,12 @@ class ReskinAbortedError extends Error {
   }
 }
 
+function createPullAbortError(): Error {
+  const err = new Error('Tami pull cancelled');
+  err.name = 'AbortError';
+  return err;
+}
+
 function toRedactedErrorMessage(
   err: unknown,
   extraSecrets?: Array<string | null | undefined>,
@@ -449,10 +469,10 @@ export class TamiReskinOrchestrator {
    * Step 1: Pull present art slots from Tami (filtering empty slots via `slot.key`),
    * download public images WITHOUT Authorization, and persist `.tami-reskin/manifest.json`.
    */
-  async pull(options: {
-    gameSlug: string;
-    setId?: string;
-  }): Promise<PullReskinResult> {
+  async pull(options: PullReskinOptions): Promise<PullReskinResult> {
+    if (options.signal?.aborted) {
+      throw createPullAbortError();
+    }
     const gameSlug = options.gameSlug.trim();
     if (!gameSlug) {
       throw new TamiClientError('gameSlug is required for pull.', {
@@ -463,6 +483,9 @@ export class TamiReskinOrchestrator {
     let sourceSetId = options.setId?.trim() ?? '';
     if (!sourceSetId) {
       const active = await this.deps.client.getActiveArtSet(gameSlug);
+      if (options.signal?.aborted) {
+        throw createPullAbortError();
+      }
       if (!active) {
         throw new TamiClientError(
           `No active Tami Art Set found for game "${gameSlug}".`,
@@ -480,6 +503,9 @@ export class TamiReskinOrchestrator {
             slots: await this.deps.client.listArtSlots(sourceSetId),
             skippedCount: 0,
           };
+    if (options.signal?.aborted) {
+      throw createPullAbortError();
+    }
     let skippedCount = slotReport.skippedCount;
     const slots: TamiArtSlot[] = [];
     for (const slot of slotReport.slots) {
@@ -503,37 +529,111 @@ export class TamiReskinOrchestrator {
     );
     await this.deps.fs.mkdir(originalsDir);
 
+    const rawConcurrency = options.concurrency;
+    const concurrency =
+      typeof rawConcurrency === 'number' && Number.isFinite(rawConcurrency)
+        ? Math.min(12, Math.max(1, Math.floor(rawConcurrency)))
+        : 6;
+
+    const results: Array<TamiManifestSlot | undefined> = new Array(slots.length);
+    let nextIndex = 0;
+    let completed = 0;
+    let hasFailed = false;
+
+    const shouldStop = () => hasFailed || Boolean(options.signal?.aborted);
+
+    const worker = async () => {
+      while (!shouldStop() && nextIndex < slots.length) {
+        const idx = nextIndex++;
+        if (idx >= slots.length) return;
+        const slot = slots[idx];
+        try {
+          const downloaded = await this.deps.client.downloadPublicAsset(
+            slot.previewUrl,
+          );
+          if (shouldStop()) {
+            return;
+          }
+          const ext = extFromMimeOrUrl(downloaded.contentType, slot.previewUrl);
+          const compareBeforePath = joinPath(
+            originalsDir,
+            `${safeFileSegment(slot.key)}.${ext}`,
+          );
+          const bytesWritten = await this.deps.fs.writeBinary(
+            compareBeforePath,
+            downloaded.bytes,
+          );
+          if (shouldStop()) {
+            return;
+          }
+          results[idx] = {
+            key: slot.key,
+            compareBeforePath,
+            compareBeforeUrl: slot.previewUrl,
+            actualW: slot.actualW,
+            actualH: slot.actualH,
+            wantW: slot.wantW,
+            wantH: slot.wantH,
+            sha256: slot.sha256,
+            kind: slot.kind,
+            custom: slot.custom,
+            bytes: bytesWritten,
+            ext,
+          };
+          completed += 1;
+          options.onProgress?.({
+            completed,
+            total: slots.length,
+            slotKey: slot.key,
+          });
+        } catch (err) {
+          hasFailed = true;
+          throw err;
+        }
+      }
+      if (options.signal?.aborted && !hasFailed) {
+        throw createPullAbortError();
+      }
+    };
+
+    if (slots.length > 0) {
+      const workerCount = Math.min(concurrency, slots.length);
+      const workersPromise = Promise.all(
+        Array.from({ length: workerCount }, () => worker()),
+      );
+      if (options.signal) {
+        await new Promise<void>((resolve, reject) => {
+          if (options.signal?.aborted) {
+            reject(createPullAbortError());
+            return;
+          }
+          const onAbort = () => reject(createPullAbortError());
+          options.signal?.addEventListener('abort', onAbort, { once: true });
+          workersPromise.then(
+            () => {
+              options.signal?.removeEventListener('abort', onAbort);
+              resolve();
+            },
+            (err) => {
+              options.signal?.removeEventListener('abort', onAbort);
+              reject(err);
+            },
+          );
+        });
+      } else {
+        await workersPromise;
+      }
+    }
+
+    if (options.signal?.aborted) {
+      throw createPullAbortError();
+    }
+
     const manifestSlots: Record<string, TamiManifestSlot> = {};
     const pulledSlots: TamiManifestSlot[] = [];
-
-    for (const slot of slots) {
-      const downloaded = await this.deps.client.downloadPublicAsset(
-        slot.previewUrl,
-      );
-      const ext = extFromMimeOrUrl(downloaded.contentType, slot.previewUrl);
-      const compareBeforePath = joinPath(
-        originalsDir,
-        `${safeFileSegment(slot.key)}.${ext}`,
-      );
-      const bytesWritten = await this.deps.fs.writeBinary(
-        compareBeforePath,
-        downloaded.bytes,
-      );
-      const entry: TamiManifestSlot = {
-        key: slot.key,
-        compareBeforePath,
-        compareBeforeUrl: slot.previewUrl,
-        actualW: slot.actualW,
-        actualH: slot.actualH,
-        wantW: slot.wantW,
-        wantH: slot.wantH,
-        sha256: slot.sha256,
-        kind: slot.kind,
-        custom: slot.custom,
-        bytes: bytesWritten,
-        ext,
-      };
-      manifestSlots[slot.key] = entry;
+    for (const entry of results) {
+      if (!entry) continue;
+      manifestSlots[entry.key] = entry;
       pulledSlots.push(entry);
     }
 

@@ -391,4 +391,203 @@ describe('TamiClient', () => {
     expect(clientErr.message).not.toContain('super_secret_tok');
     expect(failingFetch.mock.calls[0]).toHaveLength(2);
   });
+
+  it('parses live Tami envelopes: data.items for games/sets, active art set without status, and slot.url fallback when previewUrl is null', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/admin/games')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            items: [
+              { slug: 'clawmaster', name: 'Claw Master' },
+              { slug: 'hero-clash', name: 'Hero Clash' },
+            ],
+            total: 2,
+          },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/art/sets?game=clawmaster')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            items: [
+              {
+                setId: 'set-active-live',
+                gameSlug: 'clawmaster',
+                name: 'Live Set',
+                activeForTenant: true,
+              },
+              {
+                setId: 'set-draft-live',
+                gameSlug: 'clawmaster',
+                name: 'Draft Set',
+                status: 'draft',
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/art/active?game=clawmaster')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            setId: 'set-active-live',
+            baseUrl: 'https://tami.demover.site',
+            manifest: {},
+            source: 'tenant',
+            isFallback: false,
+          },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/set-active-live/slots')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: [
+              {
+                key: 'icon',
+                present: true,
+                bytes: 2048,
+                actualW: 512,
+                actualH: 512,
+                wantW: 512,
+                wantH: 512,
+                sha256: 'sha-1',
+                kind: 'required',
+                custom: false,
+                url: 'https://tami.demover.site/a/set-active-live/icon.png',
+                previewUrl: null,
+              },
+              {
+                key: 'empty_slot',
+                present: false,
+                bytes: 0,
+                url: null,
+                previewUrl: null,
+              },
+            ],
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const client = new TamiClient({
+      apiKey: 'tami_sk_live_test',
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+
+    const games = await client.listGames();
+    expect(games).toEqual([
+      { slug: 'clawmaster', name: 'Claw Master' },
+      { slug: 'hero-clash', name: 'Hero Clash' },
+    ]);
+
+    const sets = await client.listArtSets('clawmaster');
+    expect(sets).toHaveLength(2);
+    expect(sets[0]).toMatchObject({ setId: 'set-active-live', status: 'active' });
+    expect(sets[1]).toMatchObject({ setId: 'set-draft-live', status: 'draft' });
+
+    const active = await client.getActiveArtSet('clawmaster');
+    expect(active).toMatchObject({ setId: 'set-active-live', status: 'active' });
+
+    const report = await client.listArtSlotsWithReport('set-active-live');
+    expect(report.skippedCount).toBe(1);
+    expect(report.slots).toHaveLength(1);
+    expect(report.slots[0]).toMatchObject({
+      key: 'icon',
+      present: true,
+      bytes: 2048,
+      previewUrl: 'https://tami.demover.site/a/set-active-live/icon.png',
+    });
+  });
+
+  it('unwraps raw.artSet/raw.set, infers activeForPlatform, preserves archived status, and enforces Trap #1 on populated URLs', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/admin/art/sets?game=clawmaster')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            sets: [
+              {
+                artSet: {
+                  id: 'set-platform',
+                  gameSlug: 'clawmaster',
+                  name: 'Platform Active',
+                  activeForPlatform: true,
+                },
+              },
+              {
+                set: {
+                  setId: 'set-archived',
+                  gameSlug: 'clawmaster',
+                  name: 'Old Set',
+                  status: 'archived',
+                  activeForTenant: true,
+                },
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith('/api/v1/admin/art/sets/set-platform/slots')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: [
+              {
+                key: 'not_present_with_url',
+                present: false,
+                bytes: 1024,
+                url: 'https://tami.demover.site/a/set-platform/not_present.png',
+                previewUrl: 'https://tami.demover.site/a/set-platform/not_present_prev.png',
+              },
+              {
+                key: 'zero_bytes_with_url',
+                present: true,
+                bytes: 0,
+                url: 'https://tami.demover.site/a/set-platform/zero.png',
+                previewUrl: null,
+              },
+              {
+                key: 'whitespace_url',
+                present: true,
+                bytes: 512,
+                url: '   ',
+                previewUrl: '  ',
+              },
+              {
+                key: 'valid_slot',
+                present: true,
+                bytes: 512,
+                url: 'https://tami.demover.site/a/set-platform/valid.png',
+                previewUrl: '   ',
+              },
+            ],
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const client = new TamiClient({
+      apiKey: 'tami_sk_edge_test',
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+
+    const sets = await client.listArtSets('clawmaster');
+    expect(sets).toHaveLength(2);
+    expect(sets[0]).toMatchObject({ setId: 'set-platform', status: 'active' });
+    expect(sets[1]).toMatchObject({ setId: 'set-archived', status: 'archived' });
+
+    const report = await client.listArtSlotsWithReport('set-platform');
+    expect(report.skippedCount).toBe(3);
+    expect(report.slots).toHaveLength(1);
+    expect(report.slots[0]).toMatchObject({
+      key: 'valid_slot',
+      previewUrl: 'https://tami.demover.site/a/set-platform/valid.png',
+    });
+  });
 });

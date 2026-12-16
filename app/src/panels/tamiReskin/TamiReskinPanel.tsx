@@ -110,6 +110,7 @@ export default function TamiReskinPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const memoryFsMapRef = useRef<Map<string, ReskinFsAdapter>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
   const thumbInFlightRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
   const gamesReqSeqRef = useRef(0);
@@ -124,6 +125,8 @@ export default function TamiReskinPanel({
       mountedRef.current = false;
       abortRef.current?.abort();
       abortRef.current = null;
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
     };
   }, []);
 
@@ -243,6 +246,11 @@ export default function TamiReskinPanel({
 
   // Operational state
   const [pulling, setPulling] = useState(false);
+  const [pullProgress, setPullProgress] = useState<{
+    completed: number;
+    total: number;
+    slotKey: string;
+  } | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -359,7 +367,10 @@ export default function TamiReskinPanel({
     async (slug: string, dirOverride?: string) => {
       if (!slug) return;
       const reqId = ++hydrateReqSeqRef.current;
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
       setPulling(false);
+      setPullProgress(null);
       setLoadingArtSets(true);
       setErrorMessage(null);
       setStatusNotice(null);
@@ -491,7 +502,12 @@ export default function TamiReskinPanel({
   const handlePull = async () => {
     if (!selectedGameSlug) return;
     let currentToken = ++hydrateReqSeqRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current?.abort();
+    activeAbortRef.current = controller;
+    let pullSettled = false;
     setPulling(true);
+    setPullProgress(null);
     setErrorMessage(null);
     setStatusNotice(null);
     setCompareTarget(null);
@@ -499,7 +515,27 @@ export default function TamiReskinPanel({
       const result = await orchestrator.pull({
         gameSlug: selectedGameSlug,
         setId: selectedSetId || undefined,
+        signal: controller.signal,
+        onProgress: (ev) => {
+          if (
+            pullSettled ||
+            controller.signal.aborted ||
+            !mountedRef.current ||
+            hydrateReqSeqRef.current !== currentToken
+          ) {
+            return;
+          }
+          setPullProgress(ev);
+          setStatusNotice(
+            tr(locale, 'pullProgressText', {
+              completed: ev.completed,
+              total: ev.total,
+              slot: ev.slotKey,
+            }),
+          );
+        },
       });
+      pullSettled = true;
       if (!mountedRef.current || hydrateReqSeqRef.current !== currentToken) {
         return;
       }
@@ -524,15 +560,33 @@ export default function TamiReskinPanel({
         }),
       );
     } catch (err) {
+      pullSettled = true;
+      const wasAborted =
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError');
+      controller.abort();
       if (!mountedRef.current || hydrateReqSeqRef.current !== currentToken) {
         return;
       }
-      setErrorMessage(safeErrorMessage(err, extraSecrets));
+      if (wasAborted) {
+        setStatusNotice(tr(locale, 'pullCancelled'));
+      } else {
+        setErrorMessage(safeErrorMessage(err, extraSecrets));
+      }
     } finally {
+      pullSettled = true;
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
       if (mountedRef.current && hydrateReqSeqRef.current === currentToken) {
         setPulling(false);
+        setPullProgress(null);
       }
     }
+  };
+
+  const handleCancelPull = () => {
+    activeAbortRef.current?.abort();
   };
 
   const handleRequestThumbnail = useCallback(
@@ -1102,17 +1156,34 @@ export default function TamiReskinPanel({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => void handlePull()}
-                disabled={!selectedGameSlug || !selectedSetId || pulling || running}
-                className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {pulling && <Loader2 size={13} className="animate-spin" />}
-                <span>
-                  {tr(locale, pulling ? 'pullingArtSet' : 'pullArtSet')}
-                </span>
-              </button>
+              <div className="mt-1 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handlePull()}
+                  disabled={!selectedGameSlug || !selectedSetId || pulling || running}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {pulling && <Loader2 size={13} className="animate-spin" />}
+                  <span className="truncate">
+                    {pulling && pullProgress
+                      ? tr(locale, 'pullProgressText', {
+                          completed: pullProgress.completed,
+                          total: pullProgress.total,
+                          slot: pullProgress.slotKey,
+                        })
+                      : tr(locale, pulling ? 'pullingArtSet' : 'pullArtSet')}
+                  </span>
+                </button>
+                {pulling && (
+                  <button
+                    type="button"
+                    onClick={handleCancelPull}
+                    className="inline-flex shrink-0 items-center justify-center rounded-md border border-status-error/40 bg-status-error/10 px-2.5 py-2 text-xs font-medium text-status-error hover:bg-status-error/20"
+                  >
+                    {tr(locale, 'cancel')}
+                  </button>
+                )}
+              </div>
             </div>
           </aside>
 
@@ -1527,6 +1598,7 @@ export default function TamiReskinPanel({
             {/* Slots Grid */}
             <TamiSlotGrid
               locale={locale}
+              gameSlug={selectedGameSlug}
               slots={slots}
               selectedKeys={selectedSlotKeys}
               onToggleSelect={(key) => {
@@ -1537,12 +1609,12 @@ export default function TamiReskinPanel({
                   return next;
                 });
               }}
-              onSelectAll={() =>
-                setSelectedSlotKeys(new Set(slots.map((s) => s.key)))
+              onSelectAll={(targetSlots) =>
+                setSelectedSlotKeys(new Set(targetSlots.map((s) => s.key)))
               }
-              onSelectUnfinished={() =>
+              onSelectUnfinished={(targetSlots) =>
                 setSelectedSlotKeys(
-                  new Set(slots.filter(isSlotUnfinished).map((s) => s.key)),
+                  new Set(targetSlots.filter(isSlotUnfinished).map((s) => s.key)),
                 )
               }
               onClearSelection={() => setSelectedSlotKeys(new Set())}

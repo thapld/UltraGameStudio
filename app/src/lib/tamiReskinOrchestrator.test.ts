@@ -706,4 +706,194 @@ describe('TamiReskinOrchestrator end-to-end', () => {
     expect(result.failedSlots?.[0].error).not.toContain('tami_sk_supersecret123456');
     expect(result.failedSlots?.[0].error).toContain('[REDACTED]');
   });
+
+  it('pull() uses bounded concurrency, reports progress, preserves slot order, and aborts cleanly without writing manifest', async () => {
+    const fs = createMemoryReskinFs();
+    const slotKeys = Array.from({ length: 8 }, (_, i) => `slot_${i}`);
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/admin/art/sets/set-conc/slots')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: slotKeys.map((key) => ({
+              key,
+              present: true,
+              bytes: TINY_PNG_BYTES.byteLength,
+              actualW: 64,
+              actualH: 64,
+              wantW: 64,
+              wantH: 64,
+              url: `https://tami.demover.site/a/set-conc/${key}.png`,
+              previewUrl: null,
+            })),
+          },
+        });
+      }
+      if (url.includes('/a/set-conc/')) {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 10));
+        inFlight -= 1;
+        return new Response(TINY_PNG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const orchestrator = new TamiReskinOrchestrator({
+      client: new TamiClient({
+        apiKey: 'tami_sk_pull_conc',
+        fetchFn: fetchMock as unknown as typeof fetch,
+      }),
+      fs,
+      workspaceDir: '/ws/conc-game',
+    });
+
+    const progressEvents: Array<{ completed: number; total: number; slotKey: string }> = [];
+    const pulled = await orchestrator.pull({
+      gameSlug: 'conc-game',
+      setId: 'set-conc',
+      concurrency: 3,
+      onProgress: (ev) => progressEvents.push(ev),
+    });
+
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(3);
+    expect(pulled.pulledSlots.map((s) => s.key)).toEqual(slotKeys);
+    const saved = await orchestrator.loadManifest();
+    expect(Object.keys(saved?.slots ?? {})).toEqual(slotKeys);
+    expect(progressEvents).toHaveLength(8);
+    expect(progressEvents.map((e) => e.completed).sort((a, b) => a - b)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8,
+    ]);
+    expect(progressEvents.every((e) => e.total === 8)).toBe(true);
+
+    // Abort mid-pull without writing partial manifest
+    const abortFs = createMemoryReskinFs();
+    const controller = new AbortController();
+    let downloadedCount = 0;
+    const abortFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/admin/art/sets/set-abort/slots')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: slotKeys.map((key) => ({
+              key,
+              present: true,
+              bytes: TINY_PNG_BYTES.byteLength,
+              url: `https://tami.demover.site/a/set-abort/${key}.png`,
+              previewUrl: null,
+            })),
+          },
+        });
+      }
+      if (url.includes('/a/set-abort/')) {
+        downloadedCount += 1;
+        if (downloadedCount === 2) {
+          controller.abort();
+        }
+        await new Promise((r) => setTimeout(r, 10));
+        return new Response(TINY_PNG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const abortOrch = new TamiReskinOrchestrator({
+      client: new TamiClient({
+        apiKey: 'tami_sk_pull_abort',
+        fetchFn: abortFetch as unknown as typeof fetch,
+      }),
+      fs: abortFs,
+      workspaceDir: '/ws/abort-game',
+    });
+
+    await expect(
+      abortOrch.pull({
+        gameSlug: 'abort-game',
+        setId: 'set-abort',
+        concurrency: 2,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'Tami pull cancelled',
+    });
+    expect(await abortOrch.loadManifest()).toBeNull();
+  });
+
+  it('stops sibling pull workers and suppresses late onProgress after a slot download fails', async () => {
+    const fs = createMemoryReskinFs();
+    const writeSpy = vi.spyOn(fs, 'writeBinary');
+    const slotKeys = Array.from({ length: 20 }, (_, i) => `slot_${i}`);
+    let assetDownloadCalls = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/admin/art/sets/set-fail/slots')) {
+        return jsonResponse({
+          success: true,
+          data: {
+            slots: slotKeys.map((key) => ({
+              key,
+              present: true,
+              bytes: TINY_PNG_BYTES.byteLength,
+              url: `https://tami.demover.site/a/set-fail/${key}.png`,
+              previewUrl: null,
+            })),
+          },
+        });
+      }
+      if (url.includes('/a/set-fail/')) {
+        assetDownloadCalls += 1;
+        if (url.endsWith('/slot_0.png')) {
+          return new Response('boom', { status: 500 });
+        }
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(TINY_PNG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const orchestrator = new TamiReskinOrchestrator({
+      client: new TamiClient({
+        apiKey: 'tami_sk_pull_fail',
+        fetchFn: fetchMock as unknown as typeof fetch,
+      }),
+      fs,
+      workspaceDir: '/ws/fail-game',
+    });
+
+    const progressEvents: Array<{ completed: number; total: number; slotKey: string }> = [];
+    await expect(
+      orchestrator.pull({
+        gameSlug: 'fail-game',
+        setId: 'set-fail',
+        concurrency: 4,
+        onProgress: (ev) => progressEvents.push(ev),
+      }),
+    ).rejects.toThrow();
+
+    const progressCountAtRejection = progressEvents.length;
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Only the initial batch of concurrent workers should have started; remaining slots were never claimed.
+    expect(assetDownloadCalls).toBeLessThanOrEqual(4);
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(progressEvents).toHaveLength(progressCountAtRejection);
+    expect(progressEvents).toHaveLength(0);
+    expect(await orchestrator.loadManifest()).toBeNull();
+  });
 });

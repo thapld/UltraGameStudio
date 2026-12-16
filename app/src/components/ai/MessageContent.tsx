@@ -6,9 +6,9 @@ import ExecutionProcess from './ExecutionProcess';
 import { groupExecutionSegments } from './executionSegments';
 import CopyButton from './CopyButton';
 import { FileChipBudgetProvider, type OpenFileFn } from './FileChip';
-import { answerActionText } from './lib/messageText';
+import { answerActionText, normalizeLegacyStatusText } from './lib/messageText';
 import { type SearchHighlightState } from './lib/searchHighlight';
-import { useStore } from '@/store/useStore';
+import { useLocale } from '@/lib/useLocale';
 import { t } from '@/lib/i18n';
 import SkillLearningCard, { type SkillLearningCardProps } from './SkillLearningCard';
 import type { SkillReviewState } from '@/runtime/skills/types';
@@ -57,9 +57,16 @@ function MessageContentImpl({
   referenceSources?: ReferenceSource[];
   collectReferences?: boolean;
 }) {
-  const locale = useStore((s) => s.locale);
-  const segments = segmentMessage(text, streaming);
-  const copyText = useMemo(() => showActions ? answerActionText(text) : '', [text, showActions]);
+  const locale = useLocale();
+  const normalizedText = useMemo(
+    () => normalizeLegacyStatusText(text, locale),
+    [locale, text],
+  );
+  const segments = segmentMessage(normalizedText, streaming);
+  const copyText = useMemo(
+    () => (showActions ? answerActionText(normalizedText) : ''),
+    [normalizedText, showActions],
+  );
   const sourceEnd = text.lastIndexOf(TOOL_CLOSE);
   const sourcePrefix = sourceEnd < 0 ? '' : text.slice(0, sourceEnd + TOOL_CLOSE.length);
   // Unclosed patches cannot establish successful web evidence. The completed

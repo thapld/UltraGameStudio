@@ -73,7 +73,7 @@ impl SkillService {
                 }
                 Some(std::fs::canonicalize(path).map_err(|e| e.to_string())?)
             }
-            None if origin.workspace_id == "__default__" => None,
+            None if matches!(origin.workspace_id.as_str(), "__default__" | "__unassigned__") => None,
             None => return Err("workspace requires a frozen cwd".into()),
         };
         let mut grants = self.grants.lock().map_err(|_| "grant lock poisoned")?;
@@ -642,5 +642,80 @@ mod tests {
         assert!(!result.read_receipt_id.is_empty());
         assert_eq!(result.hash, result.entry.hash);
         assert_eq!(result.entry.skill_id, found[0].skill_id);
+    }
+
+    struct TempSkillRoot(std::path::PathBuf);
+    impl TempSkillRoot {
+        fn new(label: &str) -> Self {
+            let base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+            let path = base.join(format!(
+                "ugs-{label}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(path.join("project")).unwrap();
+            std::fs::create_dir_all(path.join("global")).unwrap();
+            Self(path)
+        }
+        fn global(&self) -> std::path::PathBuf {
+            self.0.join("global")
+        }
+        fn write(&self, rel: &str, text: &str) {
+            let p = self.0.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+    }
+    impl Drop for TempSkillRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn unassigned_workspace_allows_missing_cwd_while_project_workspace_requires_frozen_cwd() {
+        let root = TempSkillRoot::new("service-unassigned");
+        root.write(
+            "global/skills/global-rule/SKILL.md",
+            &skill("global-rule", "Global scope rule."),
+        );
+        root.write(
+            "project/.ultragamestudio/skills/project-rule/SKILL.md",
+            &skill("project-rule", "Project-only rule."),
+        );
+        let service = SkillService::new(root.global());
+        let unassigned = SkillOrigin {
+            host_id: "local".into(),
+            workspace_id: "__unassigned__".into(),
+            session_id: "session-unassigned".into(),
+            turn_id: "turn-u".into(),
+            run_id: "run-u".into(),
+            cwd: None,
+        };
+        service
+            .bind_run(unassigned.clone(), LearningMode::AutoSafe, SkillActor::Background)
+            .expect("__unassigned__ with cwd: None must bind with global-only scope");
+        let listed = service.list(&unassigned).unwrap();
+        assert!(
+            listed.entries.iter().all(|e| e.scope == "global"),
+            "__unassigned__ with cwd: None must stay scoped to global skills only"
+        );
+        assert!(listed.entries.iter().any(|e| e.name == "global-rule"));
+
+        let project_without_cwd = SkillOrigin {
+            host_id: "local".into(),
+            workspace_id: "workspace-real".into(),
+            session_id: "session-real".into(),
+            turn_id: "turn-r".into(),
+            run_id: "run-r".into(),
+            cwd: None,
+        };
+        let err = service
+            .bind_run(project_without_cwd, LearningMode::AutoSafe, SkillActor::Background)
+            .expect_err("real project workspace without cwd must fail");
+        assert_eq!(err, "workspace requires a frozen cwd");
     }
 }

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { DEFAULT_LOCALE } from '@/lib/i18n';
 import { useStore } from '@/store/useStore';
 import { tauriAvailable } from '@/lib/tauri';
 import { connectMessagePlatform, getMessagePlatformSnapshot, listenMessagePlatforms, loadMessagePlatforms, requestMessagePlatform, type PlatformMessage } from '@/lib/messagePlatforms';
@@ -15,6 +16,13 @@ export function collectPlatformNotifications(since: number) {
     }
   }
   return messages;
+}
+
+function runnerLocale(): string {
+  return (
+    (typeof useStore.getState === 'function' ? useStore.getState()?.locale : undefined) ??
+    DEFAULT_LOCALE
+  );
 }
 
 const queues = new Map<string, Promise<void>>();
@@ -36,7 +44,11 @@ export function dispatchPlatformMessage(message: PlatformMessage) {
       await requestMessagePlatform(message.platform, 'send', { ...message, text });
     } catch (error) {
       console.error('[message-platform] 会话处理或回复失败', message.platform, error);
-      try { await requestMessagePlatform(message.platform, 'send', { ...message, text: `UGS 处理失败：${(error as Error).message}` }); }
+      const errorText =
+        runnerLocale() === 'zh-CN'
+          ? `UGS 处理失败：${(error as Error).message}`
+          : `UGS request failed: ${(error as Error).message}`;
+      try { await requestMessagePlatform(message.platform, 'send', { ...message, text: errorText }); }
       catch (sendError) { console.error('[message-platform] 错误通知发送失败', message.platform, sendError); }
     }
   }).finally(() => { if (queues.get(key) === queued) queues.delete(key); });
@@ -57,7 +69,8 @@ export default function MessagePlatformRunner() {
           if (notified.has(deliveryKey)) continue;
           notified.add(deliveryKey);
           const state = useStore.getState();
-          const title = state.sessionTree[message.workspaceId]?.find((s) => s.id === message.sessionId)?.title ?? '会话';
+          const fallbackTitle = (state?.locale ?? DEFAULT_LOCALE) === 'zh-CN' ? '会话' : 'Session';
+          const title = state.sessionTree[message.workspaceId]?.find((s) => s.id === message.sessionId)?.title ?? fallbackTitle;
           void requestMessagePlatform(config.id, 'send', { text: `UGS · ${title}\n\n${message.text}` }).catch((error) => console.error('[message-platform] 完成通知发送失败', config.id, error));
         }
       }

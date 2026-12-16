@@ -104,6 +104,7 @@ import {
   type ProviderRuntimeStatus,
 } from '@/lib/apiConfig';
 import { flushSecureStorage } from '@/lib/secureStorage';
+import { formatWorkspaceDisplayName } from '@/lib/workspaceHistory';
 import { registerQuitFlushTask } from '@/lib/quitFlush';
 import { importCcSwitchProviders } from '@/lib/ccSwitchAutoImport';
 import {
@@ -788,8 +789,8 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
               <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
                 {remoteSettingsProfile
                   ? locale === 'zh-CN'
-                    ? `当前云端项目独立设置：${settingsWorkspace?.name ?? settingsWorkspace?.path ?? '未命名项目'}`
-                    : `Current remote project settings: ${settingsWorkspace?.name ?? settingsWorkspace?.path ?? 'Untitled project'}`
+                    ? `当前云端项目独立设置：${(settingsWorkspace?.name != null ? formatWorkspaceDisplayName(settingsWorkspace.name, locale) : undefined) ?? settingsWorkspace?.path ?? '未命名项目'}`
+                    : `Current remote project settings: ${(settingsWorkspace?.name != null ? formatWorkspaceDisplayName(settingsWorkspace.name, locale) : undefined) ?? settingsWorkspace?.path ?? 'Untitled project'}`
                   : locale === 'zh-CN'
                     ? '当前为本机共享设置：所有本地项目共用同一套账号和渠道。'
                     : 'Current local shared settings: local projects share one account/channel profile.'}

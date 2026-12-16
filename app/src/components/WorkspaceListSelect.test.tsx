@@ -2,7 +2,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WorkspaceListSelect from '@/components/WorkspaceListSelect';
+import type { Locale } from '@/lib/i18n';
 import type { RemoteWorkspaceConnectionState } from '@/lib/remoteWorkspaceStatus';
+import {
+  DEFAULT_WORKSPACE_ID,
+  DEFAULT_WORKSPACE_NAME,
+  UNASSIGNED_WORKSPACE_ID,
+  UNASSIGNED_WORKSPACE_NAME,
+} from '@/store/history/constants';
 import type { WorkspaceSummary } from '@/store/history/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -23,6 +30,7 @@ function makeWorkspace(
 async function renderList(props: {
   workspaces: WorkspaceSummary[];
   activeWorkspaceId: string | null;
+  locale?: Locale;
   onSelect?: (path: string) => void;
   onBrowseLocal?: () => void;
   onAddRemote?: () => void;
@@ -37,7 +45,7 @@ async function renderList(props: {
       <WorkspaceListSelect
         workspaces={props.workspaces}
         activeWorkspaceId={props.activeWorkspaceId}
-        locale="zh-CN"
+        locale={props.locale ?? 'zh-CN'}
         onSelect={props.onSelect ?? vi.fn()}
         onBrowseLocal={props.onBrowseLocal ?? vi.fn()}
         onAddRemote={props.onAddRemote}
@@ -194,6 +202,60 @@ describe('WorkspaceListSelect', () => {
       expect(onAddRemote).not.toHaveBeenCalled();
     } finally {
       await view.cleanup();
+    }
+  });
+
+  it('renders sentinel workspace names in English under en-US and preserves Chinese under zh-CN', async () => {
+    const workspaces = [
+      makeWorkspace({
+        id: UNASSIGNED_WORKSPACE_ID,
+        name: UNASSIGNED_WORKSPACE_NAME,
+        path: '',
+      }),
+      makeWorkspace({
+        id: DEFAULT_WORKSPACE_ID,
+        name: DEFAULT_WORKSPACE_NAME,
+        path: '',
+      }),
+    ];
+
+    const enView = await renderList({
+      workspaces,
+      activeWorkspaceId: UNASSIGNED_WORKSPACE_ID,
+      locale: 'en-US',
+    });
+    try {
+      const trigger = enView.container.querySelector('button[aria-haspopup="listbox"]');
+      expect(trigger?.textContent).toContain('No workspace');
+      expect(trigger?.textContent).not.toContain('未指定工作区');
+      await openMenu(enView.container);
+      const optionTexts = Array.from(
+        enView.container.querySelectorAll('[role="option"]'),
+      ).map((el) => el.textContent ?? '');
+      expect(optionTexts.some((text) => text.includes('No workspace'))).toBe(true);
+      expect(optionTexts.some((text) => text.includes('Default workspace'))).toBe(true);
+      expect(enView.container.textContent).not.toContain('未指定工作区');
+      expect(enView.container.textContent).not.toContain('默认工作区');
+    } finally {
+      await enView.cleanup();
+    }
+
+    const zhView = await renderList({
+      workspaces,
+      activeWorkspaceId: UNASSIGNED_WORKSPACE_ID,
+      locale: 'zh-CN',
+    });
+    try {
+      const trigger = zhView.container.querySelector('button[aria-haspopup="listbox"]');
+      expect(trigger?.textContent).toContain('未指定工作区');
+      await openMenu(zhView.container);
+      const optionTexts = Array.from(
+        zhView.container.querySelectorAll('[role="option"]'),
+      ).map((el) => el.textContent ?? '');
+      expect(optionTexts.some((text) => text.includes('未指定工作区'))).toBe(true);
+      expect(optionTexts.some((text) => text.includes('默认工作区'))).toBe(true);
+    } finally {
+      await zhView.cleanup();
     }
   });
 });

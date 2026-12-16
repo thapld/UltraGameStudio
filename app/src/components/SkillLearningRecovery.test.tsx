@@ -5,9 +5,13 @@ import type { SkillReviewState } from '@/runtime/skills/types';
 const seams = vi.hoisted(() => ({
   sessions: [] as Array<{ id: string; messages: unknown[] }>, live: new Set<string>(),
   history: vi.fn(), persist: vi.fn(), retry: vi.fn(), revoke: vi.fn(),
+  useStore: Object.assign(
+    (select: (state: { historyReady: boolean }) => unknown) => select({ historyReady: true }),
+    {} as { getState?: () => { locale: string } },
+  ),
 }));
 vi.mock('@/store/useStore', () => ({
-  useStore: (select: (state: { historyReady: boolean }) => unknown) => select({ historyReady: true }),
+  useStore: seams.useStore,
   persistSkillLearningStateForSource: seams.persist, retryPersistedSkillLearning: seams.retry,
 }));
 vi.mock('@/store/history/store', () => ({ historyStore: {
@@ -19,7 +23,11 @@ vi.mock('@/lib/tauri', () => ({ tauriAvailable: () => true }));
 vi.mock('@/lib/skills', () => ({ createSkillControlHost: () => ({ history: seams.history, revoke: seams.revoke }) }));
 vi.mock('@/lib/skillLearningDesktop', () => ({ isSkillReviewLive: (id: string) => seams.live.has(id) }));
 vi.mock('@/lib/skillLearningConfig', () => ({ loadSkillLearningConfig: () => ({ enabled: true, mode: 'auto-safe' }) }));
-afterEach(() => { seams.live.clear(); vi.resetAllMocks(); });
+afterEach(() => {
+  seams.live.clear();
+  delete seams.useStore.getState;
+  vi.resetAllMocks();
+});
 
 it('reconciles orphan history, preserves live work and resumes only saved input', async () => {
   vi.resetModules();
@@ -43,4 +51,44 @@ it('reconciles orphan history, preserves live work and resumes only saved input'
   expect(seams.retry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: { ...origin, runId: 'resume' } }));
   expect(seams.persist.mock.calls.every(([source]) => source.workspaceId === 'workspace' && source.sessionId === 'source')).toBe(true);
   await act(async () => root.unmount());
+});
+
+it('localizes interrupted recovery error in en-US default (even without useStore.getState) and zh-CN', async () => {
+  const origin = { hostId: 'local', workspaceId: 'workspace', sessionId: 'source', turnId: 'turn', runId: 'broken' };
+  const makeBroken = () => [{
+    id: 'source',
+    messages: [{ id: 'broken', role: 'assistant', text: '', createdAt: 1,
+      skillLearning: { origin, status: 'queued', mode: 'auto-safe' } }],
+  }];
+
+  vi.resetModules();
+  seams.sessions = makeBroken();
+  seams.history.mockRejectedValue(new Error('corrupt journal'));
+  seams.persist.mockResolvedValue(undefined);
+  seams.revoke.mockResolvedValue(undefined);
+  const { default: RecoveryEn } = await import('./SkillLearningRecovery');
+  const c1 = document.createElement('div');
+  const r1 = createRoot(c1);
+  await act(async () => { r1.render(<RecoveryEn />); });
+  await vi.waitFor(() => expect(seams.persist).toHaveBeenCalledTimes(1));
+  expect((seams.persist.mock.calls[0][1] as SkillReviewState).error).toBe(
+    'Unable to verify write records from the interrupted skill review; not re-run: Error: corrupt journal',
+  );
+  await act(async () => r1.unmount());
+
+  vi.resetModules();
+  seams.sessions = makeBroken();
+  seams.useStore.getState = () => ({ locale: 'zh-CN' });
+  seams.history.mockRejectedValue(new Error('corrupt journal'));
+  seams.persist.mockResolvedValue(undefined);
+  seams.revoke.mockResolvedValue(undefined);
+  const { default: RecoveryZh } = await import('./SkillLearningRecovery');
+  const c2 = document.createElement('div');
+  const r2 = createRoot(c2);
+  await act(async () => { r2.render(<RecoveryZh />); });
+  await vi.waitFor(() => expect(seams.persist).toHaveBeenCalledTimes(2));
+  expect((seams.persist.mock.calls[1][1] as SkillReviewState).error).toBe(
+    '无法核对中断复盘的写入记录，尚未重跑：Error: corrupt journal',
+  );
+  await act(async () => r2.unmount());
 });

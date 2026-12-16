@@ -43,10 +43,13 @@ export async function runSingleNode(
     return { kind: 'ok' };
   }
 
+  const isZh = context.locale === 'zh-CN';
   const nodeStartedAt = Date.now();
   callbacks.onNodeStart(node);
   callbacks.onLog(
-    `▸ ${node.label ?? node.type} · 开始 ${formatClock(nodeStartedAt)}`,
+    isZh
+      ? `▸ ${node.label ?? node.type} · 开始 ${formatClock(nodeStartedAt)}`
+      : `▸ ${node.label ?? node.type} · Started ${formatClock(nodeStartedAt)}`,
     'system',
   );
 
@@ -69,9 +72,13 @@ export async function runSingleNode(
       };
       const nodeFinishedAt = Date.now();
       callbacks.onLog(
-        `✓ ${node.label ?? node.type} · 完成 ${formatClock(nodeFinishedAt)} · 耗时 ${formatDuration(
-          nodeFinishedAt - nodeStartedAt,
-        )}${attempt > 0 ? ` · 重试 ${attempt} 次后成功` : ''}`,
+        isZh
+          ? `✓ ${node.label ?? node.type} · 完成 ${formatClock(nodeFinishedAt)} · 耗时 ${formatDuration(
+              nodeFinishedAt - nodeStartedAt,
+            )}${attempt > 0 ? ` · 重试 ${attempt} 次后成功` : ''}`
+          : `✓ ${node.label ?? node.type} · Finished ${formatClock(nodeFinishedAt)} · Elapsed ${formatDuration(
+              nodeFinishedAt - nodeStartedAt,
+            )}${attempt > 0 ? ` · Succeeded after ${attempt} ${attempt === 1 ? 'retry' : 'retries'}` : ''}`,
         'assistant',
       );
       return { kind: 'ok' };
@@ -82,12 +89,15 @@ export async function runSingleNode(
       if (attempt < maxRetries && isRetryable(failure)) {
         attempt += 1;
         const backoffMs = Math.min(15000, 1500 * attempt);
+        const title = failureTitle(failure, context.locale ?? 'en-US');
         callbacks.onLog(
-          `⟳ ${node.label ?? node.type} · ${failureTitle(
-            failure,
-          )}，正在自动重试（第 ${attempt}/${maxRetries} 次，${Math.round(
-            backoffMs / 1000,
-          )}s 后重试）：${failure.message}`,
+          isZh
+            ? `⟳ ${node.label ?? node.type} · ${title}，正在自动重试（第 ${attempt}/${maxRetries} 次，${Math.round(
+                backoffMs / 1000,
+              )}s 后重试）：${failure.message}`
+            : `⟳ ${node.label ?? node.type} · ${title}, retrying automatically (${attempt}/${maxRetries} in ${Math.round(
+                backoffMs / 1000,
+              )}s): ${failure.message}`,
           'assistant',
         );
         callbacks.onNodeRetry?.(node, failure, attempt, maxRetries, backoffMs);
@@ -97,11 +107,20 @@ export async function runSingleNode(
       }
 
       const nodeFinishedAt = Date.now();
-      const retriedNote = attempt > 0 ? `（已自动重试 ${attempt} 次仍失败）` : '';
+      const retriedNote =
+        attempt > 0
+          ? isZh
+            ? `（已自动重试 ${attempt} 次仍失败）`
+            : ` (failed after ${attempt} automatic ${attempt === 1 ? 'retry' : 'retries'})`
+          : '';
       callbacks.onLog(
-        `✗ ${node.label ?? node.type} · 失败 ${formatClock(nodeFinishedAt)} · 耗时 ${formatDuration(
-          nodeFinishedAt - nodeStartedAt,
-        )}${retriedNote}: ${failure.message}`,
+        isZh
+          ? `✗ ${node.label ?? node.type} · 失败 ${formatClock(nodeFinishedAt)} · 耗时 ${formatDuration(
+              nodeFinishedAt - nodeStartedAt,
+            )}${retriedNote}: ${failure.message}`
+          : `✗ ${node.label ?? node.type} · Failed ${formatClock(nodeFinishedAt)} · Elapsed ${formatDuration(
+              nodeFinishedAt - nodeStartedAt,
+            )}${retriedNote}: ${failure.message}`,
         'assistant',
       );
       const state: IRRunStatus =

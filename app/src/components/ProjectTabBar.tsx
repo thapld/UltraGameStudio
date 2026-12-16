@@ -15,7 +15,7 @@ import { t } from '@/lib/i18n';
 import {
   isRemoteWorkspacePath,
 } from '@/lib/remoteWorkspace';
-import { workspacePathKey } from '@/lib/workspaceHistory';
+import { formatWorkspaceDisplayName, workspacePathKey } from '@/lib/workspaceHistory';
 import ProjectSettingsModal from '@/panels/ProjectSettingsModal';
 // import { historyStore } from '@/store/history/store';
 import type { WorkspaceSummary } from '@/store/history/types';
@@ -62,7 +62,7 @@ export default function ProjectTabBar() {
       window.alert(
         t(locale, 'workspaceList.alreadyExists').replace(
           '{name}',
-          existing.name,
+          formatWorkspaceDisplayName(existing.name, locale),
         ),
       );
     }
@@ -112,13 +112,14 @@ export default function ProjectTabBar() {
           supportedWorkspaces.map((workspace) => {
             const active = workspace.id === currentWorkspaceId;
             const remote = isRemoteWorkspacePath(workspace.path);
+            const displayName = formatWorkspaceDisplayName(workspace.name, locale);
             return (
               <button
                 key={workspace.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                title={workspace.path || workspace.name}
+                title={workspace.path || displayName}
                 disabled={!workspace.path}
                 onClick={() => {
                   if (workspace.path) setWorkspace(workspace.path);
@@ -145,7 +146,7 @@ export default function ProjectTabBar() {
                   />
                 )}
                 <span className="min-w-0 flex-1 truncate font-medium">
-                  {workspace.name}
+                  {displayName}
                 </span>
               </button>
             );

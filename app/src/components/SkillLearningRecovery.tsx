@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { DEFAULT_LOCALE } from '@/lib/i18n';
 import { useStore, persistSkillLearningStateForSource, retryPersistedSkillLearning } from '@/store/useStore';
 import { historyStore } from '@/store/history/store';
 import { createSkillControlHost } from '@/lib/skills';
@@ -6,6 +7,13 @@ import { tauriAvailable } from '@/lib/tauri';
 import { isSkillReviewLive } from '@/lib/skillLearningDesktop';
 import { pendingSkillReview, reconcileInterruptedSkillReview } from '@/lib/skillLearningRecovery';
 import { loadSkillLearningConfig } from '@/lib/skillLearningConfig';
+
+function recoveryLocale(): string {
+  return (
+    (typeof useStore.getState === 'function' ? useStore.getState()?.locale : undefined) ??
+    DEFAULT_LOCALE
+  );
+}
 
 let recovery: Promise<void> | undefined;
 const startupAt = Date.now();
@@ -32,10 +40,16 @@ async function recover(): Promise<void> {
         } catch (error) {
           // An unreadable journal cannot be treated as "nothing committed".
           console.warn('[skills] 中断复盘恢复失败', error);
-          if (!isSkillReviewLive(state.origin.runId)) await persistSkillLearningStateForSource(
-            { workspaceId: workspace.id, sessionId: session.id }, { ...state, status: 'needs_recovery',
-              detail: undefined, error: `无法核对中断复盘的写入记录，尚未重跑：${String(error)}` }, message.id,
-          ).catch((writeError) => console.warn('[skills] 恢复状态回存失败', writeError));
+          if (!isSkillReviewLive(state.origin.runId)) {
+            const errorPrefix =
+              recoveryLocale() === 'zh-CN'
+                ? '无法核对中断复盘的写入记录，尚未重跑：'
+                : 'Unable to verify write records from the interrupted skill review; not re-run: ';
+            await persistSkillLearningStateForSource(
+              { workspaceId: workspace.id, sessionId: session.id }, { ...state, status: 'needs_recovery',
+                detail: undefined, error: `${errorPrefix}${String(error)}` }, message.id,
+            ).catch((writeError) => console.warn('[skills] 恢复状态回存失败', writeError));
+          }
         } finally { await host.revoke().catch(() => {}); }
       }
     }

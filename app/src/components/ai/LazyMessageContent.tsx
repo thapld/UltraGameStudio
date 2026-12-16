@@ -7,7 +7,12 @@ import {
   type RefObject,
 } from 'react';
 import MessageContent from './MessageContent';
-import { cleanMessageText, renderMessageText } from './lib/messageText';
+import {
+  cleanMessageText,
+  normalizeLegacyStatusText,
+  renderMessageText,
+} from './lib/messageText';
+import { useLocale } from '@/lib/useLocale';
 import type { OpenFileFn } from './FileChip';
 import {
   highlightSearchMarks,
@@ -74,10 +79,27 @@ function LazyMessageContentImpl({
   // upgrading) always start from index 0 and produce identical match IDs.
   if (searchState) searchState.hitCounter.current = 0;
 
+  const locale = useLocale();
   const [rich, setRich] = useState(eager);
   const showRich = rich || eager;
-  const body = useMemo(() => showRich && rawText ? renderMessageText(text) : text, [showRich, rawText, text]);
-  const plain = useMemo(() => showRich ? '' : (fallback ?? (rawText ? cleanMessageText(text) : text)), [showRich, fallback, rawText, text]);
+  const body = useMemo(
+    () =>
+      normalizeLegacyStatusText(
+        showRich && rawText ? renderMessageText(text) : text,
+        locale,
+      ),
+    [locale, showRich, rawText, text],
+  );
+  const plain = useMemo(
+    () =>
+      showRich
+        ? ''
+        : normalizeLegacyStatusText(
+            fallback ?? (rawText ? cleanMessageText(text) : text),
+            locale,
+          ),
+    [fallback, locale, showRich, rawText, text],
+  );
   const holderRef = useRef<HTMLDivElement>(null);
 
   // Promote to the rich renderer if this message becomes eager later (e.g. it

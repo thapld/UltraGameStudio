@@ -85,6 +85,7 @@ import {
 import { useResizableWidth } from '@/lib/useResizableWidth';
 import { attachAutoHideScroll } from '@/hooks/useAutoHideScroll';
 import {
+  formatWorkspaceDisplayName,
   normalizeWorkspacePath,
   uniqueWorkspaceHistory,
   workspacePathKey,
@@ -2196,7 +2197,9 @@ export default function ProjectFileTree() {
   const canRefresh = Boolean(selectedRootPath && !rootLoading);
   const projectTreeStatusTitle = selectedRootPath
     ? basename(selectedRootPath) || selectedRootPath
-    : activeWorkspace?.name ?? t(locale, 'projectTree.noWorkspace');
+    : activeWorkspace
+      ? formatWorkspaceDisplayName(activeWorkspace.name, locale)
+      : t(locale, 'projectTree.noWorkspace');
   // Folder bar sizing: show every attached folder, but cap the visible height at
   // 3 rows (≈30px each) and scroll beyond that. The bar only renders when there
   // are 2+ folders, so a single-folder project stays compact.

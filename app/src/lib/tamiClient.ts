@@ -205,7 +205,9 @@ export function filterPresentArtSlotsWithReport(rawSlots: unknown): {
     const present = item.present === true;
     const bytes = Number(item.bytes);
     const previewUrl =
-      typeof item.previewUrl === 'string' ? item.previewUrl.trim() : '';
+      (typeof item.previewUrl === 'string' && item.previewUrl.trim()) ||
+      (typeof item.url === 'string' && item.url.trim()) ||
+      '';
     if (!key || !present || !Number.isFinite(bytes) || bytes <= 0 || !previewUrl) {
       skippedCount += 1;
       continue;
@@ -237,25 +239,41 @@ export function filterPresentArtSlots(rawSlots: unknown): TamiArtSlot[] {
   return filterPresentArtSlotsWithReport(rawSlots).slots;
 }
 
-function normalizeArtSetRecord(raw: unknown): TamiArtSet {
+function normalizeArtSetRecord(
+  raw: unknown,
+  defaultStatus: 'draft' | 'active' = 'draft',
+): TamiArtSet {
   if (!isRecord(raw)) {
     throw new TamiClientError('Invalid Tami art set payload.', {
       code: 'INVALID_RESPONSE',
     });
   }
+  const rec = isRecord(raw.artSet)
+    ? raw.artSet
+    : isRecord(raw.set)
+      ? raw.set
+      : raw;
   const setId =
-    (typeof raw.setId === 'string' && raw.setId.trim()) ||
-    (typeof raw.id === 'string' && raw.id.trim()) ||
+    (typeof rec.setId === 'string' && rec.setId.trim()) ||
+    (typeof rec.id === 'string' && rec.id.trim()) ||
     '';
   if (!setId) {
     throw new TamiClientError('Tami art set response is missing setId.', {
       code: 'INVALID_RESPONSE',
     });
   }
+  const status =
+    typeof rec.status === 'string' && rec.status.trim()
+      ? rec.status.trim()
+      : rec.activeForTenant === true ||
+          rec.activeForPlatform === true ||
+          defaultStatus === 'active'
+        ? 'active'
+        : 'draft';
   return {
-    ...raw,
+    ...rec,
     setId,
-    status: typeof raw.status === 'string' ? raw.status : 'draft',
+    status,
   };
 }
 
@@ -539,6 +557,9 @@ export class TamiClient {
   async listGames(): Promise<TamiGame[]> {
     const data = await this.adminRequest<unknown>('/api/v1/admin/games');
     if (Array.isArray(data)) return data as TamiGame[];
+    if (isRecord(data) && Array.isArray(data.items)) {
+      return data.items as TamiGame[];
+    }
     if (isRecord(data) && Array.isArray(data.games)) {
       return data.games as TamiGame[];
     }
@@ -557,9 +578,11 @@ export class TamiClient {
     );
     const rows = Array.isArray(data)
       ? data
-      : isRecord(data) && Array.isArray(data.sets)
-        ? data.sets
-        : [];
+      : isRecord(data) && Array.isArray(data.items)
+        ? data.items
+        : isRecord(data) && Array.isArray(data.sets)
+          ? data.sets
+          : [];
     return rows.map((row) => normalizeArtSetRecord(row));
   }
 
@@ -575,10 +598,7 @@ export class TamiClient {
       { allowNotFoundNull: true },
     );
     if (!data) return null;
-    if (isRecord(data) && isRecord(data.artSet)) {
-      return normalizeArtSetRecord(data.artSet);
-    }
-    return normalizeArtSetRecord(data);
+    return normalizeArtSetRecord(data, 'active');
   }
 
   async listArtSlotsWithReport(setId: string): Promise<{

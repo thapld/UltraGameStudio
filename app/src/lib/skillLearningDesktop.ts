@@ -1,4 +1,5 @@
 import type { GatewaySelection } from '@/core/ir';
+import { loadLocale } from './composerStorage';
 import type {
   SkillHostPort, SkillLearningConfig, SkillLearningMode, SkillNativeToolEvent, SkillOrigin,
   SkillLearningJob, SkillMutationResult, SkillReviewModelPort, SkillReviewState, SkillEvidence,
@@ -239,7 +240,14 @@ function drainReviews(): void {
     let reviewHost: SkillHostPort | undefined;
     try {
       await awaitReadiness(source.ready, signal);
-      emit({ status: 'reading', origin: reviewOrigin, detail: '正在连接技能库并读取目录' });
+      emit({
+        status: 'reading',
+        origin: reviewOrigin,
+        detail:
+          loadLocale() === 'zh-CN'
+            ? '正在连接技能库并读取目录'
+            : 'Connecting to skill store and reading catalog',
+      });
       reviewHost = source.host ?? createSkillHost({ origin: reviewOrigin, mode: job.explicit ? job.config.mode : 'approve-all', evidence: job.evidence, signal, ready: source.ready });
       const model = source.model ?? createSkillReviewModelPort(reviewSelection(source.selection, job.config), reviewOrigin, job.config.reviewTransport);
       return await runSkillReview({ ...job, origin: reviewOrigin }, { host: reviewHost, model, signal, onState: emit,
@@ -277,7 +285,14 @@ function drainReviews(): void {
     drainReviews();
   });
   // Observers may cancel immediately; install the pending entry first.
-  emit({ status: 'queued', origin: { ...reviewOrigin }, detail: '等待所有前台任务结束并取得共享后台复盘名额' });
+  emit({
+    status: 'queued',
+    origin: { ...reviewOrigin },
+    detail:
+      loadLocale() === 'zh-CN'
+        ? '等待所有前台任务结束并取得共享后台复盘名额'
+        : 'Waiting for foreground tasks to finish and acquiring a shared background review slot',
+  });
 }
 
 /** Resume only captured host evidence, using a fresh run and fresh target reads. */

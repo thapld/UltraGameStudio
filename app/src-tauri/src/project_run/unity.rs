@@ -29,7 +29,7 @@ impl Debugger {
     pub fn start(project: &Project) -> Result<Self, String> {
         let editor = project
             .editor()
-            .ok_or("找不到当前项目的 Unity 编辑器。")?
+            .ok_or("Unity Editor not found for this project.")?
             .to_owned();
         let mut command = project.command(false)?;
         let directory = project.local_directory("logs")?;
@@ -41,7 +41,7 @@ impl Debugger {
         command
             .args(["-debugCodeOptimization", "-logFile"])
             .arg(&log);
-        let process = Process::spawn(command, "Unity 编辑器", true)?;
+        let process = Process::spawn(command, "Unity Editor", true)?;
         Ok(Self {
             process,
             editor,
@@ -69,15 +69,15 @@ impl Debugger {
             if self.view.phase == "starting" || (!status.success() && !self.process.cancelled) {
                 let code = status
                     .code()
-                    .map_or_else(|| "未知".into(), |code| code.to_string());
-                return Err(self.failure(&format!("Unity 编辑器退出，退出码 {code}。")));
+                    .map_or_else(|| "unknown".into(), |code| code.to_string());
+                return Err(self.failure(&format!("Unity Editor exited with code {code}.")));
             }
         }
         if self.view.phase != "starting" || Instant::now() < self.next_probe {
             return Ok(());
         }
         if Instant::now() >= self.deadline {
-            return Err(self.failure("Unity 编辑器未开放 Mono 托管调试连接。"));
+            return Err(self.failure("Unity Editor did not open a Mono managed debugging connection."));
         }
         self.next_probe = Instant::now() + Duration::from_millis(650);
         let pid = self.process.child.id();
@@ -100,17 +100,17 @@ impl Debugger {
         let mut received = [0; HANDSHAKE.len()];
         stream
             .read_exact(&mut received)
-            .map_err(|error| format!("读取 Unity Mono 握手失败：{error}"))?;
+            .map_err(|error| format!("Failed to read Unity Mono handshake: {error}"))?;
         if &received != HANDSHAKE {
-            return Err("Unity 编辑器未返回有效的 Mono 调试握手。".into());
+            return Err("Unity Editor did not return a valid Mono debug handshake.".into());
         }
         stream
             .write_all(HANDSHAKE)
-            .map_err(|error| format!("回复 Unity Mono 握手失败：{error}"))?;
+            .map_err(|error| format!("Failed to reply to Unity Mono handshake: {error}"))?;
         self.connection = Some(stream);
         self.request(VM_VERSION)?;
         self.view.phase = "running";
-        self.view.reason = "已连接 Unity 编辑器的 C# 调试器。".into();
+        self.view.reason = "Connected to Unity Editor C# debugger.".into();
         Ok(())
     }
 
@@ -130,14 +130,14 @@ impl Debugger {
             "pause" if self.view.phase == "running" => {
                 self.request(VM_SUSPEND)?;
                 self.view.phase = "paused";
-                self.view.reason = "已暂停 Unity 托管线程。".into();
+                self.view.reason = "Paused Unity managed threads.".into();
             }
             "continue" if self.view.phase == "paused" => {
                 self.request(VM_RESUME)?;
                 self.view.phase = "running";
                 self.view.reason.clear();
             }
-            _ => return Err("当前 Unity 调试会话不支持该操作。".into()),
+            _ => return Err("This action is not supported in the current Unity debug session.".into()),
         }
         Ok(())
     }
@@ -146,20 +146,20 @@ impl Debugger {
         let stream = self
             .connection
             .as_mut()
-            .ok_or("Unity Mono 调试连接尚未建立。")?;
+            .ok_or("Unity Mono debug connection is not established yet.")?;
         self.sequence += 1;
         let mut packet = [0; 11];
         packet[..4].copy_from_slice(&11u32.to_be_bytes());
         packet[4..8].copy_from_slice(&self.sequence.to_be_bytes());
         packet[9] = 1; // VM command set
         packet[10] = command;
-        let io_error = |error| format!("Unity Mono 调试连接失败：{error}");
+        let io_error = |error| format!("Unity Mono debug connection failed: {error}");
         stream.write_all(&packet).map_err(io_error)?;
         for _ in 0..32 {
             stream.read_exact(&mut packet).map_err(io_error)?;
             let length = u32::from_be_bytes(packet[..4].try_into().unwrap());
             if !(11..=1024 * 1024).contains(&length) {
-                return Err("Unity Mono 调试消息长度无效。".into());
+                return Err("Invalid Unity Mono debug message length.".into());
             }
             let mut body = vec![0; length as usize - packet.len()];
             stream.read_exact(&mut body).map_err(io_error)?;
@@ -170,10 +170,10 @@ impl Debugger {
             return if error == 0 {
                 Ok(())
             } else {
-                Err(format!("Unity Mono 调试请求失败，错误码 {error}。"))
+                Err(format!("Unity Mono debug request failed with error code {error}."))
             };
         }
-        Err("Unity Mono 未回复调试请求。".into())
+        Err("Unity Mono did not reply to debug request.".into())
     }
 
     fn failure(&self, message: &str) -> String {
@@ -189,15 +189,15 @@ impl Debugger {
         let detail = text.lines().rev().find_map(|line| {
             let line = line.to_ascii_lowercase();
             if line.contains("no valid unity editor license") || line.contains("no valid license") {
-                Some("Unity 缺少有效授权，请在 Unity Hub 登录并激活授权。")
+                Some("Unity is missing a valid license; sign in and activate a license in Unity Hub.")
             } else if line.contains("another unity instance") {
-                Some("当前项目已在另一个 Unity 编辑器中打开。")
+                Some("This project is already open in another Unity Editor instance.")
             } else {
                 None
             }
         });
         format!(
-            "{message} {} 日志：{}",
+            "{message} {} Log: {}",
             detail.unwrap_or_default(),
             self.log.display()
         )

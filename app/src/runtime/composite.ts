@@ -212,10 +212,15 @@ export async function runComposite(
             } else if (outcome.kind === 'failed' && !bodyError) {
               // A body node failed terminally — surface it as the composite's
               // failure (the outer processNode catches & records it).
+              const isZh = context.locale === 'zh-CN';
               bodyError = new Error(
-                `复合节点「${node.label ?? node.id}」内部节点「${
-                  next.label ?? next.id
-                }」失败：${outcome.failure.message}`,
+                isZh
+                  ? `复合节点「${node.label ?? node.id}」内部节点「${
+                      next.label ?? next.id
+                    }」失败：${outcome.failure.message}`
+                  : `Composite node "${node.label ?? node.id}" inner node "${
+                      next.label ?? next.id
+                    }" failed: ${outcome.failure.message}`,
               );
             }
             pump();

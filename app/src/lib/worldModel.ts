@@ -17,6 +17,7 @@
 //      block therefore degrades gracefully: when a session URL is present it
 //      embeds the live world; otherwise it shows a structured "spec card" the
 //      user can launch externally once a provider session is available.
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -635,10 +636,18 @@ export async function generateWorldModel(
   };
 }
 
-function defaultControlsForInteractivity(kind: WorldModelInteractivity): string {
-  if (kind === 'live-session') return 'WASD 移动，鼠标转视角。';
-  if (kind === 'video-stream') return '视频预览，可暂停、拖动进度条。';
-  return '拖拽旋转视角，滚轮缩放；如为 Marble 页面链接，请在外部查看器中漫游。';
+function defaultControlsForInteractivity(
+  kind: WorldModelInteractivity,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') {
+    if (kind === 'live-session') return 'WASD 移动，鼠标转视角。';
+    if (kind === 'video-stream') return '视频预览，可暂停、拖动进度条。';
+    return '拖拽旋转视角，滚轮缩放；如为 Marble 页面链接，请在外部查看器中漫游。';
+  }
+  if (kind === 'live-session') return 'WASD to move, mouse to look around.';
+  if (kind === 'video-stream') return 'Video preview: pause or scrub playback.';
+  return 'Drag to orbit and scroll to zoom; for Marble page links, explore in the external viewer.';
 }
 
 async function generateWorldLabsMarbleWorld({
@@ -1107,7 +1116,43 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Strip the /worldmodel|/worldmodel-mode-start|/worldmodel-mode-end prefix. */
+const WORLD_MODEL_PROVIDER_EN_LABELS: Partial<Record<BuiltInWorldModelProviderId, string>> = {
+  'local-world-server': 'Local World Model Server',
+};
+
+const WORLD_MODEL_PROVIDER_EN_NOTES: Partial<Record<BuiltInWorldModelProviderId, string>> = {
+  'google-genie': 'Generates real-time interactive 3D worlds from text or images with WASD/pointer navigation. Currently a research preview with no public session API; enter a session endpoint to play inline.',
+  'decart-oasis': 'Real-time playable open-world generation (Minecraft-style) with keyboard and mouse controls streamed frame by frame.',
+  'decart-mirage': 'Real-time interactive world restyling model capable of transforming live streams on the fly.',
+  'world-labs-marble': 'Generates persistent, navigable 3D worlds from a single image or text prompt with 3D scene export.',
+  'odyssey-explorer': 'Real-time navigable generative video world. Currently in preview; enter a session endpoint to embed inline playback.',
+  'microsoft-muse': 'Gameplay world model (World and Human Action Model) with open weights on Hugging Face; run a local session server and enter its endpoint.',
+  'tencent-hunyuan-world': 'Open-weight 3D world generation from text or images with exportable meshes for 3D preview.',
+  'nvidia-cosmos': 'Open-weight world foundation model for robotics and autonomous driving that predicts future frames as video.',
+  'local-world-server': 'Generic local OpenAI-style world-model session server returning an embeddable session URL.',
+};
+
+export function worldModelProviderDisplayLabel(
+  provider: Pick<WorldModelProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.label;
+  return (
+    WORLD_MODEL_PROVIDER_EN_LABELS[provider.id as BuiltInWorldModelProviderId] ??
+    provider.label
+  );
+}
+
+export function worldModelProviderDisplayNote(
+  provider: Pick<WorldModelProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return (
+    WORLD_MODEL_PROVIDER_EN_NOTES[provider.id as BuiltInWorldModelProviderId] ??
+    provider.note
+  );
+}
 export function stripWorldModelCommand(text: string): string {
   return text
     .trim()

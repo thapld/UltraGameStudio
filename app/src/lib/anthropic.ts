@@ -237,7 +237,7 @@ export async function streamAnthropic(args: StreamArgs): Promise<string> {
     }
   }
   if (!full.trim() && stopReason === 'content_filter') {
-    throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
+    throw new Error('Model returned empty content: response was blocked by a content safety filter.');
   }
   if (!full.trim()) {
     // Distinguish "the SSE stream carried zero events" (protocol / model
@@ -246,10 +246,10 @@ export async function streamAnthropic(args: StreamArgs): Promise<string> {
     // (auth failure, model unavailable, request intercepted).
     if (stopReason == null && usage == null) {
       throw new Error(
-        '模型返回空内容：SSE 流无任何事件（协议或模型不匹配——请检查渠道 transport 是否与模型协议一致）。',
+        'Model returned empty content: SSE stream had zero events (protocol or model mismatch — check that channel transport matches the model protocol).',
       );
     }
-    throw new Error('模型返回空内容：未收到任何文本 token（可能原因：上游鉴权失败、模型不可用或请求被拦截）。');
+    throw new Error('Model returned empty content: no text tokens received (possible causes: upstream authentication failure, unavailable model, or blocked request).');
   }
   return full;
 }

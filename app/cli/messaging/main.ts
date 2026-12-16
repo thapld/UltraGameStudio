@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { MessageGateway, type GatewayConfig, type SendParams } from './adapters';
 import type { MessagePlatformId } from '../../src/lib/messagePlatforms';
+import { cliText } from '../lib/locale';
 
 const output = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const gateway = new MessageGateway(output);
@@ -18,7 +19,7 @@ input.on('line', (line) => {
         case 'qr': data = await gateway.qr(); break;
         case 'checkQr': data = await gateway.checkQr(String(request.params.qrcode ?? '')); break;
         case 'send': data = await gateway.send(request.id, request.params as unknown as SendParams); break;
-        default: throw new Error('不支持的消息操作。');
+        default: throw new Error(cliText('Unsupported message operation.', '不支持的消息操作。'));
       }
       output({ requestId: request.requestId, data: data ?? null });
     } catch (error) { output({ requestId: request.requestId, error: (error as Error).message }); }

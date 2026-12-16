@@ -56,6 +56,7 @@ import type { RunCallbacks, RunContext, RunFailure, RunSpec } from './types';
 function buildSchemaEnforcement(
   schemaName: string | undefined,
   workflow: IRGraph,
+  isZh: boolean,
 ):
   | {
       instruction: string;
@@ -71,7 +72,10 @@ function buildSchemaEnforcement(
     validate: (text: string) => {
       const extracted = extractJson(text);
       if (!extracted) {
-        return { ok: false, problems: ['未在输出中找到 JSON'] };
+        return {
+          ok: false,
+          problems: [isZh ? '未在输出中找到 JSON' : 'No JSON found in output'],
+        };
       }
       const { ok, problems } = validateAgainstSchema(extracted.value, resolved.shape);
       return { ok, problems, normalized: extracted.json };
@@ -79,15 +83,24 @@ function buildSchemaEnforcement(
   };
 }
 
-function withAgentTypeRole(prompt: string, agentType: string | undefined): string {
+function withAgentTypeRole(prompt: string, agentType: string | undefined, isZh: boolean): string {
   const role = agentType?.trim();
   if (!role) return prompt;
-  return [
-    `你在本步骤中扮演运行时角色：${role}。`,
-    '这是 UltraGameStudio 的角色约束，会影响你的职责、视角和验收重点；当前 CLI 路径不会把它映射为 Claude Code 原生 subagent。',
-    '',
-    prompt,
-  ].join('\n');
+  return (
+    isZh
+      ? [
+          `你在本步骤中扮演运行时角色：${role}。`,
+          '这是 UltraGameStudio 的角色约束，会影响你的职责、视角和验收重点；当前 CLI 路径不会把它映射为 Claude Code 原生 subagent。',
+          '',
+          prompt,
+        ]
+      : [
+          `You are acting as runtime role: ${role}.`,
+          'This is an UltraGameStudio role constraint shaping your responsibilities, perspective, and acceptance focus; the current CLI path does not map it to a native Claude Code subagent.',
+          '',
+          prompt,
+        ]
+  ).join('\n');
 }
 
 function verdictPassed(text: string | undefined): boolean {
@@ -134,7 +147,7 @@ function verdictVote(text: string): boolean | null {
  * to let normal synthesis proceed. Non-verdict candidates are ignored; if fewer
  * than 2 real votes exist there is nothing to veto.
  */
-function machineVetoVerdict(candidates: string[], quorum: number): string | null {
+function machineVetoVerdict(candidates: string[], quorum: number, isZh: boolean): string | null {
   const votes = candidates.map(verdictVote).filter((v): v is boolean => v !== null);
   if (votes.length < 2) return null;
   const against = votes.filter((v) => v === false).length;
@@ -153,8 +166,12 @@ function machineVetoVerdict(candidates: string[], quorum: number): string | null
             {
               taskId: 'gate',
               severity: 'P1',
-              reason: `机器级否决：${against}/${votes.length} 票判定未通过，达到否决阈值 ${quorum}。`,
-              nextAction: '修复反对票列出的 gaps 后重新验收。',
+              reason: isZh
+                ? `机器级否决：${against}/${votes.length} 票判定未通过，达到否决阈值 ${quorum}。`
+                : `Machine-level veto: ${against}/${votes.length} voted fail, reaching veto quorum ${quorum}.`,
+              nextAction: isZh
+                ? '修复反对票列出的 gaps 后重新验收。'
+                : 'Address the gaps listed by rejecting votes and re-verify.',
             },
           ],
   });
@@ -313,6 +330,8 @@ export async function runParallel(
   workflow: IRGraph,
   results: Map<string, string>,
 ): Promise<string> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   const branches = specList(node.params.branches, context.gateway);
   if (branches.length === 0) return '';
   const upstream = buildDataContextString(node, workflow, results, contextCaps(node));
@@ -327,8 +346,14 @@ export async function runParallel(
       context.gateway.effectiveConcurrency(context.concurrency, baseSelection),
     ),
     async (b, i) => {
-      const label = b.label || b.agentType || b.prompt.slice(0, 16) || `分支${i + 1}`;
-      const stepLabel = `并行分支 ${i + 1}/${branches.length} · ${label}`;
+      const label =
+        b.label ||
+        b.agentType ||
+        b.prompt.slice(0, 16) ||
+        (isZh ? `分支${i + 1}` : `Branch ${i + 1}`);
+      const stepLabel = isZh
+        ? `并行分支 ${i + 1}/${branches.length} · ${label}`
+        : `Parallel branch ${i + 1}/${branches.length} · ${label}`;
       const branchSelection = specSelection(context, node, b, baseSelection, {
         upstreamChars: upstream.length,
       });
@@ -337,17 +362,17 @@ export async function runParallel(
           await runAgentWithInteraction({
             context,
             callbacks,
-            head: `【${stepLabel}】\n`,
+            head: `${wrapHeader(stepLabel)}\n`,
             label: stepLabel,
-            basePrompt: withAgentTypeRole(b.prompt, b.agentType) + upstream,
+            basePrompt: withAgentTypeRole(b.prompt, b.agentType, isZh) + upstream,
             selection: branchSelection,
             cli: { cwd: context.cwd, permission: context.permission },
-            schema: buildSchemaEnforcement(b.schema, workflow),
+            schema: buildSchemaEnforcement(b.schema, workflow, isZh),
           })
         ).trim();
         return { ok: true as const, label, out };
       } catch (err) {
-        const failure = parseRunFailure(err);
+        const failure = parseRunFailure(err, context.locale ?? 'en-US');
         return { ok: false as const, label, out: '', failure };
       }
     },
@@ -357,8 +382,16 @@ export async function runParallel(
     const detail = settled
       .map((s) => (s.ok ? '' : `${s.label}: ${s.failure.message}`))
       .filter(Boolean)
-      .join('；');
-    throw new Error(detail ? `所有并行分支均失败：${detail}` : '所有并行分支均失败');
+      .join(isZh ? '；' : '; ');
+    throw new Error(
+      isZh
+        ? detail
+          ? `所有并行分支均失败：${detail}`
+          : '所有并行分支均失败'
+        : detail
+          ? `All parallel branches failed: ${detail}`
+          : 'All parallel branches failed',
+    );
   }
   const okParts = settled
     .filter((s): s is { ok: true; label: string; out: string } => s.ok)
@@ -373,7 +406,11 @@ export async function runParallel(
   if (reduced !== null) return reduced;
   return settled
     .map((s) =>
-      s.ok ? `【${s.label}】\n${s.out}` : `【${s.label}】\n(失败：${s.failure.message})`,
+      s.ok
+        ? `${wrapHeader(s.label)}\n${s.out}`
+        : `${wrapHeader(s.label)}\n${
+            isZh ? `(失败：${s.failure.message})` : `(Failed: ${s.failure.message})`
+          }`,
     )
     .join('\n\n');
 }
@@ -403,23 +440,35 @@ async function reduceFanOutResults(
   if (threshold <= 0 || parts.length <= threshold || parts.length < 2) return null;
   if (callbacks.isCancelled()) return null;
 
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   const block = parts
-    .map((p, i) => `【${i + 1}. ${p.label}】\n${p.out}`)
+    .map((p, i) => `${wrapHeader(`${i + 1}. ${p.label}`)}\n${p.out}`)
     .join('\n\n');
-  const label = `${node.label ?? 'fan-out'} · 归约摘要`;
-  const prompt = [
-    `下面是 ${parts.length} 个并行/逐项产出的结果。请把它们归约成一份紧凑的结构化摘要，供后续验收使用。`,
-    '要求：每个条目一行，包含 条目标识、状态(完成/部分/失败)、关键证据(路径/命令/来源)、遗留 gap；',
-    '不要逐字复制原文，不要新增结论，无法判定的写「待核」。最后用一两句话概述整体完成度与主要风险。',
-    '',
-    block,
-  ].join('\n');
+  const label = isZh ? `${node.label ?? 'fan-out'} · 归约摘要` : `${node.label ?? 'fan-out'} · Digest`;
+  const prompt = (
+    isZh
+      ? [
+          `下面是 ${parts.length} 个并行/逐项产出的结果。请把它们归约成一份紧凑的结构化摘要，供后续验收使用。`,
+          '要求：每个条目一行，包含 条目标识、状态(完成/部分/失败)、关键证据(路径/命令/来源)、遗留 gap；',
+          '不要逐字复制原文，不要新增结论，无法判定的写「待核」。最后用一两句话概述整体完成度与主要风险。',
+          '',
+          block,
+        ]
+      : [
+          `Below are ${parts.length} parallel/per-item outputs. Reduce them into a compact structured digest for downstream acceptance.`,
+          'Format: one line per item with item id, status (done/partial/failed), key evidence (paths/commands/sources), and remaining gaps;',
+          'do not copy verbatim, do not invent new conclusions, and mark uncertain items "pending verification". End with 1-2 sentences summarizing overall completion and main risks.',
+          '',
+          block,
+        ]
+  ).join('\n');
   try {
     return (
       await runAgentWithInteraction({
         context,
         callbacks,
-        head: `【${label}】\n`,
+        head: `${wrapHeader(label)}\n`,
         label,
         basePrompt: prompt,
         selection: nodeSelection(context, node, workflow),
@@ -472,9 +521,9 @@ function pipelineFanOutItems(raw: string): { items: string[]; dropped: number } 
 }
 
 /** Truncate a per-item label so fan-out progress lines stay readable. */
-function shortItemLabel(item: string): string {
+function shortItemLabel(item: string, isZh: boolean): string {
   const flat = item.replace(/\s+/g, ' ').trim();
-  return flat.length > 24 ? `${flat.slice(0, 24)}…` : flat || '空条目';
+  return flat.length > 24 ? `${flat.slice(0, 24)}…` : flat || (isZh ? '空条目' : 'Empty item');
 }
 
 /**
@@ -493,6 +542,8 @@ async function runPipelineChain(
   stage0Feed: string,
   labelPrefix: string,
 ): Promise<string> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   const isClaude =
     baseSelection.adapter === 'claude-code' || baseSelection.adapter === 'claude';
   const sessionId = isClaude ? newSessionId() : undefined;
@@ -500,9 +551,16 @@ async function runPipelineChain(
   for (let i = 0; i < stages.length; i += 1) {
     if (callbacks.isCancelled()) break;
     const s = stages[i];
-    const label = s.label || s.prompt.slice(0, 16) || `阶段${i + 1}`;
-    const stepLabel = `${labelPrefix}流水线阶段 ${i + 1}/${stages.length} · ${label}`;
-    const feed = i === 0 ? stage0Feed : `\n\n---\n上一步输出：\n${prev}`;
+    const label = s.label || s.prompt.slice(0, 16) || (isZh ? `阶段${i + 1}` : `Stage ${i + 1}`);
+    const stepLabel = isZh
+      ? `${labelPrefix}流水线阶段 ${i + 1}/${stages.length} · ${label}`
+      : `${labelPrefix}Pipeline stage ${i + 1}/${stages.length} · ${label}`;
+    const feed =
+      i === 0
+        ? stage0Feed
+        : isZh
+          ? `\n\n---\n上一步输出：\n${prev}`
+          : `\n\n---\nPrevious step output:\n${prev}`;
     const stageSelection = specSelection(context, node, s, baseSelection, {
       upstreamChars: feed.length,
     });
@@ -510,9 +568,9 @@ async function runPipelineChain(
       await runAgentWithInteraction({
         context,
         callbacks,
-        head: `【${stepLabel}】\n`,
+        head: `${wrapHeader(stepLabel)}\n`,
         label: stepLabel,
-        basePrompt: withAgentTypeRole(s.prompt, s.agentType) + feed,
+        basePrompt: withAgentTypeRole(s.prompt, s.agentType, isZh) + feed,
         selection: stageSelection,
         cli: {
           omitModel: !!(sessionId && i > 0),
@@ -520,7 +578,7 @@ async function runPipelineChain(
           permission: context.permission,
         },
         session: sessionId ? { id: sessionId, resume: i > 0 } : undefined,
-        schema: buildSchemaEnforcement(s.schema, workflow),
+        schema: buildSchemaEnforcement(s.schema, workflow, isZh),
       })
     ).trim();
   }
@@ -541,6 +599,8 @@ export async function runPipeline(
   workflow: IRGraph,
   results: Map<string, string>,
 ): Promise<string> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   const stages = specList(node.params.stages, context.gateway);
   if (stages.length === 0) return '';
   const itemsRaw = String(node.params.items ?? '').trim();
@@ -553,7 +613,9 @@ export async function runPipeline(
   if (fanOut) {
     if (fanOut.dropped > 0) {
       callbacks.onLog(
-        `流水线 fan-out 条目超过上限 ${MAX_FAN_OUT_ITEMS}，已丢弃后 ${fanOut.dropped} 条（仅处理前 ${MAX_FAN_OUT_ITEMS} 条）。`,
+        isZh
+          ? `流水线 fan-out 条目超过上限 ${MAX_FAN_OUT_ITEMS}，已丢弃后 ${fanOut.dropped} 条（仅处理前 ${MAX_FAN_OUT_ITEMS} 条）。`
+          : `Pipeline fan-out items exceeded limit ${MAX_FAN_OUT_ITEMS}; dropped trailing ${fanOut.dropped} item(s) (processing first ${MAX_FAN_OUT_ITEMS} only).`,
         'system',
       );
     }
@@ -563,8 +625,10 @@ export async function runPipeline(
       fanItems,
       Math.min(total, context.gateway.effectiveConcurrency(context.concurrency, baseSelection)),
       async (item, i) => {
-        const prefix = `条目 ${i + 1}/${total} · `;
-        const stage0Feed = `${upstream}\n\n当前条目 (${i + 1}/${total}): ${item}`;
+        const prefix = isZh ? `条目 ${i + 1}/${total} · ` : `Item ${i + 1}/${total} · `;
+        const stage0Feed = isZh
+          ? `${upstream}\n\n当前条目 (${i + 1}/${total}): ${item}`
+          : `${upstream}\n\nCurrent item (${i + 1}/${total}): ${item}`;
         try {
           const out = await runPipelineChain(
             context,
@@ -578,21 +642,36 @@ export async function runPipeline(
           );
           return { ok: true as const, item, out };
         } catch (err) {
-          return { ok: false as const, item, out: '', failure: parseRunFailure(err) };
+          return { ok: false as const, item, out: '', failure: parseRunFailure(err, context.locale ?? 'en-US') };
         }
       },
     );
 
     if (settled.every((s) => !s.ok)) {
       const detail = settled
-        .map((s) => (s.ok ? '' : `${shortItemLabel(s.item)}: ${s.failure.message}`))
+        .map((s) => (s.ok ? '' : `${shortItemLabel(s.item, isZh)}: ${s.failure.message}`))
         .filter(Boolean)
-        .join('；');
-      throw new Error(detail ? `所有流水线条目均失败：${detail}` : '所有流水线条目均失败');
+        .join(isZh ? '；' : '; ');
+      throw new Error(
+        isZh
+          ? detail
+            ? `所有流水线条目均失败：${detail}`
+            : '所有流水线条目均失败'
+          : detail
+            ? `All pipeline items failed: ${detail}`
+            : 'All pipeline items failed',
+      );
     }
     const okParts = settled
       .map((s, i) =>
-        s.ok ? { label: `条目 ${i + 1}/${total}: ${shortItemLabel(s.item)}`, out: s.out } : null,
+        s.ok
+          ? {
+              label: isZh
+                ? `条目 ${i + 1}/${total}: ${shortItemLabel(s.item, isZh)}`
+                : `Item ${i + 1}/${total}: ${shortItemLabel(s.item, isZh)}`,
+              out: s.out,
+            }
+          : null,
       )
       .filter((p): p is { label: string; out: string } => p !== null);
     const reduced = await reduceFanOutResults(
@@ -604,15 +683,23 @@ export async function runPipeline(
     );
     if (reduced !== null) return reduced;
     return settled
-      .map((s, i) =>
-        s.ok
-          ? `【条目 ${i + 1}/${total}: ${shortItemLabel(s.item)}】\n${s.out}`
-          : `【条目 ${i + 1}/${total}: ${shortItemLabel(s.item)}】\n(失败：${s.failure.message})`,
-      )
+      .map((s, i) => {
+        const itemHeader = wrapHeader(
+          isZh
+            ? `条目 ${i + 1}/${total}: ${shortItemLabel(s.item, isZh)}`
+            : `Item ${i + 1}/${total}: ${shortItemLabel(s.item, isZh)}`,
+        );
+        return s.ok
+          ? `${itemHeader}\n${s.out}`
+          : `${itemHeader}\n${
+              isZh ? `(失败：${s.failure.message})` : `(Failed: ${s.failure.message})`
+            }`;
+      })
       .join('\n\n');
   }
 
-  const stage0Feed = upstream + (itemsRaw ? `\n\n输入数据: ${itemsRaw}` : '');
+  const stage0Feed =
+    upstream + (itemsRaw ? `\n\n${isZh ? '输入数据' : 'Input data'}: ${itemsRaw}` : '');
   return runPipelineChain(
     context,
     callbacks,
@@ -641,6 +728,8 @@ export async function runConsensus(
   workflow: IRGraph,
   results: Map<string, string>,
 ): Promise<string> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   const voters = specList(node.params.voters, context.gateway);
   if (voters.length === 0) return '';
   const strategy = consensusStrategy(node.params.strategy);
@@ -674,9 +763,12 @@ export async function runConsensus(
       context.gateway.effectiveConcurrency(context.concurrency, baseSelection),
     ),
     async (s, i) => {
-      if (callbacks.isCancelled()) return { ok: false, label: `样本${i + 1}`, out: '' };
-      const label = s.label || s.agentType || s.prompt.slice(0, 16) || `样本${i + 1}`;
-      const stepLabel = `共识样本 ${i + 1}/${total} · ${label}`;
+      const sampleFallback = isZh ? `样本${i + 1}` : `Sample ${i + 1}`;
+      if (callbacks.isCancelled()) return { ok: false, label: sampleFallback, out: '' };
+      const label = s.label || s.agentType || s.prompt.slice(0, 16) || sampleFallback;
+      const stepLabel = isZh
+        ? `共识样本 ${i + 1}/${total} · ${label}`
+        : `Consensus sample ${i + 1}/${total} · ${label}`;
       const sampleSelection = specSelection(context, node, s, baseSelection, {
         upstreamChars: upstream.length,
       });
@@ -685,17 +777,17 @@ export async function runConsensus(
           await runAgentWithInteraction({
             context,
             callbacks,
-            head: `【${stepLabel}】\n`,
+            head: `${wrapHeader(stepLabel)}\n`,
             label: stepLabel,
-            basePrompt: withAgentTypeRole(s.prompt, s.agentType) + upstream,
+            basePrompt: withAgentTypeRole(s.prompt, s.agentType, isZh) + upstream,
             selection: sampleSelection,
             cli: { cwd: context.cwd, permission: context.permission },
-            schema: buildSchemaEnforcement(s.schema, workflow),
+            schema: buildSchemaEnforcement(s.schema, workflow, isZh),
           })
         ).trim();
         return { ok: true, label, out };
       } catch (err) {
-        return { ok: false, label, out: '', failure: parseRunFailure(err) };
+        return { ok: false, label, out: '', failure: parseRunFailure(err, context.locale ?? 'en-US') };
       }
     },
   );
@@ -706,11 +798,17 @@ export async function runConsensus(
   if (oks.length < 2) {
     if (oks.length === 1) return oks[0].out;
     const detail = settled
-      .map((s) => (s.ok ? '' : `${s.label}: ${s.failure?.message ?? '无输出'}`))
+      .map((s) => (s.ok ? '' : `${s.label}: ${s.failure?.message ?? (isZh ? '无输出' : 'No output')}`))
       .filter(Boolean)
-      .join('；');
+      .join(isZh ? '；' : '; ');
     throw new Error(
-      detail ? `共识失败：可用样本不足以投票（${detail}）` : '共识失败：可用样本不足以投票',
+      isZh
+        ? detail
+          ? `共识失败：可用样本不足以投票（${detail}）`
+          : '共识失败：可用样本不足以投票'
+        : detail
+          ? `Consensus failed: insufficient valid samples to vote (${detail})`
+          : 'Consensus failed: insufficient valid samples to vote',
     );
   }
   if (callbacks.isCancelled()) return oks[0].out;
@@ -738,6 +836,8 @@ export async function resolveConsensus(
   quorum: number,
   baseSelection: GatewaySelection,
 ): Promise<string> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   if (strategy === 'self-consistency') {
     const buckets = new Map<string, { rep: string; n: number }>();
     for (const c of candidates) {
@@ -749,7 +849,9 @@ export async function resolveConsensus(
     let best = { rep: candidates[0], n: 0 };
     for (const b of buckets.values()) if (b.n > best.n) best = b;
     callbacks.onLog(
-      `共识(自一致投票)：最高一致 ${best.n}/${candidates.length}`,
+      isZh
+        ? `共识(自一致投票)：最高一致 ${best.n}/${candidates.length}`
+        : `Consensus (self-consistency): top agreement ${best.n}/${candidates.length}`,
       'system',
     );
     if (best.n >= quorum) return best.rep;
@@ -759,29 +861,38 @@ export async function resolveConsensus(
   // quorum of voters explicitly returned `pass: false`, fail deterministically
   // rather than letting the downstream synthesis agent overturn the skeptics.
   if (strategy === 'adversarial' || strategy === 'multi-lens') {
-    const veto = machineVetoVerdict(candidates, quorum);
+    const veto = machineVetoVerdict(candidates, quorum, isZh);
     if (veto) {
       callbacks.onLog(
-        `共识(机器级否决)：反对票达到否决阈值 ${quorum}，验收门直接判定未通过。`,
+        isZh
+          ? `共识(机器级否决)：反对票达到否决阈值 ${quorum}，验收门直接判定未通过。`
+          : `Consensus (machine veto): ${quorum} rejecting vote(s) reached veto quorum; acceptance gate failed.`,
         'system',
       );
       return veto;
     }
   }
 
-  const instruction =
-    strategy === 'adversarial'
+  const instruction = isZh
+    ? strategy === 'adversarial'
       ? '下面是多个独立得出的结论。请逐条尝试证伪，丢弃站不住脚的，只综合那些扛住反驳的结论，给出最终答案。'
       : strategy === 'tournament'
         ? '下面是多个独立方案。请按质量择优选出最佳方案，并把其它方案中值得借鉴的亮点合并进去，输出最终方案。'
-        : '下面是多个独立角度对同一目标的判定。请按多数意见综合，给出最可信的最终结论，并简述理由。';
-  const block = candidates.map((c, i) => `【候选 ${i + 1}】\n${c}`).join('\n\n');
-  const label = `${node.label ?? '共识'} · 评审/投票`;
+        : '下面是多个独立角度对同一目标的判定。请按多数意见综合，给出最可信的最终结论，并简述理由。'
+    : strategy === 'adversarial'
+      ? 'Below are independent conclusions. Try to falsify each one, discard unsupported claims, and synthesize only those that withstand critique into the final answer.'
+      : strategy === 'tournament'
+        ? 'Below are independent proposals. Select the strongest proposal by quality, merge worthwhile highlights from the others, and output the final proposal.'
+        : 'Below are independent assessments from multiple perspectives on the same target. Synthesize by majority consensus into the most reliable final conclusion with a brief rationale.';
+  const block = candidates
+    .map((c, i) => `${wrapHeader(isZh ? `候选 ${i + 1}` : `Candidate ${i + 1}`)}\n${c}`)
+    .join('\n\n');
+  const label = isZh ? `${node.label ?? '共识'} · 评审/投票` : `${node.label ?? 'Consensus'} · Review/Vote`;
   return (
     await runAgentWithInteraction({
       context,
       callbacks,
-      head: `【${label}】\n`,
+      head: `${wrapHeader(label)}\n`,
       label,
       basePrompt: `${instruction}\n\n${block}`,
       selection: baseSelection,
@@ -789,6 +900,7 @@ export async function resolveConsensus(
       schema: buildSchemaEnforcement(
         typeof node.params.schema === 'string' ? node.params.schema : undefined,
         workflow,
+        isZh,
       ),
     })
   ).trim();
@@ -854,19 +966,23 @@ async function runSampleBatch(
   offset: number,
   total: number,
 ): Promise<ConsensusSample[]> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   return runWithConcurrency<number, ConsensusSample>(
     Array.from({ length: delta }, (_, i) => i),
     Math.min(delta, context.gateway.effectiveConcurrency(context.concurrency, selection)),
     async (_v, i) => {
       const idx = offset + i + 1;
-      if (callbacks.isCancelled()) return { ok: false, label: `样本${idx}`, out: '' };
-      const stepLabel = `${label} · 验证样本 ${idx}/${total}`;
+      if (callbacks.isCancelled()) return { ok: false, label: isZh ? `样本${idx}` : `Sample ${idx}`, out: '' };
+      const stepLabel = isZh
+        ? `${label} · 验证样本 ${idx}/${total}`
+        : `${label} · Verification sample ${idx}/${total}`;
       try {
         const out = (
           await runAgentWithInteraction({
             context,
             callbacks,
-            head: `【${stepLabel}】\n`,
+            head: `${wrapHeader(stepLabel)}\n`,
             label: stepLabel,
             basePrompt: prompt,
             selection,
@@ -876,7 +992,7 @@ async function runSampleBatch(
         ).trim();
         return { ok: true, label: stepLabel, out };
       } catch (err) {
-        return { ok: false, label: stepLabel, out: '', failure: parseRunFailure(err) };
+        return { ok: false, label: stepLabel, out: '', failure: parseRunFailure(err, context.locale ?? 'en-US') };
       }
     },
   );
@@ -901,16 +1017,23 @@ async function measurePoolDivergence(
   if (outputs.length < 2) return 0;
   if (hasSchema) return measureDivergence(outputs);
   if (callbacks.isCancelled()) return 0;
-  const block = outputs.map((c, i) => `【输出 ${i + 1}】\n${c}`).join('\n\n');
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
+  const block = outputs
+    .map((c, i) => `${wrapHeader(isZh ? `输出 ${i + 1}` : `Output ${i + 1}`)}\n${c}`)
+    .join('\n\n');
+  const stepLabel = isZh ? `${label} · 评估分歧` : `${label} · Divergence check`;
   try {
     const reply = await runAgentWithInteraction({
       context,
       callbacks,
-      head: `【${label} · 评估分歧】\n`,
-      label: `${label} · 评估分歧`,
-      basePrompt:
-        `下面是针对同一问题的多份独立回答。请只评估它们在“最终结论”上的分歧程度，` +
-        `用一行输出：disagreement: <0到1之间的小数>（0=完全一致，1=完全不一致）。不要解释。\n\n${block}`,
+      head: `${wrapHeader(stepLabel)}\n`,
+      label: stepLabel,
+      basePrompt: isZh
+        ? `下面是针对同一问题的多份独立回答。请只评估它们在“最终结论”上的分歧程度，` +
+          `用一行输出：disagreement: <0到1之间的小数>（0=完全一致，1=完全不一致）。不要解释。\n\n${block}`
+        : `Below are multiple independent answers to the same prompt. Evaluate only their disagreement on the final conclusion, ` +
+          `and reply with a single line: disagreement: <decimal between 0 and 1> (0 = identical, 1 = completely divergent). No explanation.\n\n${block}`,
       selection,
       cli: { cwd: context.cwd, permission: context.permission },
     });
@@ -948,9 +1071,11 @@ async function runAgentVoted(
   min: number,
   max: number,
 ): Promise<string> {
+  const isZh = context.locale === 'zh-CN';
   const schema = buildSchemaEnforcement(
     typeof node.params.schema === 'string' ? node.params.schema : undefined,
     workflow,
+    isZh,
   );
   // Master switch OFF ⇒ run the starting count and vote once, never escalate.
   const ceiling = context.adaptiveEscalation === false ? Math.max(2, Math.min(min, max)) : max;
@@ -1019,7 +1144,9 @@ async function runAgentVoted(
   );
   if (oks.length < 2) return oks[0]?.out ?? '';
   callbacks.onLog(
-    `${label} · 对抗校验：${oks.length} 个样本可用（分歧 ${div.toFixed(2)}），开始投票`,
+    isZh
+      ? `${label} · 对抗校验：${oks.length} 个样本可用（分歧 ${div.toFixed(2)}），开始投票`
+      : `${label} · Adversarial check: ${oks.length} valid sample(s) (divergence ${div.toFixed(2)}); starting vote`,
     'system',
   );
   return resolveConsensus(
@@ -1046,9 +1173,16 @@ export async function dispatchNode(
   workflow: IRGraph,
   results: Map<string, string>,
 ): Promise<string | null> {
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
   const skipped = maybeSkipAfterPassedVerdict(node, results);
   if (skipped !== null) {
-    callbacks.onLog(`${node.label ?? node.type} · 上一轮验收已通过，跳过本轮返工。`, 'system');
+    callbacks.onLog(
+      isZh
+        ? `${node.label ?? node.type} · 上一轮验收已通过，跳过本轮返工。`
+        : `${node.label ?? node.type} · Previous acceptance gate passed; skipping rework.`,
+      'system',
+    );
     return skipped;
   }
   const label = node.label ?? node.type;
@@ -1059,6 +1193,7 @@ export async function dispatchNode(
       const rolePrompt = withAgentTypeRole(
         base,
         typeof node.params.agentType === 'string' ? node.params.agentType : undefined,
+        isZh,
       );
       const baseSelection = nodeSelection(context, node, workflow);
       // If this node belongs to a linear claude agent chain (Fix 1), reuse the
@@ -1089,7 +1224,7 @@ export async function dispatchNode(
       return runAgentWithInteraction({
         context,
         callbacks,
-        head: `【${label}】\n`,
+        head: `${wrapHeader(label)}\n`,
         label,
         basePrompt: prompt,
         selection,
@@ -1102,11 +1237,15 @@ export async function dispatchNode(
         schema: buildSchemaEnforcement(
           typeof node.params.schema === 'string' ? node.params.schema : undefined,
           workflow,
+          isZh,
         ),
       });
     }
     case 'workflow': {
-      const base = `运行子工作流 "${String(node.params.name ?? node.label ?? 'sub')}" 并返回结果。`;
+      const subName = String(node.params.name ?? node.label ?? 'sub');
+      const base = isZh
+        ? `运行子工作流 "${subName}" 并返回结果。`
+        : `Run sub-workflow "${subName}" and return its result.`;
       const baseSelection = nodeSelection(context, node, workflow);
       const chain = context.agentChains?.get(node.id);
       const dataContext = buildDataContextString(
@@ -1130,7 +1269,7 @@ export async function dispatchNode(
       return runAgentWithInteraction({
         context,
         callbacks,
-        head: `【${label}】\n`,
+        head: `${wrapHeader(label)}\n`,
         label,
         basePrompt: prompt,
         selection,
@@ -1143,6 +1282,7 @@ export async function dispatchNode(
         schema: buildSchemaEnforcement(
           typeof node.params.schema === 'string' ? node.params.schema : undefined,
           workflow,
+          isZh,
         ),
       });
     }

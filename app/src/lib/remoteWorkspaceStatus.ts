@@ -1,3 +1,4 @@
+import type { Locale } from '@/lib/i18n';
 import {
   RunnerClient,
   getRemoteWorkspace,
@@ -38,23 +39,44 @@ function errorMessage(err: unknown): string {
 export async function checkRemoteWorkspaceConnection(
   workspacePath: string,
   signal?: AbortSignal,
+  locale?: Locale,
 ): Promise<RemoteWorkspaceConnectionState> {
+  // Keep no-arg Chinese fallback for legacy unit tests; callers pass active locale.
+  const isZh = locale === undefined || locale === 'zh-CN';
   if (!isRemoteWorkspacePath(workspacePath)) {
-    return state('unconfigured', '不是云端项目。');
+    return state(
+      'unconfigured',
+      isZh ? '不是云端项目。' : 'Not a cloud project.',
+    );
   }
 
   const workspaceId = remoteWorkspaceIdFromPath(workspacePath);
   const config = getRemoteWorkspace(workspaceId);
-  if (!config) return state('unconfigured', '云端项目配置不存在。');
+  if (!config) {
+    return state(
+      'unconfigured',
+      isZh ? '云端项目配置不存在。' : 'Cloud project configuration does not exist.',
+    );
+  }
 
   const connection = await resolveRemoteRunnerConnectionAsync(config);
   if (!connection) {
-    return state('unconfigured', '云端服务地址或访问 Token 未配置。');
+    return state(
+      'unconfigured',
+      isZh
+        ? '云端服务地址或访问 Token 未配置。'
+        : 'Cloud server URL or access token is not configured.',
+    );
   }
 
   const client = new RunnerClient(connection.serverUrl, connection.token);
   const health = await client.health(signal);
-  if (!health.ok) return state('failed', 'Runner 服务不可达。');
+  if (!health.ok) {
+    return state(
+      'failed',
+      isZh ? 'Runner 服务不可达。' : 'Runner service is unreachable.',
+    );
+  }
 
   try {
     if (config.projectId) {
@@ -63,11 +85,21 @@ export async function checkRemoteWorkspaceConnection(
       await client.projects();
     }
   } catch (err) {
-    return state('failed', errorMessage(err) || 'Runner 鉴权或项目检查失败。');
+    return state(
+      'failed',
+      errorMessage(err) ||
+        (isZh
+          ? 'Runner 鉴权或项目检查失败。'
+          : 'Runner authentication or project check failed.'),
+    );
   }
 
   return state(
     'connected',
-    health.version ? `Runner ${health.version}` : 'Runner 服务正常。',
+    health.version
+      ? `Runner ${health.version}`
+      : isZh
+        ? 'Runner 服务正常。'
+        : 'Runner service is healthy.',
   );
 }

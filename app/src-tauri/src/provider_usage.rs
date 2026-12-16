@@ -87,8 +87,8 @@ async fn read_json(response: reqwest::Response, label: &str) -> Result<Value, St
     let text = response
         .text()
         .await
-        .map_err(|err| http_error(&format!("读取{label}响应失败"), err))?;
-    serde_json::from_str(&text).map_err(|err| format!("解析{label}响应失败：{err}"))
+        .map_err(|err| http_error(&format!("Failed to read {label} response"), err))?;
+    serde_json::from_str(&text).map_err(|err| format!("Failed to parse {label} response: {err}"))
 }
 
 fn ok_entry(
@@ -120,20 +120,20 @@ fn http_client() -> Result<reqwest::Client, String> {
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(HTTP_TIMEOUT)
         .build()
-        .map_err(|err| format!("初始化用量查询客户端失败：{err}"))
+        .map_err(|err| format!("Failed to initialize usage query client: {err}"))
 }
 
 fn http_error(prefix: &str, err: reqwest::Error) -> String {
     if let Some(status) = err.status() {
-        format!("{prefix}：HTTP {}", status.as_u16())
+        format!("{prefix}: HTTP {}", status.as_u16())
     } else if err.is_timeout() {
-        format!("{prefix}：连接超时")
+        format!("{prefix}: connection timed out")
     } else {
-        format!("{prefix}：{}", err.without_url())
+        format!("{prefix}: {}", err.without_url())
     }
 }
 
-/* ---------- Claude Code (claude.ai 订阅 OAuth) ---------- */
+/* ---------- Claude Code (claude.ai subscription OAuth) ---------- */
 
 fn claude_credentials_path() -> Option<PathBuf> {
     crate::storage_paths::user_home_dir().map(|home| home.join(".claude/.credentials.json"))
@@ -149,8 +149,8 @@ fn claude_oauth_token() -> Option<String> {
 
 fn claude_window_name(key: &str) -> String {
     match key {
-        "five_hour" => "5 小时限额".to_owned(),
-        "seven_day" => "每周限额".to_owned(),
+        "five_hour" => "5h limit".to_owned(),
+        "seven_day" => "Weekly limit".to_owned(),
         other => other.trim_start_matches("seven_day_").replace('_', " "),
     }
 }
@@ -192,7 +192,7 @@ fn claude_groups(payload: &Value) -> Vec<UsageGroup> {
         return Vec::new();
     }
     vec![UsageGroup {
-        name: "Claude 订阅额度".to_owned(),
+        name: "Claude Subscription Quota".to_owned(),
         description: String::new(),
         buckets,
     }]
@@ -202,7 +202,7 @@ async fn fetch_claude_code_usage(client: &reqwest::Client) -> Option<ProviderUsa
     let token = claude_oauth_token()?;
     let id = "claude-code-account";
     let title = "Claude Code";
-    let subtitle = "claude.ai 订阅账号";
+    let subtitle = "claude.ai Subscription";
     let probe = async {
         let response = client
             .get(CLAUDE_USAGE_URL)
@@ -213,11 +213,11 @@ async fn fetch_claude_code_usage(client: &reqwest::Client) -> Option<ProviderUsa
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|err| http_error("查询 Claude 订阅用量失败", err))?;
-        let payload: Value = read_json(response, "Claude 订阅用量").await?;
+            .map_err(|err| http_error("Failed to query Claude subscription usage", err))?;
+        let payload: Value = read_json(response, "Claude subscription usage").await?;
         let groups = claude_groups(&payload);
         if groups.is_empty() {
-            return Err("Claude 订阅用量返回为空。".to_owned());
+            return Err("Claude subscription usage returned empty.".to_owned());
         }
         Ok(groups)
     };
@@ -227,7 +227,7 @@ async fn fetch_claude_code_usage(client: &reqwest::Client) -> Option<ProviderUsa
     }
 }
 
-/* ---------- Codex（ChatGPT 账号 OAuth） ---------- */
+/* ---------- Codex (ChatGPT account OAuth) ---------- */
 
 fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
@@ -310,17 +310,17 @@ fn codex_bucket(name: &str, window: &str, payload: &Value) -> Option<UsageBucket
 fn codex_groups(payload: &Value) -> Vec<UsageGroup> {
     let rate_limit = &payload["rate_limit"];
     let mut buckets = Vec::new();
-    if let Some(bucket) = codex_bucket("5 小时限额", "5h", &rate_limit["primary_window"]) {
+    if let Some(bucket) = codex_bucket("5h limit", "5h", &rate_limit["primary_window"]) {
         buckets.push(bucket);
     }
-    if let Some(bucket) = codex_bucket("每周限额", "weekly", &rate_limit["secondary_window"]) {
+    if let Some(bucket) = codex_bucket("Weekly limit", "weekly", &rate_limit["secondary_window"]) {
         buckets.push(bucket);
     }
     let mut groups = Vec::new();
     if !buckets.is_empty() {
         let plan = payload["plan_type"].as_str().unwrap_or("ChatGPT");
         groups.push(UsageGroup {
-            name: format!("Codex 额度（{plan}）"),
+            name: format!("Codex Quota ({plan})"),
             description: String::new(),
             buckets,
         });
@@ -331,13 +331,13 @@ fn codex_groups(payload: &Value) -> Vec<UsageGroup> {
                 .as_str()
                 .or_else(|| limit["name"].as_str())
                 .or_else(|| limit["model"].as_str())
-                .unwrap_or("模型限额")
+                .unwrap_or("Model Limit")
                 .to_owned();
             let mut extra_buckets = Vec::new();
-            if let Some(bucket) = codex_bucket("5 小时限额", "5h", &limit["primary_window"]) {
+            if let Some(bucket) = codex_bucket("5h limit", "5h", &limit["primary_window"]) {
                 extra_buckets.push(bucket);
             }
-            if let Some(bucket) = codex_bucket("每周限额", "weekly", &limit["secondary_window"]) {
+            if let Some(bucket) = codex_bucket("Weekly limit", "weekly", &limit["secondary_window"]) {
                 extra_buckets.push(bucket);
             }
             if !extra_buckets.is_empty() {
@@ -356,7 +356,7 @@ async fn fetch_codex_usage(client: &reqwest::Client) -> Option<ProviderUsageEntr
     let auth = codex_chatgpt_auth()?;
     let id = "codex-account";
     let title = "Codex";
-    let subtitle = "ChatGPT 账号";
+    let subtitle = "ChatGPT Account";
     let probe = async {
         let mut request = client
             .get(CODEX_USAGE_URL)
@@ -369,11 +369,11 @@ async fn fetch_codex_usage(client: &reqwest::Client) -> Option<ProviderUsageEntr
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|err| http_error("查询 Codex 用量失败", err))?;
-        let payload: Value = read_json(response, "Codex 用量").await?;
+            .map_err(|err| http_error("Failed to query Codex usage", err))?;
+        let payload: Value = read_json(response, "Codex usage").await?;
         let groups = codex_groups(&payload);
         if groups.is_empty() {
-            return Err("Codex 用量返回为空。".to_owned());
+            return Err("Codex usage returned empty.".to_owned());
         }
         Ok(groups)
     };
@@ -383,16 +383,16 @@ async fn fetch_codex_usage(client: &reqwest::Client) -> Option<ProviderUsageEntr
     }
 }
 
-/* ---------- Gemini（Google 账号 · Antigravity CLI） ---------- */
+/* ---------- Gemini (Google account · Antigravity CLI) ---------- */
 
 /// Parse `agy usage --json`: command.data.groups[].buckets[] already carry
 /// `remaining_fraction` and ISO `reset_time`.
 fn agy_groups(output: &str) -> Result<Vec<UsageGroup>, String> {
     let json: Value = serde_json::from_str(output)
-        .map_err(|err| format!("解析 agy usage 输出失败：{err}"))?;
+        .map_err(|err| format!("Failed to parse agy usage output: {err}"))?;
     let groups = json["command"]["data"]["groups"]
         .as_array()
-        .ok_or("agy usage 输出缺少配额分组。")?;
+        .ok_or("agy usage output is missing quota groups.")?;
     let parsed = groups
         .iter()
         .filter_map(|group| {
@@ -427,7 +427,7 @@ fn agy_groups(output: &str) -> Result<Vec<UsageGroup>, String> {
         })
         .collect::<Vec<_>>();
     if parsed.is_empty() {
-        return Err("agy usage 没有返回任何配额分组。".to_owned());
+        return Err("agy usage returned no quota groups.".to_owned());
     }
     Ok(parsed)
 }
@@ -436,7 +436,7 @@ fn fetch_gemini_usage_blocking() -> Option<ProviderUsageEntry> {
     let binary = crate::gemini_account::installed_binary()?;
     let id = "gemini-google-account";
     let title = "Google Antigravity";
-    let subtitle = "Google 账号 · Gemini / Claude / GPT";
+    let subtitle = "Google Account · Gemini / Claude / GPT";
     let probe = || -> Result<Vec<UsageGroup>, String> {
         let mut cmd = Command::new(binary);
         cmd.args(["usage", "--output-format", "json"]);
@@ -444,7 +444,7 @@ fn fetch_gemini_usage_blocking() -> Option<ProviderUsageEntry> {
         let outcome = crate::command_outcome_with_timeout(cmd, AGY_USAGE_TIMEOUT)?;
         if !outcome.success {
             return Err(format!(
-                "查询 Gemini 账号配额失败：{}",
+                "Failed to query Google account quota: {}",
                 crate::summarize_command_failure(&outcome)
             ));
         }
@@ -456,7 +456,7 @@ fn fetch_gemini_usage_blocking() -> Option<ProviderUsageEntry> {
     }
 }
 
-/* ---------- DeepSeek 官方余额 ---------- */
+/* ---------- Official DeepSeek Balance ---------- */
 
 /// Balance lives at the API origin, not under the protocol path: official
 /// channels may be saved as `https://api.deepseek.com` or with the
@@ -484,14 +484,14 @@ async fn fetch_deepseek_balance(
 ) -> ProviderUsageEntry {
     let id = channel.id.clone();
     let title = channel.name.clone();
-    let subtitle = "DeepSeek 官方 API".to_owned();
+    let subtitle = "Official DeepSeek API".to_owned();
     let probe = async {
         let key = channel
             .api_key
             .as_deref()
             .map(str::trim)
             .filter(|key| !key.is_empty())
-            .ok_or("该渠道未配置 API Key。")?;
+            .ok_or("No API key configured for this channel.")?;
         let response = client
             .get(deepseek_balance_url(channel.base_url.as_deref()))
             .header("Authorization", format!("Bearer {key}"))
@@ -499,12 +499,12 @@ async fn fetch_deepseek_balance(
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|err| http_error("查询 DeepSeek 余额失败", err))?;
-        let payload: Value = read_json(response, "DeepSeek 余额").await?;
+            .map_err(|err| http_error("Failed to query DeepSeek balance", err))?;
+        let payload: Value = read_json(response, "DeepSeek balance").await?;
         let info = payload["balance_infos"]
             .as_array()
             .and_then(|infos| infos.first())
-            .ok_or("DeepSeek 余额返回为空。")?;
+            .ok_or("DeepSeek balance returned empty.")?;
         Ok(UsageBalance {
             currency: info["currency"].as_str().unwrap_or("CNY").to_owned(),
             total: info["total_balance"].as_str().unwrap_or("0").to_owned(),
@@ -519,7 +519,7 @@ async fn fetch_deepseek_balance(
     }
 }
 
-/* ---------- Kimi Code 官方用量 ---------- */
+/* ---------- Official Kimi Code Usage ---------- */
 
 fn number_from(value: &Value) -> Option<f64> {
     value
@@ -575,10 +575,10 @@ fn duration_minutes(window: &Value) -> Option<i64> {
 
 fn window_label(minutes: Option<i64>) -> (String, String) {
     match minutes {
-        Some(minutes) if minutes <= 360 => ("5 小时限额".to_owned(), "5h".to_owned()),
-        Some(minutes) if minutes <= 11_520 => ("每周限额".to_owned(), "weekly".to_owned()),
-        Some(_) => ("每月限额".to_owned(), "monthly".to_owned()),
-        None => ("用量限额".to_owned(), "other".to_owned()),
+        Some(minutes) if minutes <= 360 => ("5h limit".to_owned(), "5h".to_owned()),
+        Some(minutes) if minutes <= 11_520 => ("Weekly limit".to_owned(), "weekly".to_owned()),
+        Some(_) => ("Monthly limit".to_owned(), "monthly".to_owned()),
+        None => ("Usage limit".to_owned(), "other".to_owned()),
     }
 }
 
@@ -605,7 +605,7 @@ fn kimi_detail_bucket(name: String, window: String, detail: &Value) -> Option<Us
 fn kimi_groups(payload: &Value) -> Vec<UsageGroup> {
     let mut groups = Vec::new();
     let mut top_buckets = Vec::new();
-    if let Some(bucket) = kimi_detail_bucket("总用量".to_owned(), "monthly".to_owned(), &payload["usage"]) {
+    if let Some(bucket) = kimi_detail_bucket("Total usage".to_owned(), "monthly".to_owned(), &payload["usage"]) {
         top_buckets.push(bucket);
     }
     if let Some(limits) = payload["limits"].as_array() {
@@ -618,14 +618,14 @@ fn kimi_groups(payload: &Value) -> Vec<UsageGroup> {
     }
     if !top_buckets.is_empty() {
         groups.push(UsageGroup {
-            name: "Kimi Code 额度".to_owned(),
+            name: "Kimi Code Quota".to_owned(),
             description: String::new(),
             buckets: top_buckets,
         });
     }
     if let Some(usages) = payload["usages"].as_array() {
         for usage in usages {
-            let scope = usage["scope"].as_str().unwrap_or("额度").to_owned();
+            let scope = usage["scope"].as_str().unwrap_or("Quota").to_owned();
             let mut buckets = Vec::new();
             if let Some(bucket) = kimi_detail_bucket(scope.clone(), "monthly".to_owned(), &usage["detail"]) {
                 buckets.push(bucket);
@@ -679,16 +679,16 @@ fn is_official_kimi(channel: &UsageChannelInput) -> bool {
 async fn fetch_kimi_usage(client: &reqwest::Client, channel: &UsageChannelInput) -> ProviderUsageEntry {
     let id = channel.id.clone();
     let title = channel.name.clone();
-    let subtitle = "Kimi Code 官方 API".to_owned();
+    let subtitle = "Official Kimi Code API".to_owned();
     let probe = async {
         let key = channel
             .api_key
             .as_deref()
             .map(str::trim)
             .filter(|key| !key.is_empty())
-            .ok_or("该渠道未配置 API Key。")?;
+            .ok_or("No API key configured for this channel.")?;
         let url = kimi_usages_url(channel.base_url.as_deref().unwrap_or(""))
-            .ok_or("渠道地址不是 Kimi Code 官方接口。")?;
+            .ok_or("Channel URL is not an official Kimi Code endpoint.")?;
         let response = client
             .get(url)
             .header("Authorization", format!("Bearer {key}"))
@@ -697,11 +697,11 @@ async fn fetch_kimi_usage(client: &reqwest::Client, channel: &UsageChannelInput)
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|err| http_error("查询 Kimi Code 用量失败", err))?;
-        let payload: Value = read_json(response, "Kimi Code 用量").await?;
+            .map_err(|err| http_error("Failed to query Kimi Code usage", err))?;
+        let payload: Value = read_json(response, "Kimi Code usage").await?;
         let groups = kimi_groups(&payload);
         if groups.is_empty() {
-            return Err("Kimi Code 用量返回为空。".to_owned());
+            return Err("Kimi Code usage returned empty.".to_owned());
         }
         Ok(groups)
     };
@@ -711,7 +711,7 @@ async fn fetch_kimi_usage(client: &reqwest::Client, channel: &UsageChannelInput)
     }
 }
 
-/* ---------- z.ai / GLM Coding Plan 官方配额 ---------- */
+/* ---------- Official z.ai / GLM Coding Plan Quota ---------- */
 
 fn zai_quota_url(base_url: Option<&str>) -> Option<String> {
     let base = base_url
@@ -750,7 +750,7 @@ fn zai_groups(payload: &Value) -> Vec<UsageGroup> {
             let percentage = number_from(&limit["percentage"])?;
             let limit_type = limit["type"].as_str().unwrap_or("");
             let (name, window) = if limit_type == "TIME_LIMIT" {
-                ("MCP 限额".to_owned(), "hourly".to_owned())
+                ("MCP limit".to_owned(), "hourly".to_owned())
             } else {
                 window_label(zai_duration_minutes(limit))
             };
@@ -785,15 +785,15 @@ fn zai_groups(payload: &Value) -> Vec<UsageGroup> {
 async fn fetch_zai_quota(client: &reqwest::Client, channel: &UsageChannelInput) -> ProviderUsageEntry {
     let id = channel.id.clone();
     let title = channel.name.clone();
-    let subtitle = "z.ai 官方 API".to_owned();
+    let subtitle = "Official z.ai API".to_owned();
     let probe = async {
         let key = channel
             .api_key
             .as_deref()
             .map(str::trim)
             .filter(|key| !key.is_empty())
-            .ok_or("该渠道未配置 API Key。")?;
-        let url = zai_quota_url(channel.base_url.as_deref()).ok_or("渠道地址不是 z.ai 官方接口。")?;
+            .ok_or("No API key configured for this channel.")?;
+        let url = zai_quota_url(channel.base_url.as_deref()).ok_or("Channel URL is not an official z.ai endpoint.")?;
         let response = client
             .get(url)
             .header("Authorization", format!("Bearer {key}"))
@@ -802,11 +802,11 @@ async fn fetch_zai_quota(client: &reqwest::Client, channel: &UsageChannelInput) 
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|err| http_error("查询 z.ai 配额失败", err))?;
-        let payload: Value = read_json(response, "z.ai 配额").await?;
+            .map_err(|err| http_error("Failed to query z.ai quota", err))?;
+        let payload: Value = read_json(response, "z.ai quota").await?;
         let groups = zai_groups(&payload);
         if groups.is_empty() {
-            return Err("z.ai 配额返回为空。".to_owned());
+            return Err("z.ai quota returned empty.".to_owned());
         }
         Ok(groups)
     };
@@ -904,7 +904,7 @@ mod tests {
         let groups = claude_groups(&payload);
         assert_eq!(groups.len(), 1);
         let buckets = &groups[0].buckets;
-        assert_eq!(buckets[0].name, "5 小时限额");
+        assert_eq!(buckets[0].name, "5h limit");
         assert_eq!(buckets[0].window, "5h");
         assert_eq!(buckets[0].remaining_fraction, Some(0.79));
         assert_eq!(
@@ -930,7 +930,7 @@ mod tests {
         });
         let groups = codex_groups(&payload);
         assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].name, "Codex 额度（plus）");
+        assert_eq!(groups[0].name, "Codex Quota (plus)");
         let main = &groups[0].buckets;
         assert_eq!(main[0].window, "5h");
         assert_eq!(main[0].remaining_fraction, Some(0.86));
@@ -1026,9 +1026,9 @@ mod tests {
         let groups = kimi_groups(&payload);
         assert_eq!(groups.len(), 1);
         let buckets = &groups[0].buckets;
-        assert_eq!(buckets[0].name, "总用量");
+        assert_eq!(buckets[0].name, "Total usage");
         assert_eq!(buckets[0].remaining_fraction, Some(0.8));
-        assert_eq!(buckets[1].name, "5 小时限额");
+        assert_eq!(buckets[1].name, "5h limit");
         assert_eq!(buckets[1].window, "5h");
         assert_eq!(buckets[1].reset_time.as_deref(), Some("2025-12-03T06:15:42Z"));
         assert_eq!(buckets[2].window, "weekly");
@@ -1093,10 +1093,10 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "GLM Coding Pro");
         let buckets = &groups[0].buckets;
-        assert_eq!(buckets[0].name, "5 小时限额");
+        assert_eq!(buckets[0].name, "5h limit");
         assert_eq!(buckets[0].remaining_fraction, Some(0.87));
         assert_eq!(buckets[0].reset_time.as_deref(), Some("2025-12-03T02:29:02Z"));
-        assert_eq!(buckets[1].name, "MCP 限额");
+        assert_eq!(buckets[1].name, "MCP limit");
         let official = UsageChannelInput {
             id: "z".into(), kind: "zcode".into(), name: "ZCode/GLM".into(),
             base_url: Some("https://api.z.ai".into()), api_key: None,

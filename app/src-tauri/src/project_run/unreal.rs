@@ -187,12 +187,12 @@ impl Unreal {
     pub fn build_command(&self) -> Result<Command, String> {
         let mut command = hidden(
             self.ubt()
-                .ok_or("找不到 UnrealBuildTool.exe，请检查关联引擎。")?,
+                .ok_or("UnrealBuildTool.exe not found; check the linked engine.")?,
         );
         let target = self
             .target
             .as_deref()
-            .ok_or("项目没有可编译的 C++ 编辑器目标。")?;
+            .ok_or("Project has no buildable C++ editor target.")?;
         command
             .current_dir(self.root())
             .args([target, "Win64", "Development", "-WaitMutex", "-UTF8Output"])
@@ -206,11 +206,11 @@ impl Unreal {
         action: &str,
         expected_pid: Option<u32>,
     ) -> Result<Command, String> {
-        let engine = self.engine.as_ref().ok_or("找不到关联的 Unreal Engine。")?;
+        let engine = self.engine.as_ref().ok_or("Linked Unreal Engine not found.")?;
         let python = engine.join("Binaries/ThirdParty/Python3/Win64/python.exe");
         let module = engine.join("Plugins/Experimental/PythonScriptPlugin/Content/Python");
         if !python.is_file() || !module.join("remote_execution.py").is_file() {
-            return Err("关联引擎缺少 Unreal Python Remote Execution。".into());
+            return Err("Linked engine is missing Unreal Python Remote Execution.".into());
         }
         Ok({
             let mut command = hidden(python);

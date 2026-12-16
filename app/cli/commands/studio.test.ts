@@ -286,7 +286,7 @@ describe('ugs studio', () => {
     expect(result.budget.spentAgentCalls).toBe(4);
     expect(result.artifacts.verdict.pass).toBe(false);
     expect(result.artifacts.verdict.gaps[0].reason).toContain('STUDIO_BUDGET_EXHAUSTED');
-    expect(result.artifacts.report).toContain('预算已耗尽');
+    expect(result.artifacts.report).toContain('Budget exhausted:');
     expect(result.failedNodeId).toBeTruthy();
     expect(result.outputs.n_gate).toBeUndefined();
     expect(existsSync(join(runDir, 'result.json'))).toBe(true);
@@ -398,6 +398,31 @@ describe('ugs studio', () => {
     expect([0, 1]).toContain(code);
     const events = readFileSync(join(dir, '.ugs-run', 'uc-fallback', 'events.jsonl'), 'utf8');
     expect(events).toContain('planner_fallback');
+  });
+
+  it('honors UGS_LOCALE=zh-CN for studio budget reports', async () => {
+    const prevLocale = process.env.UGS_LOCALE;
+    process.env.UGS_LOCALE = 'zh-CN';
+    try {
+      const calls: string[] = [];
+      const gateway = fakeStudioGateway(calls, { maxAgentCalls: 4, maxRounds: 2 });
+      const code = await runStudio('修复复杂失败并循环验收', {
+        cwd: dir,
+        runId: 'uc-budget-zh',
+        json: true,
+        quiet: true,
+        gateway,
+        concurrency: '3',
+        maxRetries: '0',
+        maxAgentCalls: '4',
+      });
+      expect(code).toBe(1);
+      const result = JSON.parse(outBuf);
+      expect(result.artifacts.report).toContain('预算已耗尽');
+    } finally {
+      if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+      else process.env.UGS_LOCALE = prevLocale;
+    }
   });
 
   it('reuses a saved harness.json with --from-harness and skips planning', async () => {

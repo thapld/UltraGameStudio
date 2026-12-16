@@ -707,7 +707,7 @@ export default function Sidebar({
 
     const refresh = () => {
       for (const target of remoteWorkspaceTargets) {
-        void checkRemoteWorkspaceConnection(target.path, controller.signal)
+        void checkRemoteWorkspaceConnection(target.path, controller.signal, locale)
           .then((result) => {
             if (cancelled || !targetIds.has(target.workspaceId)) return;
             setRemoteConnectionStates((prev) => ({
@@ -739,7 +739,7 @@ export default function Sidebar({
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [remoteWorkspaceTargets]);
+  }, [locale, remoteWorkspaceTargets]);
 
   // ── Context menu for session actions ─────────────────────────────────────
   type MenuState =
@@ -2918,7 +2918,7 @@ function SessionContextMenu({
         setActionStatus({ kind: 'error', text: t(locale, 'dock.conversationEmpty') });
         return;
       }
-      const text = serializeConversation(messages);
+      const text = serializeConversation(messages, locale);
       if (action === 'copy') {
         await copyConversationText(text);
         setActionStatus({ kind: 'done', text: t(locale, 'dock.conversationCopied') });

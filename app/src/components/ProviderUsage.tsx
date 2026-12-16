@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Gauge, RefreshCw, Wallet } from 'lucide-react';
-import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+import { type Locale } from '@/lib/i18n';
+import { useLocale } from '@/lib/useLocale';
 import { providerUsage, type ProviderUsageBalance, type ProviderUsageBucket, type ProviderUsageEntry } from '@/lib/providerUsage';
 import { GEMINI_GOOGLE_ACCOUNT_MODEL_CACHE_KEY, getCachedModels } from '@/lib/modelLists';
 import { GOOGLE_ACCOUNT_SWITCH_EVENT, strongestClaudeBaseModel } from '@/lib/agyModelCatalog';
@@ -8,11 +9,56 @@ import './ProviderUsage.css';
 
 const REFRESH_INTERVAL_MS = 5 * 60_000;
 
+const SUBTITLE_MAP: Array<[zh: string, en: string]> = [
+  ['claude.ai 订阅账号', 'claude.ai Subscription'],
+  ['ChatGPT 账号', 'ChatGPT Account'],
+  ['Google 账号 · Gemini / Claude / GPT', 'Google Account · Gemini / Claude / GPT'],
+  ['Google 账号', 'Google Account'],
+  ['DeepSeek 官方 API', 'Official DeepSeek API'],
+  ['Kimi Code 官方 API', 'Official Kimi Code API'],
+  ['z.ai 官方 API', 'Official z.ai API'],
+];
+
+const GROUP_NAME_MAP: Array<[zh: string, en: string]> = [
+  ['Claude 订阅额度', 'Claude Subscription Quota'],
+  ['模型限额', 'Model Limit'],
+  ['Kimi Code 额度', 'Kimi Code Quota'],
+  ['额度', 'Quota'],
+];
+
+const BUCKET_NAME_MAP: Array<[zh: string, en: string]> = [
+  ['5 小时限额', '5h limit'],
+  ['每周限额', 'Weekly limit'],
+  ['每月限额', 'Monthly limit'],
+  ['用量限额', 'Usage limit'],
+  ['总用量', 'Total usage'],
+  ['MCP 限额', 'MCP limit'],
+];
+
+function mapPairedLabel(raw: string, zh: boolean, pairs: Array<[string, string]>): string {
+  for (const [zhText, enText] of pairs) {
+    if (raw === zhText || raw === enText) return zh ? zhText : enText;
+  }
+  return raw;
+}
+
+function localizedSubtitle(subtitle: string, zh: boolean): string {
+  return mapPairedLabel(subtitle, zh, SUBTITLE_MAP);
+}
+
+function localizedGroupName(name: string, zh: boolean): string {
+  const codexZh = /^Codex 额度（(.+)）$/.exec(name);
+  if (codexZh) return zh ? name : `Codex Quota (${codexZh[1]})`;
+  const codexEn = /^Codex Quota \((.+)\)$/.exec(name);
+  if (codexEn) return zh ? `Codex 额度（${codexEn[1]}）` : name;
+  return mapPairedLabel(name, zh, GROUP_NAME_MAP);
+}
+
 function bucketLabel(bucket: ProviderUsageBucket, zh: boolean): string {
   if (bucket.window === '5h') return zh ? '5 小时限额' : '5h limit';
   if (bucket.window === 'weekly') return zh ? '每周限额' : 'Weekly limit';
   if (bucket.window === 'monthly') return zh ? '每月限额' : 'Monthly limit';
-  return bucket.name;
+  return mapPairedLabel(bucket.name, zh, BUCKET_NAME_MAP);
 }
 
 function resetCountdown(resetTime: string | null, zh: boolean): string | null {
@@ -125,13 +171,13 @@ function EntryCard({ entry, zh }: { entry: ProviderUsageEntry; zh: boolean }) {
     <div className="ugs-provider-usage-card" data-status={entry.status}>
       <div className="ugs-provider-usage-card-heading">
         <strong>{entry.title}</strong>
-        <span>{entry.subtitle}</span>
+        <span>{localizedSubtitle(entry.subtitle, zh)}</span>
       </div>
       {entry.status === 'error' && <div className="ugs-provider-usage-error" role="status">{entry.error}</div>}
       {entry.balance && <BalanceBlock balance={entry.balance} zh={zh} />}
       {entry.groups.map((group) => (
         <div className="ugs-provider-usage-group" key={`${entry.id}:${group.name}`}>
-          <div className="ugs-provider-usage-group-name" title={group.description}>{group.name}</div>
+          <div className="ugs-provider-usage-group-name" title={group.description}>{localizedGroupName(group.name, zh)}</div>
           {group.buckets.map((bucket, index) => <BucketRow key={`${entry.id}:${group.name}:${index}`} bucket={bucket} zh={zh} />)}
         </div>
       ))}
@@ -154,7 +200,8 @@ function EntryCard({ entry, zh }: { entry: ProviderUsageEntry; zh: boolean }) {
   );
 }
 
-export default function ProviderUsage({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
+export default function ProviderUsage({ locale: localeProp }: { locale?: Locale }) {
+  const locale = useLocale(localeProp);
   const zh = locale === 'zh-CN';
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();

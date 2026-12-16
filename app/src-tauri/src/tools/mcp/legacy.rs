@@ -34,14 +34,14 @@ impl LegacyStream {
         loop {
             cancelled(flag)?;
             if Instant::now() > deadline {
-                return Err(err("discovery-timeout", "旧 SSE 60 秒未提供 endpoint"));
+                return Err(err("discovery-timeout", "Legacy SSE did not provide endpoint within 60s"));
             }
             let endpoint = endpoint_rx.recv_timeout(Duration::from_millis(100));
             // Cancellation may race the stream closing or producing an error.
             cancelled(flag)?;
             match endpoint {
                 Ok(endpoint) => return Ok((stream, endpoint?, rx)),
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(err("protocol-error", "旧 SSE 未提供 endpoint")),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(err("protocol-error", "Legacy SSE did not provide endpoint")),
                 Err(mpsc::RecvTimeoutError::Timeout) => {},
             }
         }
@@ -54,24 +54,24 @@ async fn read_stream(url: &str, headers: &HashMap<String, String>,
     let client = reqwest::Client::builder().no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
-        .build().map_err(|e| err("http-unreachable", format!("MCP SSE 客户端初始化失败: {e}")))?;
+        .build().map_err(|e| err("http-unreachable", format!("Failed to initialize MCP SSE client: {e}")))?;
     let mut request = client.get(url).header("Accept", "text/event-stream");
     for (key, value) in headers { request = request.header(key, value); }
     let mut response = request.send().await
-        .map_err(|e| err("http-unreachable", format!("MCP SSE 连接失败: {e}")))?;
+        .map_err(|e| err("http-unreachable", format!("MCP SSE connection failed: {e}")))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(err(if status == 401 || status == 403 { "auth-required" } else { "http-error" },
-            format!("MCP HTTP 返回 {status}")));
+            format!("MCP HTTP returned {status}")));
     }
     if !response.headers().get("Content-Type").and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("text/event-stream"))
     {
-        return Err(err("protocol-error", "旧 SSE 响应不是 text/event-stream"));
+        return Err(err("protocol-error", "Legacy SSE response is not text/event-stream"));
     }
     let mut parser = Parser::default();
     while let Some(chunk) = response.chunk().await
-        .map_err(|e| err("stream-error", format!("MCP SSE 读取失败: {e}")))?
+        .map_err(|e| err("stream-error", format!("Failed to read MCP SSE stream: {e}")))?
     {
         if !parser.feed(&chunk, |event, data| {
             if event == "endpoint" { endpoint_tx.send(Ok(data.to_owned())).is_ok() }
@@ -93,11 +93,11 @@ struct Parser {
 impl Parser {
     fn feed(&mut self, chunk: &[u8], mut on_event: impl FnMut(&str, &str) -> bool) -> Result<bool, Error> {
         self.total += chunk.len();
-        if self.total > 16 * 1024 * 1024 { return Err(err("response-too-large", "MCP 响应超过 16 MiB")); }
+        if self.total > 16 * 1024 * 1024 { return Err(err("response-too-large", "MCP response exceeded 16 MiB")); }
         for byte in chunk {
             if *byte != b'\n' { self.pending.push(*byte); continue; }
             let line = std::str::from_utf8(&self.pending)
-                .map_err(|e| err("stream-error", format!("MCP SSE UTF-8 无效: {e}")))?.trim_end_matches('\r');
+                .map_err(|e| err("stream-error", format!("Invalid UTF-8 in MCP SSE stream: {e}")))?.trim_end_matches('\r');
             if line.is_empty() {
                 if !self.data.is_empty() && !on_event(&self.event, self.data.trim_end_matches('\n')) { return Ok(false); }
                 self.event.clear(); self.data.clear();

@@ -19,15 +19,23 @@ import { ACCENT_PARALLEL, cardClass, cardWrapperStyle } from './cardStyle';
  * differentiates "vote on one target" from parallel's "run N different tasks").
  */
 
-const STRATEGY_LABEL: Record<ConsensusStrategy, string> = {
+const STRATEGY_LABEL_ZH: Record<ConsensusStrategy, string> = {
   adversarial: '对抗验证',
   'multi-lens': '多视角审查',
   tournament: '方案竞标',
   'self-consistency': '自一致投票',
 };
 
+const STRATEGY_LABEL_EN: Record<ConsensusStrategy, string> = {
+  adversarial: 'Adversarial',
+  'multi-lens': 'Multi-lens',
+  tournament: 'Tournament',
+  'self-consistency': 'Self-consistency',
+};
+
 function ConsensusNodeImpl({ data, selected }: NodeProps) {
   const d = data as FlowNodeData;
+  const isZh = d.locale === 'zh-CN';
   const params = d.params ?? {};
   const voters: string[] = Array.isArray(params.voters)
     ? (params.voters as (string | IRAgentSpec)[]).map((v) =>
@@ -46,6 +54,8 @@ function ConsensusNodeImpl({ data, selected }: NodeProps) {
 
   const run = runStateVisual(d.runState);
   const { accent, ambient } = ACCENT_PARALLEL;
+  const strategyLabel = (isZh ? STRATEGY_LABEL_ZH : STRATEGY_LABEL_EN)[strategy];
+  const quorumLabel = isZh ? `${count}选${quorum}` : `${quorum} of ${count}`;
 
   return (
     <div
@@ -58,7 +68,7 @@ function ConsensusNodeImpl({ data, selected }: NodeProps) {
         accent={accent}
         glyph="⚖"
         label={t(d.locale, 'nodeType.consensus')}
-        meta={`${STRATEGY_LABEL[strategy]} · ${count}选${quorum}`}
+        meta={`${strategyLabel} · ${quorumLabel}`}
       />
 
       {/* Body */}
@@ -74,7 +84,11 @@ function ConsensusNodeImpl({ data, selected }: NodeProps) {
           </div>
         ) : (
           <div className="mt-1 font-mono text-[10px] text-fg-faint">
-            {strategy === 'self-consistency' ? `×${count} 自一致` : 'voters[] → vote'}
+            {strategy === 'self-consistency'
+              ? isZh
+                ? `×${count} 自一致`
+                : `×${count} self-consistency`
+              : 'voters[] → vote'}
           </div>
         )}
       </div>

@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+
 export type GameTemplateEngine =
   | 'phaser'
   | 'web'
@@ -556,22 +558,319 @@ export function gameTemplateProfileById(
 
 function labelForProfile(
   profile: GameTemplateProfile,
-  locale: 'zh-CN' | 'en-US',
+  locale: Locale,
 ): string {
   return locale === 'zh-CN' ? profile.labelZh : profile.labelEn;
 }
 
+export interface LocalizedGameTemplateDisplay {
+  id: string;
+  label: string;
+  coreLoop: string;
+  requiredGdd: readonly string[];
+  coreSystems: readonly string[];
+  browserAcceptance: readonly string[];
+  engineAcceptance: readonly string[];
+  limits: readonly string[];
+}
+
+const GAME_TEMPLATE_DISPLAY_EN: Record<
+  string,
+  Omit<LocalizedGameTemplateDisplay, 'id' | 'label'>
+> = {
+  platformer: {
+    coreLoop: 'Move, jump, dodge hazards, collect items, and reach the goal.',
+    requiredGdd: ['Level pacing', 'Jump feel', 'Enemies & traps', 'Collectibles', 'Win/loss rules'],
+    coreSystems: ['Horizontal movement', 'Gravity/jump', 'Platform collision', 'Checkpoints', 'Level clear'],
+    browserAcceptance: ['Non-empty canvas', 'Left/right movement visible', 'Stable jump/landing', 'Collectible & goal reachable'],
+    engineAcceptance: ['Collision layers configured', 'Level scene loads cleanly'],
+    limits: ['Defer complex slopes, ropes, and advanced traversal; start with basic jump'],
+  },
+  top_down: {
+    coreLoop: 'Explore map, fight enemies, pick up loot, and upgrade or advance quests.',
+    requiredGdd: ['Map layout', 'Combat rules', 'Progression', 'Items', 'Quest goals'],
+    coreSystems: ['8-way movement', 'Melee/ranged combat', 'Enemy AI', 'Loot drops', 'HUD'],
+    browserAcceptance: ['Character moves', 'Attack hits give feedback', 'Enemy chase/hit reactions', 'HUD updates'],
+    engineAcceptance: ['Navigation/collision layers work', 'Animation state machine switches cleanly'],
+    limits: ['Cut large quest chains and complex inventories to an MVP subset first'],
+  },
+  grid_logic: {
+    coreLoop: 'Inspect board, move/swap/push pieces, trigger rules, and solve the level.',
+    requiredGdd: ['Tile rules', 'Level goals', 'Obstacles', 'Undo/restart', 'Scoring'],
+    coreSystems: ['Grid coordinates', 'Rule solver', 'Step turns', 'Undo stack', 'Level switching'],
+    browserAcceptance: ['Board renders', 'Input updates tile state', 'Illegal moves rejected', 'Win state visible'],
+    engineAcceptance: ['Level data serializes cleanly', 'Grid coordinates align with rendering'],
+    limits: ['Exclude dynamic physics and real-time combat from this template'],
+  },
+  tower_defense: {
+    coreLoop: 'Place towers, start waves, stop enemies along paths, earn currency, and upgrade defenses.',
+    requiredGdd: ['Paths', 'Waves', 'Tower types', 'Enemy types', 'Economy rules'],
+    coreSystems: ['Path following', 'Tower placement', 'Target selection', 'Wave manager', 'Resources/lives'],
+    browserAcceptance: ['Path visible', 'Towers placeable', 'Enemies march', 'Towers shoot', 'Lives/gold update'],
+    engineAcceptance: ['Waypoints/pathing configured', 'Object pooling without leaks'],
+    limits: ['Restrict freeform maze building and complex pathfinding to fixed lanes first'],
+  },
+  ui_heavy: {
+    coreLoop: 'Read story, pick choices, trigger state changes, and advance to the next scene.',
+    requiredGdd: ['Script structure', 'Characters', 'Branching choices', 'Variables/flags', 'UI style'],
+    coreSystems: ['Dialogue box', 'Choice menu', 'Story state', 'Portrait/background swaps', 'Save/load'],
+    browserAcceptance: ['No text overflow', 'Choices clickable', 'Backgrounds/portraits swap', 'State affects later scenes'],
+    engineAcceptance: ['Fonts/localization assets load', 'Save serialization is stable'],
+    limits: ['Split complex staging into scriptable camera/scene beats first'],
+  },
+  roguelike_dungeon: {
+    coreLoop: 'Explore rooms, fight encounters, pick build upgrades, and restart on death.',
+    requiredGdd: ['Generation rules', 'Room types', 'Combat pacing', 'Loot pools', 'Meta progression'],
+    coreSystems: ['Room generation', 'Encounter manager', 'Loot drops', 'Status effects', 'Run summary'],
+    browserAcceptance: ['Generated rooms visible', 'Doors/portals work', 'Combat feedback', 'Death/victory restart'],
+    engineAcceptance: ['Random seed reproducible', 'Scene transitions keep references intact'],
+    limits: ['Use rule-based room pools first instead of promising infinite procedural content'],
+  },
+  metroidvania: {
+    coreLoop: 'Explore interconnected map, unlock abilities, open new regions, and defeat bosses.',
+    requiredGdd: ['World topology', 'Ability gates', 'Movement abilities', 'Bosses', 'Backtracking rewards'],
+    coreSystems: ['Platform movement', 'Ability unlocks', 'Room transitions', 'Minimap markers', 'Boss state machine'],
+    browserAcceptance: ['Room switching', 'Abilities unlock gated paths', 'Map displays', 'Boss hit/phase states'],
+    engineAcceptance: ['Controllable scene streaming', 'Collision layers separated by ability'],
+    limits: ['Slice the full map into an MVP region first'],
+  },
+  bullet_hell_shmup: {
+    coreLoop: 'Dodge bullet patterns, shoot enemies, clear waves, and survive boss phases.',
+    requiredGdd: ['Bullet patterns', 'Player hitbox', 'Boss phases', 'Weapon upgrades', 'Scoring'],
+    coreSystems: ['Object pooling', 'Pattern emitters', 'Hitbox collision', 'Boss phases', 'Score/bombs'],
+    browserAcceptance: ['Many projectiles stay stable', 'Player moves/shoots', 'Hit feedback', 'Boss phase transitions'],
+    engineAcceptance: ['Object pooling/batching effective', 'Frame rate stays steady'],
+    limits: ['Cap bullet and VFX counts on mobile targets first'],
+  },
+  twin_stick_shooter: {
+    coreLoop: 'Move, aim independently, shoot, clear arena waves, and pick upgrades.',
+    requiredGdd: ['Input model', 'Weapons', 'Enemy waves', 'Arena', 'Upgrade choices'],
+    coreSystems: ['Decoupled move/aim', 'Weapon system', 'Wave spawner', 'Enemy pathing', 'Upgrade pickups'],
+    browserAcceptance: ['WASD/touch move', 'Pointer aim', 'Shots hit targets', 'Waves advance'],
+    engineAcceptance: ['Input mappings switch cleanly', 'Enemy count stays within performance budget'],
+    limits: ['Exclude complex online co-op from the base template'],
+  },
+  match3_casual_puzzle: {
+    coreLoop: 'Swap tiles, form matches, resolve cascades, and hit level objectives.',
+    requiredGdd: ['Board size', 'Match rules', 'Objectives', 'Special pieces', 'Move/time limits'],
+    coreSystems: ['Board fill', 'Swap validation', 'Match detection', 'Cascade resolution', 'Level objectives'],
+    browserAcceptance: ['Tiles swap', 'Matches clear', 'Gravity refills', 'Objectives/moves update'],
+    engineAcceptance: ['Touch coordinates accurate', 'Animation queue stays ordered'],
+    limits: ['Defer complex live-ops event systems'],
+  },
+  card_battler: {
+    coreLoop: 'Draw cards, spend energy to play cards, resolve effects, and defeat opponents.',
+    requiredGdd: ['Card types', 'Resource system', 'Turn structure', 'Enemies/opponents', 'Deck progression'],
+    coreSystems: ['Deck/hand', 'Energy cost', 'Target selection', 'Effect resolver', 'Turn flow'],
+    browserAcceptance: ['Hand visible', 'Drag/click cards works', 'Cost updates', 'Effects apply', 'Turns advance'],
+    engineAcceptance: ['UI hit testing accurate', 'Card data hot-reloadable'],
+    limits: ['Start with single-player AI instead of full multiplayer PvP'],
+  },
+  auto_battler: {
+    coreLoop: 'Buy units, position formations, watch automated rounds, and upgrade synergies.',
+    requiredGdd: ['Unit pool', 'Synergies', 'Shop', 'Combat sim', 'Economy'],
+    coreSystems: ['Shop refresh', 'Board placement', 'Synergy calc', 'Auto-combat AI', 'Round settlement'],
+    browserAcceptance: ['Shop buys work', 'Units place on board', 'Combat runs automatically', 'Win/loss & gold update'],
+    engineAcceptance: ['Unit pathing/targeting stable', 'Simulation supports speed-up/pause'],
+    limits: ['Defer online matchmaking and complex balance tables'],
+  },
+  turn_based_tactics: {
+    coreLoop: 'Select unit, move on grid, use attacks/skills, end turn, and achieve tactical goals.',
+    requiredGdd: ['Unit stats', 'Terrain', 'Action points', 'Skills', 'Victory conditions'],
+    coreSystems: ['Grid pathfinding', 'Turn order', 'Range preview', 'Combat formulas', 'AI turn'],
+    browserAcceptance: ['Tile selection', 'Move range preview', 'Action resolution', 'AI turn progression'],
+    engineAcceptance: ['Path costs accurate', 'Unit state serializes cleanly'],
+    limits: ['Simplify elevation and line-of-sight into tile costs first'],
+  },
+  rts: {
+    coreLoop: 'Gather resources, build structures, train units, and command battles.',
+    requiredGdd: ['Resources', 'Buildings', 'Units', 'Tech tree', 'Win/loss conditions'],
+    coreSystems: ['Box select/commands', 'Resource gathering', 'Build queues', 'Unit AI', 'Fog/combat'],
+    browserAcceptance: ['Box/click selection', 'Move orders', 'Gather/build', 'Unit combat'],
+    engineAcceptance: ['Navmesh works', 'Large unit counts stay performant'],
+    limits: ['Start with scripted AI enemies before full AI or multiplayer'],
+  },
+  city_builder_management: {
+    coreLoop: 'Zone plots, construct facilities, balance production/consumption, and meet citizen needs.',
+    requiredGdd: ['Resource chains', 'Building types', 'Citizen needs', 'Time progression', 'Failure states'],
+    coreSystems: ['Grid/plot placement', 'Production chains', 'Demand system', 'Time sim', 'Reports UI'],
+    browserAcceptance: ['Buildings placeable', 'Resource counts update', 'Demand indicators', 'Time advances'],
+    engineAcceptance: ['Save/load restores identically', 'Long simulation runs do not drift'],
+    limits: ['Use abstract connectivity before simulating full traffic'],
+  },
+  farming_life_sim: {
+    coreLoop: 'Manage daily stamina, farm/craft, socialize with NPCs, and upgrade the homestead.',
+    requiredGdd: ['Day/season cycle', 'Crops', 'Tools', 'NPCs', 'Crafting/economy'],
+    coreSystems: ['Time system', 'Plot states', 'Inventory/tools', 'NPC schedules', 'Crafting/shop'],
+    browserAcceptance: ['Time display', 'Plant/water/harvest', 'Inventory updates', 'NPC dialogue'],
+    engineAcceptance: ['Saves cover all world state', 'TileMap layers ordered properly'],
+    limits: ['Slice full open town down to a single farm area first'],
+  },
+  idle_clicker: {
+    coreLoop: 'Click for resources, buy upgrades, automate income, and unlock prestige milestones.',
+    requiredGdd: ['Resource curve', 'Upgrades', 'Auto income', 'Prestige/reset', 'UI hierarchy'],
+    coreSystems: ['Counters', 'Click input', 'Upgrade purchases', 'Auto tick', 'Offline earnings'],
+    browserAcceptance: ['Clicks increment counters', 'Upgrades purchasable', 'Auto income ticks', 'Save/restore works'],
+    engineAcceptance: ['Local storage/save permissions work', 'Large-number formatting stable'],
+    limits: ['Exclude complex monetization events from base template'],
+  },
+  rhythm_game: {
+    coreLoop: 'Hit notes in time with music, build combos, and score final accuracy.',
+    requiredGdd: ['Chart format', 'Timing windows', 'Input scheme', 'Song structure', 'Scoring'],
+    coreSystems: ['Audio clock', 'Note scrolling', 'Hit judgment', 'Combo/score', 'Results screen'],
+    browserAcceptance: ['Audio plays', 'Notes scroll smoothly', 'Inputs judged', 'Score/combo update'],
+    engineAcceptance: ['Audio latency calibratable', 'Judgment independent of frame rate'],
+    limits: ['Defer online leaderboards and full chart editors'],
+  },
+  racing: {
+    coreLoop: 'Drive, corner, complete laps, overtake rivals, and beat target times.',
+    requiredGdd: ['Vehicle handling', 'Track layout', 'Timing/laps', 'AI/targets', 'Camera'],
+    coreSystems: ['Vehicle controls', 'Track checkpoints', 'Lap timer', 'Chase camera', 'Collision/reset'],
+    browserAcceptance: ['Vehicle drives', 'Camera follows', 'Checkpoints/laps update', 'Finish summary'],
+    engineAcceptance: ['Physics materials stable', 'WebGL/preview hits target FPS'],
+    limits: ['Use arcade handling before high-fidelity suspension sims'],
+  },
+  fps: {
+    coreLoop: 'Move and aim in first person, shoot, reload, defeat enemies, and clear objectives.',
+    requiredGdd: ['Weapons', 'Enemy AI', 'Level objectives', 'Health/armor', 'Camera feel'],
+    coreSystems: ['First-person controller', 'Ray/ballistics', 'Weapon states', 'Enemy AI', 'HUD'],
+    browserAcceptance: ['Mouse look', 'Move/jump', 'Shots register hits', 'Enemy hit/death', 'HUD updates'],
+    engineAcceptance: ['Pointer lock/unlock works', 'Colliders and navmesh active'],
+    limits: ['Defer multiplayer netcode and hyper-realistic ballistics'],
+  },
+  third_person_action: {
+    coreLoop: 'Move, lock on/attack, dodge, defeat enemies, and progress through arenas.',
+    requiredGdd: ['Character moveset', 'Combat pacing', 'Enemies', 'Camera', 'Arena layout'],
+    coreSystems: ['Third-person controller', 'Camera collision', 'Melee combos', 'Lock-on', 'Enemy state machine'],
+    browserAcceptance: ['Character moves', 'Camera tracks', 'Attack/dodge feedback', 'Enemies react to hits'],
+    engineAcceptance: ['Anim blueprint/state machine compiles', 'Navmesh matches colliders'],
+    limits: ['Add complex mocap and deep combo trees incrementally'],
+  },
+  action_rpg_3d: {
+    coreLoop: 'Explore zones, fight enemies, upgrade gear/skills, and complete quests.',
+    requiredGdd: ['Progression', 'Gear/skills', 'Quests', 'Enemies', 'Zone structure'],
+    coreSystems: ['Character controller', 'Combat stats', 'Inventory/gear', 'Quest state', 'Zone loading'],
+    browserAcceptance: ['Move/combat', 'XP or gear changes', 'Quest UI updates', 'Zone objective clears'],
+    engineAcceptance: ['Asset references stable', 'Save restores character state'],
+    limits: ['Scope open worlds and long questlines to a single zone first'],
+  },
+  survival_crafting: {
+    coreLoop: 'Gather resources, craft tools, manage survival meters, and build shelter.',
+    requiredGdd: ['Resource nodes', 'Recipes', 'Survival needs', 'Building', 'Day/night hazards'],
+    coreSystems: ['Gathering', 'Inventory', 'Recipe crafting', 'Build placement', 'Hunger/health'],
+    browserAcceptance: ['Gather resources', 'Craft items', 'Place structures', 'Survival stats change'],
+    engineAcceptance: ['Saves persist placed objects', 'Placement/collision rules consistent'],
+    limits: ['Exclude multiplayer and voxel destruction initially'],
+  },
+  open_world_exploration: {
+    coreLoop: 'Traverse landmarks, discover events, collect resources, and complete regional goals.',
+    requiredGdd: ['World partitioning', 'Landmarks', 'Traversal', 'Discovery rewards', 'Performance targets'],
+    coreSystems: ['Character/vehicle traversal', 'Zone streaming', 'Discovery markers', 'Quest triggers', 'Map UI'],
+    browserAcceptance: ['Smooth traversal', 'Landmark discovery feedback', 'Map/objectives update', 'No blank first paint'],
+    engineAcceptance: ['LOD/streaming settings active', 'Exported preview opens cleanly'],
+    limits: ['Build one small open region first; never promise an infinite world'],
+  },
+  platformer_3d: {
+    coreLoop: 'Run, jump, control camera, collect items, and clear 3D obstacle courses.',
+    requiredGdd: ['Movement feel', 'Camera & obstacles', 'Collectibles', 'Hazards', 'Goal'],
+    coreSystems: ['3D character controller', 'Jump/landing', 'Follow camera', 'Collectibles', 'Checkpoints'],
+    browserAcceptance: ['Move/jump works', 'Camera controllable', 'Collectible feedback', 'Fall respawn works'],
+    engineAcceptance: ['Physics/collision stable', 'Camera avoids severe clipping'],
+    limits: ['Defer complex parkour chains'],
+  },
+  horror_escape_room: {
+    coreLoop: 'Inspect rooms, gather clues, solve puzzles, evade threats, and escape.',
+    requiredGdd: ['Room layout', 'Puzzle chain', 'Clues', 'Threats', 'Audio/visual atmosphere'],
+    coreSystems: ['First-person interaction', 'Inventory/clues', 'Puzzle states', 'Door locks', 'Threat triggers'],
+    browserAcceptance: ['Inspect/interact works', 'Clues collected', 'Puzzles change state', 'Doors unlock'],
+    engineAcceptance: ['Lighting/post-FX export cleanly', 'Pointer lock and UI focus stable'],
+    limits: ['Use scripted events instead of high-cost cinematics first'],
+  },
+  fighting_game: {
+    coreLoop: 'Footsies, execute moves, hit/block, chain combos, and win rounds.',
+    requiredGdd: ['Move lists', 'Frame data', 'Inputs', 'Health/meter', 'Match rules'],
+    coreSystems: ['State machine', 'Input buffer', 'Hitbox/hurtbox', 'Combos', 'Round settlement'],
+    browserAcceptance: ['Both fighters/AI act', 'Attacks connect', 'Health bars update', 'Round win/loss triggers'],
+    engineAcceptance: ['Anim events align with active frames', 'Input latency measurable'],
+    limits: ['Defer online rollback netcode and full roster balance'],
+  },
+  sports_arena: {
+    coreLoop: 'Control player/team, contest ball/objective, score points, and defend.',
+    requiredGdd: ['Sport rules', 'Controls', 'Scoring', 'AI/teammates', 'Arena'],
+    coreSystems: ['Player movement', 'Ball/object physics', 'Scoring', 'Team AI', 'Match timer'],
+    browserAcceptance: ['Player controllable', 'Ball/objective reacts', 'Score updates', 'Timer ends match'],
+    engineAcceptance: ['Physics materials stable', 'AI navigation works'],
+    limits: ['Defer full league rules and online multiplayer'],
+  },
+  party_minigame_collection: {
+    coreLoop: 'Pick a minigame, compete in short rounds, tally scores, and rotate.',
+    requiredGdd: ['Minigame list', 'Input devices', 'Scoring rules', 'Between-round flow', 'Fail states'],
+    coreSystems: ['Minigame state machine', 'Local multiplayer input', 'Scoring', 'Countdown', 'Intermission UI'],
+    browserAcceptance: ['Enter minigame', 'Input responds', 'Timer/score updates', 'Round rotation works'],
+    engineAcceptance: ['Input device mapping stable', 'Scene swaps release assets cleanly'],
+    limits: ['Build 2–3 minigames first instead of filling an entire collection'],
+  },
+  space_flight_vehicle_sim: {
+    coreLoop: 'Pilot craft, navigate waypoints, engage targets/cargo, and complete missions.',
+    requiredGdd: ['Flight controls', 'Mission goals', 'Space environment', 'Cockpit/HUD UI', 'Physics complexity'],
+    coreSystems: ['6DoF/flight controller', 'Camera', 'Waypoints', 'Collision/damage', 'Instrument HUD'],
+    browserAcceptance: ['Craft flies/steers', 'Waypoints display', 'Target interaction', 'Mission completion feedback'],
+    engineAcceptance: ['Physics timestep stable', 'Large-scene culling/LOD active'],
+    limits: ['Start with arcade flight before hardcore orbital/aerodynamic physics'],
+  },
+};
+
+export function localizedGameTemplateDisplay(
+  profile: GameTemplateProfile,
+  locale: Locale = DEFAULT_LOCALE,
+): LocalizedGameTemplateDisplay {
+  if (locale === 'zh-CN') {
+    return {
+      id: profile.id,
+      label: profile.labelZh,
+      coreLoop: profile.coreLoop,
+      requiredGdd: profile.requiredGdd,
+      coreSystems: profile.coreSystems,
+      browserAcceptance: profile.browserAcceptance,
+      engineAcceptance: profile.engineAcceptance,
+      limits: profile.limits,
+    };
+  }
+  const en = GAME_TEMPLATE_DISPLAY_EN[profile.id];
+  if (!en) {
+    return {
+      id: profile.id,
+      label: profile.labelEn,
+      coreLoop: profile.coreLoop,
+      requiredGdd: profile.requiredGdd,
+      coreSystems: profile.coreSystems,
+      browserAcceptance: profile.browserAcceptance,
+      engineAcceptance: profile.engineAcceptance,
+      limits: profile.limits,
+    };
+  }
+  return {
+    id: profile.id,
+    label: profile.labelEn,
+    ...en,
+  };
+}
+
 export function formatGameTemplateCatalogForPrompt(
-  locale: 'zh-CN' | 'en-US' = 'zh-CN',
+  locale: Locale = 'zh-CN',
 ): string {
   const rows = GAME_TEMPLATE_PROFILES.map((profile, index) => {
     const label = labelForProfile(profile, locale);
+    const display = localizedGameTemplateDisplay(profile, locale);
     const engines = profile.engines.join('/');
-    const systems = profile.coreSystems.slice(0, 3).join('、');
-    return `${index + 1}. ${profile.id}：${label}｜${profile.dimension}｜${engines}｜${systems}`;
+    const sep = locale === 'zh-CN' ? '、' : ', ';
+    const colon = locale === 'zh-CN' ? '：' : ': ';
+    const pipe = locale === 'zh-CN' ? '｜' : ' | ';
+    const systems = display.coreSystems.slice(0, 3).join(sep);
+    return `${index + 1}. ${profile.id}${colon}${label}${pipe}${profile.dimension}${pipe}${engines}${pipe}${systems}`;
   }).join('\n');
 
-  if (locale === 'en-US') {
+  if (locale !== 'zh-CN') {
     return `Template Profile registry (${GAME_TEMPLATE_PROFILES.length} mainstream templates):
 ${rows}
 

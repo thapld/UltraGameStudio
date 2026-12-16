@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -2718,4 +2719,130 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error('Failed to read 3D model blob.'));
     reader.readAsDataURL(blob);
   });
+}
+
+const THREE_D_PROVIDER_EN_NOTES: Partial<Record<BuiltInThreeDProviderId, string>> = {
+  meshy: 'Official Text to 3D API for production text-to-3D, texturing, and GLB/FBX/OBJ export; billed via Meshy credits.',
+  tripo: 'Official Tripo OpenAPI for fast text-to-model / image-to-model; polls async tasks and returns model files.',
+  'hyper3d-rodin': 'Official / enterprise Rodin API endpoint. Endpoints may vary by account; enter the full Base URL from your console.',
+  sloyd: 'Game-asset and controllable 3D prop generation. Follow Sloyd console API schema; parses returned assets via generic POST JSON.',
+  'csm-cube': 'Common Sense Machines 3D generation channel for image/text-to-3D creative assets via generic asset parsing.',
+  kaedim: 'Production game and e-commerce 3D assets. Some plans require enterprise access; override Base URL if needed.',
+  'scenario-3d': 'Scenario aggregates multiple 3D models for game asset pipelines; set model ID and endpoint per Scenario console.',
+  '3d-ai-studio-hunyuan': '3D AI Studio Hunyuan3D API wrapper for pay-per-task open-source 3D generation without self-hosting GPUs.',
+  '3d-ai-studio-tripo': '3D AI Studio Tripo/Meshy wrapper; shares its API key with Hunyuan3D and accepts console model IDs.',
+  'fal-tripo-h31': 'fal-hosted Tripo/H3.1 3D models with queued execution; shares its API key with other fal 3D channels.',
+  'fal-hyper3d-rodin': 'fal-hosted Rodin for text-to-PBR character and prop assets; shares its API key with fal Tripo.',
+  'fal-meshy-v6': 'fal-hosted Meshy 3D queue endpoint; shares its API key with other fal 3D channels.',
+  'replicate-hyper3d-rodin': 'Replicate-hosted 3D models. Version hashes change frequently; enter the model slug or version hash in Model.',
+  'huggingface-hunyuan3d': 'Hugging Face Inference / Endpoint route for free-tier or custom endpoints; verify Hunyuan3D license before production.',
+  'huggingface-trellis': 'Open-weight TRELLIS route (typically best for image-to-3D; generate a reference image first for text-to-3D).',
+  'huggingface-stable-fast-3d': 'Stability AI fast 3D reconstruction (focused on image-to-3D; pair with a reference image for text-to-3D).',
+  'local-comfyui-3d': 'Local ComfyUI 3D workflow wrapper. Install Hunyuan3D/TRELLIS/SF3D nodes and expose a POST JSON -> 3D asset endpoint.',
+  'local-hunyuan3d': 'Local Hunyuan3D server. Wrap the official Gradio/FastAPI service behind POST JSON returning glb_url, model_urls, or base64.',
+  'local-trellis': 'Local Microsoft TRELLIS (image-to-3D focused; a text wrapper can synthesize a reference image first).',
+  'local-trellis2': 'Reserved endpoint for TRELLIS 2 or future local 3D servers supporting generic POST JSON and asset parsing.',
+  'local-stable-fast-3d': 'Local Stability AI Stable Fast 3D / TripoSR (image-input focused; a local wrapper can generate the reference image first).',
+  'local-shap-e': 'Legacy local OpenAI Shap-E endpoint; lower visual quality than newer models, but lightweight for offline text-to-3D tests.',
+  'local-openlrm': 'Local LRM / InstantMesh image-to-3D reconstruction route for self-hosted experiments.',
+  'local-3d-server': 'Generic local 3D endpoint. Any self-hosted server accepting POST JSON and returning glb_url, model_urls, base64, or raw model files works here.',
+  'roblox-cube': 'Roblox Cube / Mesh Generation route requiring Roblox Open Cloud/Studio access; adjust endpoint per official console.',
+};
+
+const THREE_D_RIGGING_PROVIDER_EN_LABELS: Partial<Record<ThreeDRiggingProviderId, string>> = {
+  'local-rigging-server': 'Local Rigging Server',
+  'mixamo-manual-import': 'Mixamo Manual Import',
+};
+
+const THREE_D_RIGGING_PROVIDER_EN_NOTES: Partial<Record<ThreeDRiggingProviderId, string>> = {
+  'fal-meshy-rigging': 'Online auto-rigging from a public GLB URL for standard humanoids; returns rigged GLB/FBX and basic animations.',
+  'meshy-rigging-api': 'Official Meshy Rigging API for standard biped humanoids, usable directly or as a fallback for fal.',
+  'anything-world': 'Online rig/animate candidate with strong animal and creature support; enter the endpoint from your account docs.',
+  'autorig-online': 'Online auto-rigging candidate for non-standard meshes; configure the official API endpoint.',
+  'local-rigging-server': 'Local HTTP rigging endpoint. Run your own Blender/script/research server; the app posts the model URL and animation specs.',
+  'blender-rigify': 'Built-in Blender Rigify addon. Stores an external command only; Blender and template scripts are not bundled.',
+  'blender-auto-rig-pro': 'Third-party Blender Auto-Rig Pro addon. Stores your local command/path; user installs license and scripts.',
+  accurig: 'Desktop rigging tool for manual refinement and offline import; not bundled or invoked automatically.',
+  'mixamo-manual-import': 'No stable public API; kept as a manual upload, download, and cache import workflow.',
+};
+
+const THREE_D_RIGGING_PROVIDER_EN_ENDPOINT_PLACEHOLDERS: Partial<Record<ThreeDRiggingProviderId, string>> = {
+  'anything-world': 'Paste Anything World rig/animate API endpoint',
+  'autorig-online': 'Paste AutoRig.online API endpoint',
+};
+
+const THREE_D_RIGGING_PROVIDER_EN_KEY_PLACEHOLDERS: Partial<Record<ThreeDRiggingProviderId, string>> = {
+  'anything-world': 'Paste API Key',
+  'autorig-online': 'Paste API Key',
+};
+
+const THREE_D_RIGGING_PROVIDER_EN_COMMAND_PLACEHOLDERS: Partial<Record<ThreeDRiggingProviderId, string>> = {
+  accurig: 'AccuRIG executable path or notes',
+};
+
+export function threeDProviderDisplayLabel(
+  provider: Pick<ThreeDProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+  settings?: ThreeDGenerationSettings,
+): string {
+  void locale;
+  void settings;
+  return provider.label;
+}
+
+export function threeDProviderDisplayNote(
+  provider: Pick<ThreeDProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return THREE_D_PROVIDER_EN_NOTES[provider.id as BuiltInThreeDProviderId] ?? provider.note;
+}
+
+export function threeDRiggingProviderDisplayLabel(
+  provider: Pick<ThreeDRiggingProviderDefinition, 'id' | 'label'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.label;
+  return THREE_D_RIGGING_PROVIDER_EN_LABELS[provider.id] ?? provider.label;
+}
+
+export function threeDRiggingProviderDisplayNote(
+  provider: Pick<ThreeDRiggingProviderDefinition, 'id' | 'note'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.note;
+  return THREE_D_RIGGING_PROVIDER_EN_NOTES[provider.id] ?? provider.note;
+}
+
+export function threeDRiggingProviderDisplayEndpointPlaceholder(
+  provider: Pick<ThreeDRiggingProviderDefinition, 'id' | 'endpointPlaceholder'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.endpointPlaceholder;
+  return (
+    THREE_D_RIGGING_PROVIDER_EN_ENDPOINT_PLACEHOLDERS[provider.id] ??
+    provider.endpointPlaceholder
+  );
+}
+
+export function threeDRiggingProviderDisplayKeyPlaceholder(
+  provider: Pick<ThreeDRiggingProviderDefinition, 'id' | 'keyPlaceholder'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (locale === 'zh-CN') return provider.keyPlaceholder;
+  return (
+    THREE_D_RIGGING_PROVIDER_EN_KEY_PLACEHOLDERS[provider.id] ??
+    provider.keyPlaceholder
+  );
+}
+
+export function threeDRiggingProviderDisplayCommandPlaceholder(
+  provider: Pick<ThreeDRiggingProviderDefinition, 'id' | 'commandPlaceholder'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.commandPlaceholder;
+  return (
+    THREE_D_RIGGING_PROVIDER_EN_COMMAND_PLACEHOLDERS[provider.id] ??
+    provider.commandPlaceholder
+  );
 }

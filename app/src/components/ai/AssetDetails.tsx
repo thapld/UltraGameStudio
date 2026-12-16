@@ -144,11 +144,15 @@ export default function AssetDetails({ entry, onClose, onJump, onReuse, inline =
     await verify();
     const { save } = await import('@tauri-apps/plugin-dialog');
     const { writeFile } = await import('@tauri-apps/plugin-fs');
-    await saveAssetCopy(entry.localPath!, {
-      choose: source => save({ title: isZh ? '另存产物' : 'Save Asset As', defaultPath: source }),
-      read: readLocalFileForUpload,
-      write: writeFile,
-    });
+    await saveAssetCopy(
+      entry.localPath!,
+      {
+        choose: source => save({ title: isZh ? '另存产物' : 'Save Asset As', defaultPath: source }),
+        read: readLocalFileForUpload,
+        write: writeFile,
+      },
+      locale,
+    );
   };
   const pickCompareOriginal = async () => {
     if (!tauriAvailable()) throw new Error(isZh ? '选择本地对比原图需要桌面端' : 'Selecting a local comparison image requires the desktop app');
@@ -248,7 +252,7 @@ export default function AssetDetails({ entry, onClose, onJump, onReuse, inline =
           <button className={buttonClass} disabled={busy} onClick={() => void run(saveCopy)}>{isZh ? '另存到…' : 'Save As…'}</button></>}
         <CopyButton value={entry.localPath ?? entry.remoteUrl ?? ''} label={isZh ? '复制路径' : 'Copy Path'} className={buttonClass} />
         <button className={buttonClass} disabled={busy || !entry.localPath} onClick={() => void run(async () => { await verify(); appendDraft(`\n${entry.localPath}\n`); onReuse(); })}>{isZh ? '添加到当前会话' : 'Add to Current Chat'}</button>
-        {entry.prompt && <button className={buttonClass} disabled={busy} onClick={() => void run(async () => { await regenerateAsset(entry, generation); onReuse(); })}>{busy ? (isZh ? '处理中…' : 'Working…') : (isZh ? '再次生成' : 'Regenerate')}</button>}
+        {entry.prompt && <button className={buttonClass} disabled={busy} onClick={() => void run(async () => { await regenerateAsset(entry, generation, locale); onReuse(); })}>{busy ? (isZh ? '处理中…' : 'Working…') : (isZh ? '再次生成' : 'Regenerate')}</button>}
         {entry.prompt && <CopyButton value={entry.prompt} label={isZh ? '复制提示词' : 'Copy Prompt'} className={buttonClass} />}
         {entry.sessionId && <button className={buttonClass} onClick={() => onJump(entry)}>{isZh ? '查看来源会话' : 'View Source Session'}</button>}
       </div>

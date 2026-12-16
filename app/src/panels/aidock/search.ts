@@ -1,4 +1,5 @@
 import { summarizeAnswer } from '@/core/interaction';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { cleanMessageText } from '@/components/ai/lib/messageText';
 import type { Message } from '@/store/types';
 
@@ -24,12 +25,26 @@ export function previousUserText(messages: Message[], messageId: string): string
   return '';
 }
 
-export function serializeConversation(messages: Message[]): string {
+export function serializeConversation(
+  messages: Message[],
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   return messages
     .filter((m) => !m.localOnly)
     .map((m) => {
       const role =
-        m.role === 'user' ? '## 用户' : m.role === 'system' ? '## 系统' : '## 助手';
+        m.role === 'user'
+          ? isZh
+            ? '## 用户'
+            : '## User'
+          : m.role === 'system'
+            ? isZh
+              ? '## 系统'
+              : '## System'
+            : isZh
+              ? '## 助手'
+              : '## Assistant';
       return `${role}\n\n${m.text.trim()}`;
     })
     .join('\n\n---\n\n');

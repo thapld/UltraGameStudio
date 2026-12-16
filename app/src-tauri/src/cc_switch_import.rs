@@ -75,7 +75,7 @@ fn db_path() -> Result<PathBuf, String> {
             return Ok(PathBuf::from(p));
         }
     }
-    let home = home_dir().ok_or_else(|| "未找到用户目录".to_string())?;
+    let home = home_dir().ok_or_else(|| "User home directory not found".to_string())?;
     Ok(home.join(".cc-switch").join("cc-switch.db"))
 }
 
@@ -224,11 +224,11 @@ pub async fn import_cc_switch_claude() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let path = db_path()?;
         if !path.exists() {
-            return Err("未找到 cc-switch 数据库，请确认已安装并运行过 cc-switch".to_string());
+            return Err("cc-switch database not found; make sure cc-switch is installed and has run".to_string());
         }
 
         let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| format!("打开 cc-switch 数据库失败: {e}"))?;
+            .map_err(|e| format!("Failed to open cc-switch database: {e}"))?;
         let _ = conn.busy_timeout(Duration::from_millis(2000));
 
         let mut stmt = conn
@@ -236,7 +236,7 @@ pub async fn import_cc_switch_claude() -> Result<String, String> {
                 "SELECT id, name, settings_config, app_type \
                  FROM providers WHERE app_type IN ('claude', 'codex', 'gemini')",
             )
-            .map_err(|e| format!("查询 cc-switch 失败: {e}"))?;
+            .map_err(|e| format!("Failed to query cc-switch: {e}"))?;
 
         let rows = stmt
             .query_map([], |row| {
@@ -246,13 +246,13 @@ pub async fn import_cc_switch_claude() -> Result<String, String> {
                 let app_type: String = row.get::<_, Option<String>>(3)?.unwrap_or_default();
                 Ok((id, name, settings, app_type))
             })
-            .map_err(|e| format!("读取 cc-switch 行失败: {e}"))?;
+            .map_err(|e| format!("Failed to read cc-switch rows: {e}"))?;
 
         let mut providers: Vec<ImportedProvider> = Vec::new();
 
         for row in rows {
             let (cc_id, name, settings_text, app_type) =
-                row.map_err(|e| format!("解析 cc-switch 行失败: {e}"))?;
+                row.map_err(|e| format!("Failed to parse cc-switch row: {e}"))?;
 
             let settings: serde_json::Value = match serde_json::from_str(&settings_text) {
                 Ok(v) => v,
@@ -288,8 +288,8 @@ pub async fn import_cc_switch_claude() -> Result<String, String> {
         }
 
         let result = ImportResult { providers, active };
-        serde_json::to_string(&result).map_err(|e| format!("序列化失败: {e}"))
+        serde_json::to_string(&result).map_err(|e| format!("Serialization failed: {e}"))
     })
     .await
-    .map_err(|e| format!("import_cc_switch_claude 调度失败: {e}"))?
+    .map_err(|e| format!("import_cc_switch_claude task failed: {e}"))?
 }

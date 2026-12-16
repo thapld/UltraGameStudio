@@ -47,9 +47,10 @@ function callbacks(logs?: string[]): RunCallbacks {
   };
 }
 
-function ctx(gateway: RunGateway, adapter = 'codex'): RunContext {
+function ctx(gateway: RunGateway, adapter = 'codex', locale: 'en-US' | 'zh-CN' = 'zh-CN'): RunContext {
   return {
     selection: { adapter, modelClass: 'sonnet' },
+    locale,
     concurrency: 4,
     maxRetries: 0,
     consensusSamples: 3,
@@ -211,6 +212,33 @@ describe('runPipeline', () => {
 
     expect(reduceCalled).toBe(false);
     expect(out.match(/【条目 \d+\/2:/g)).toHaveLength(2);
+  });
+
+  it('defaults to English labels and prompts with zero CJK when locale is omitted or en-US', async () => {
+    const seenPrompts: string[] = [];
+    const gw = mockGateway(async (prompt) => {
+      seenPrompts.push(prompt);
+      if (prompt.includes('Current item (2/2): boom')) {
+        throw new Error('CLI "claude" exited with code 1: kaboom');
+      }
+      return 'fine';
+    });
+    const node = pipelineNode({
+      items: JSON.stringify(['ok', 'boom']),
+      stages: [{ prompt: 'ONLY' }],
+    });
+    const out = await runPipeline(
+      { selection: { adapter: 'codex', modelClass: 'sonnet' }, concurrency: 4, maxRetries: 0, consensusSamples: 3, gateway: gw },
+      callbacks(),
+      node,
+      EMPTY_GRAPH,
+      new Map(),
+    );
+    expect(out).toContain('[Item 1/2: ok]');
+    expect(out).toContain('(Failed: CLI "claude" exited with code 1: kaboom)');
+    expect(out).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(seenPrompts.join('\n')).toContain('Current item (2/2): boom');
+    expect(seenPrompts.join('\n')).not.toContain('当前条目');
   });
 
   it('caps fan-out width at the ceiling and logs the dropped items', async () => {

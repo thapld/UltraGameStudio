@@ -70,6 +70,8 @@ import {
   ensureFreeProxy,
   exportFreeChannelsConfig,
   freeChannelById,
+  freeChannelDisplayLabel,
+  freeChannelDisplayNote,
   freeChannelReady,
   freeChannelSelection,
   getFreeChannelKey,
@@ -278,6 +280,9 @@ import {
   loadMusicGenerationSettings,
   musicProviders,
   musicProviderBaseUrl,
+  musicProviderDisplayKeyLabel,
+  musicProviderDisplayLabel,
+  musicProviderDisplayNote,
   musicProviderModel,
   musicProviderReady,
   saveMusicGenerationSettings,
@@ -293,6 +298,10 @@ import {
   saveVideoGenerationSettings,
   videoProviders,
   videoProviderBaseUrl,
+  videoProviderDisplayEndpointPlaceholder,
+  videoProviderDisplayKeyLabel,
+  videoProviderDisplayLabel,
+  videoProviderDisplayNote,
   videoProviderModel,
   videoProviderReady,
   type CustomVideoProviderDefinition,
@@ -303,6 +312,9 @@ import {
 } from '@/lib/videoGeneration';
 import {
   animationProviderBaseUrl,
+  animationProviderDisplayEndpointPlaceholder,
+  animationProviderDisplayLabel,
+  animationProviderDisplayNote,
   animationProviderModel,
   animationProviderReady,
   animationProviders,
@@ -318,6 +330,8 @@ import {
   saveWorldModelGenerationSettings,
   worldModelProviders,
   worldModelProviderBaseUrl,
+  worldModelProviderDisplayLabel,
+  worldModelProviderDisplayNote,
   worldModelProviderModel,
   worldModelProviderReady,
   type WorldModelGenerationSettings,
@@ -330,6 +344,11 @@ import {
   saveSpeechGenerationSettings,
   speechProviders,
   speechProviderBaseUrl,
+  speechProviderDisplayAccountIdLabel,
+  speechProviderDisplayDefaultVoicePlaceholder,
+  speechProviderDisplayKeyLabel,
+  speechProviderDisplayLabel,
+  speechProviderDisplayNote,
   speechProviderModel,
   speechProviderVoice,
   speechProviderReady,
@@ -354,11 +373,18 @@ import {
   saveThreeDGenerationSettings,
   threeDRiggingProviderBaseUrl,
   threeDRiggingProviderCommand,
+  threeDRiggingProviderDisplayCommandPlaceholder,
+  threeDRiggingProviderDisplayEndpointPlaceholder,
+  threeDRiggingProviderDisplayKeyPlaceholder,
+  threeDRiggingProviderDisplayLabel,
+  threeDRiggingProviderDisplayNote,
   threeDRiggingProviderModel,
   threeDRiggingProviderReady,
   threeDRiggingInheritedKey,
   threeDProviderBaseUrl,
   threeDProviderById,
+  threeDProviderDisplayLabel,
+  threeDProviderDisplayNote,
   threeDProviderModel,
   threeDProviders,
   threeDProviderReady,
@@ -384,6 +410,8 @@ import {
 import {
   localizedGameExpertName,
   localizedGameExpertGroup,
+  localizedGameExpertRole,
+  localizedGameExpertSummary,
   localizedGameGroupLabel,
 } from '@/lib/gameExpertI18n';
 import {
@@ -436,6 +464,8 @@ import {
   uiDesignChannelById,
   uiDesignChannelCategoryLabel,
   uiDesignChannelCommand,
+  uiDesignChannelDisplayDownloadLinks,
+  uiDesignChannelDisplayNote,
   uiDesignChannelExportFormat,
   uiDesignChannelReady,
   type UiDesignChannelCategory,
@@ -446,6 +476,10 @@ import {
 import {
   createCustomMeshLibraryId,
   meshLibraryCategoryLabel,
+  meshLibraryDisplayKeyLabel,
+  meshLibraryDisplayKeyPlaceholder,
+  meshLibraryDisplayLabel,
+  meshLibraryDisplayNote,
   meshLibraries,
   loadMeshLibrarySettings,
   meshLibraryReady,
@@ -460,6 +494,7 @@ import {
 import {
   CAPTURE_PERF_SKILLS,
   capturePerfCategoryLabel,
+  capturePerfSkillDisplaySummary,
   type CapturePerfSkillDefinition,
 } from '@/lib/capturePerfSkills';
 
@@ -2779,7 +2814,7 @@ function GlobalRunControls({
               : t(locale, 'settings.freeChannels.needsKey');
           return {
             id: freeChannelOptionId(channel.id),
-            label: channel.label,
+            label: freeChannelDisplayLabel(channel, locale),
             hint,
             group: t(locale, 'dock.channelGroupFree'),
           };
@@ -5629,7 +5664,7 @@ function ImageGenerationSettingsPanel({
       local: provider.local,
       defaultBaseUrl: provider.defaultBaseUrl ?? '',
       supportsBaseUrl: true,
-      endpointPlaceholder: provider.endpointPlaceholder,
+      endpointPlaceholder: imageProviderDisplayEndpointPlaceholder(provider, locale),
       credentialUrl: provider.credentialUrl,
       keyLabel: provider.keyLabel,
       keyPlaceholder: provider.keyPlaceholder,
@@ -6368,7 +6403,7 @@ function MusicGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: musicProviderDisplayLabel(provider, locale, settings),
     hint: `${musicProviderCategoryLabel(provider.category, locale)} · ${musicProviderStatusLabel(
       provider,
       settings,
@@ -6382,7 +6417,14 @@ function MusicGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${musicProviderDisplayLabel(provider, locale, settings)}`,
+            note: `${provider.note ?? ''} ${musicProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -6449,9 +6491,13 @@ function MusicGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: MusicProviderDefinition) => {
-    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
+    const baseName =
+      musicProviderDisplayLabel(provider, locale, settings).trim() ||
+      (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
-    const existing = new Set(providers.map((item) => item.label.trim()));
+    const existing = new Set(
+      providers.map((item) => musicProviderDisplayLabel(item, locale, settings).trim()),
+    );
     let candidate = `${baseName}${suffix}`;
     let i = 2;
     while (existing.has(candidate)) candidate = `${baseName}${suffix} ${i++}`;
@@ -6472,9 +6518,9 @@ function MusicGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: provider.endpointPlaceholder,
       credentialUrl: provider.credentialUrl,
-      keyLabel: provider.keyLabel,
+      keyLabel: musicProviderDisplayKeyLabel(provider, locale),
       keyPlaceholder: provider.keyPlaceholder,
-      note: provider.note,
+      note: musicProviderDisplayNote(provider, locale),
     };
     const next: MusicGenerationSettings = {
       ...settings,
@@ -6724,9 +6770,12 @@ function MusicProviderSettingsRow({
   onClone?: () => void;
   onRename?: (label: string) => void;
 }) {
+  const displayLabel = musicProviderDisplayLabel(provider, locale, settings);
+  const displayNote = musicProviderDisplayNote(provider, locale);
+  const displayKeyLabel = musicProviderDisplayKeyLabel(provider, locale);
   const [showKey, setShowKey] = useState(false);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [labelValue, setLabelValue] = useState(provider.label);
+  const [labelValue, setLabelValue] = useState(displayLabel);
   const [modelRefresh, setModelRefresh] = useState<{
     loading: boolean;
     error: string | null;
@@ -6860,7 +6909,7 @@ function MusicProviderSettingsRow({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur();
                   if (event.key === 'Escape') {
-                    setLabelValue(provider.label);
+                    setLabelValue(displayLabel);
                     setEditingLabel(false);
                   }
                 }}
@@ -6874,13 +6923,13 @@ function MusicProviderSettingsRow({
               <button
                 type="button"
                 onClick={() => {
-                  setLabelValue(provider.label);
+                  setLabelValue(displayLabel);
                   setEditingLabel(true);
                 }}
                 title={t(locale, 'settings.models.editTitle')}
                 className="group inline-flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-sm font-semibold text-fg transition-colors hover:bg-panel hover:text-accent"
               >
-                <span className="truncate">{provider.label}</span>
+                <span className="truncate">{displayLabel}</span>
                 <Pencil
                   size={12}
                   strokeWidth={2.2}
@@ -6888,7 +6937,7 @@ function MusicProviderSettingsRow({
                 />
               </button>
             ) : (
-              <span className="text-sm font-semibold text-fg">{provider.label}</span>
+              <span className="text-sm font-semibold text-fg">{displayLabel}</span>
             )}
             <span
               className={cn(
@@ -6905,7 +6954,7 @@ function MusicProviderSettingsRow({
             />
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {displayNote}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -6970,7 +7019,7 @@ function MusicProviderSettingsRow({
         {provider.needsKey && (
           <label className="block space-y-1">
             <span className="text-[11px] font-medium text-fg-dim">
-              {provider.keyLabel ?? t(locale, 'settings.models.apiKey')}
+              {displayKeyLabel ?? t(locale, 'settings.models.apiKey')}
             </span>
             <div className="relative">
               <input
@@ -7064,7 +7113,7 @@ function VideoGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: videoProviderDisplayLabel(provider, locale, settings),
     hint: `${videoProviderCategoryLabel(provider.category, locale)} · ${videoProviderStatusLabel(
       provider,
       settings,
@@ -7078,7 +7127,14 @@ function VideoGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${videoProviderDisplayLabel(provider, locale, settings)}`,
+            note: `${provider.note ?? ''} ${videoProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -7143,9 +7199,13 @@ function VideoGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: VideoProviderDefinition) => {
-    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
+    const baseName =
+      videoProviderDisplayLabel(provider, locale, settings).trim() ||
+      (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
-    const existing = new Set(providers.map((item) => item.label.trim()));
+    const existing = new Set(
+      providers.map((item) => videoProviderDisplayLabel(item, locale, settings).trim()),
+    );
     let candidate = `${baseName}${suffix}`;
     let i = 2;
     while (existing.has(candidate)) candidate = `${baseName}${suffix} ${i++}`;
@@ -7164,11 +7224,11 @@ function VideoGenerationSettingsPanel({
       local: provider.local,
       defaultBaseUrl: provider.defaultBaseUrl,
       supportsBaseUrl: true,
-      endpointPlaceholder: provider.endpointPlaceholder,
+      endpointPlaceholder: videoProviderDisplayEndpointPlaceholder(provider, locale),
       credentialUrl: provider.credentialUrl,
-      keyLabel: provider.keyLabel,
+      keyLabel: videoProviderDisplayKeyLabel(provider, locale),
       keyPlaceholder: provider.keyPlaceholder,
-      note: provider.note,
+      note: videoProviderDisplayNote(provider, locale),
     };
     const next: VideoGenerationSettings = {
       ...settings,
@@ -7379,7 +7439,7 @@ function AnimationGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: animationProviderDisplayLabel(provider, locale),
     hint: `${animationProviderCategoryLabel(provider.category, locale)} · ${animationProviderStatusLabel(
       provider,
       settings,
@@ -7393,7 +7453,14 @@ function AnimationGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${animationProviderDisplayLabel(provider, locale)}`,
+            note: `${provider.note ?? ''} ${animationProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -7624,14 +7691,16 @@ function AnimationProviderSettingsRow({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h5 className="text-sm font-semibold text-fg">{provider.label}</h5>
+            <h5 className="text-sm font-semibold text-fg">
+              {animationProviderDisplayLabel(provider, locale)}
+            </h5>
             <StatusBadge
               state={ready ? 'direct' : provider.needsKey || provider.local ? 'unavailable' : 'default'}
               label={animationProviderStatusLabel(provider, settings, locale)}
             />
           </div>
           <p className="mt-1 text-xs leading-relaxed text-fg-faint">
-            {provider.note}
+            {animationProviderDisplayNote(provider, locale)}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -7649,11 +7718,13 @@ function AnimationProviderSettingsRow({
       <div className="mt-3 grid gap-3">
         <div className="grid gap-2 text-[11px] text-fg-faint sm:grid-cols-2">
           <div>
-            {t(locale, 'settings.animationGeneration.targets')}：
+            {t(locale, 'settings.animationGeneration.targets')}
+            {locale === 'zh-CN' ? '：' : ': '}
             <span className="text-fg-dim">{provider.targets.join(', ')}</span>
           </div>
           <div>
-            {t(locale, 'settings.animationGeneration.formats')}：
+            {t(locale, 'settings.animationGeneration.formats')}
+            {locale === 'zh-CN' ? '：' : ': '}
             <span className="text-fg-dim">{provider.outputFormats.join(', ')}</span>
           </div>
         </div>
@@ -7677,7 +7748,10 @@ function AnimationProviderSettingsRow({
             <input
               type="text"
               value={baseUrl}
-              placeholder={provider.endpointPlaceholder || provider.defaultBaseUrl}
+              placeholder={
+                animationProviderDisplayEndpointPlaceholder(provider, locale) ||
+                provider.defaultBaseUrl
+              }
               onChange={(event) => patchBaseUrl(event.currentTarget.value)}
               className="h-9 rounded-md border border-border bg-bg px-2 text-sm text-fg outline-none transition-colors focus:border-accent"
             />
@@ -7736,7 +7810,7 @@ function WorldModelGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: worldModelProviderDisplayLabel(provider, locale),
     hint:
       (provider.category === 'commercial'
         ? t(locale, 'settings.worldModelGeneration.commercial')
@@ -7751,7 +7825,14 @@ function WorldModelGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? providers.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${worldModelProviderDisplayLabel(provider, locale)}`,
+            note: `${provider.note ?? ''} ${worldModelProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : providers;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -7885,9 +7966,11 @@ function WorldModelProviderSettingsRow({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-sm font-medium text-fg">
             <Globe size={13} className="shrink-0 text-accent" />
-            <span className="truncate">{provider.label}</span>
+            <span className="truncate">{worldModelProviderDisplayLabel(provider, locale)}</span>
           </div>
-          <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">{provider.note}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
+            {worldModelProviderDisplayNote(provider, locale)}
+          </p>
         </div>
         <StatusBadge
           state={ready ? 'direct' : 'default'}
@@ -8038,9 +8121,13 @@ function VideoProviderSettingsRow({
   onClone?: () => void;
   onRename?: (label: string) => void;
 }) {
+  const displayLabel = videoProviderDisplayLabel(provider, locale, settings);
+  const displayNote = videoProviderDisplayNote(provider, locale);
+  const displayKeyLabel = videoProviderDisplayKeyLabel(provider, locale);
+  const displayEndpointPlaceholder = videoProviderDisplayEndpointPlaceholder(provider, locale);
   const [showKey, setShowKey] = useState(false);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [labelValue, setLabelValue] = useState(provider.label);
+  const [labelValue, setLabelValue] = useState(displayLabel);
   const [modelRefresh, setModelRefresh] = useState<{
     loading: boolean;
     error: string | null;
@@ -8174,7 +8261,7 @@ function VideoProviderSettingsRow({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur();
                   if (event.key === 'Escape') {
-                    setLabelValue(provider.label);
+                    setLabelValue(displayLabel);
                     setEditingLabel(false);
                   }
                 }}
@@ -8188,13 +8275,13 @@ function VideoProviderSettingsRow({
               <button
                 type="button"
                 onClick={() => {
-                  setLabelValue(provider.label);
+                  setLabelValue(displayLabel);
                   setEditingLabel(true);
                 }}
                 title={t(locale, 'settings.models.editTitle')}
                 className="group inline-flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-sm font-semibold text-fg transition-colors hover:bg-panel hover:text-accent"
               >
-                <span className="truncate">{provider.label}</span>
+                <span className="truncate">{displayLabel}</span>
                 <Pencil
                   size={12}
                   strokeWidth={2.2}
@@ -8202,7 +8289,7 @@ function VideoProviderSettingsRow({
                 />
               </button>
             ) : (
-              <span className="text-sm font-semibold text-fg">{provider.label}</span>
+              <span className="text-sm font-semibold text-fg">{displayLabel}</span>
             )}
             <span
               className={cn(
@@ -8219,7 +8306,7 @@ function VideoProviderSettingsRow({
             />
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {displayNote}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -8274,7 +8361,7 @@ function VideoProviderSettingsRow({
               value={baseUrl}
               onChange={(event) => patchProvider({ baseUrl: event.target.value })}
               onKeyDown={stopSettingsInputKeyPropagation}
-              placeholder={effectiveBaseUrl || provider.endpointPlaceholder}
+              placeholder={effectiveBaseUrl || displayEndpointPlaceholder}
               autoComplete="off"
               spellCheck={false}
               className="w-full rounded-md border border-border bg-panel px-2.5 py-1.5 font-mono text-sm text-fg outline-none transition-colors focus:border-accent"
@@ -8285,7 +8372,7 @@ function VideoProviderSettingsRow({
         {provider.needsKey && (
           <label className="block space-y-1">
             <span className="text-[11px] font-medium text-fg-dim">
-              {provider.keyLabel ?? t(locale, 'settings.models.apiKey')}
+              {displayKeyLabel ?? t(locale, 'settings.models.apiKey')}
             </span>
             <div className="relative">
               <input
@@ -8380,7 +8467,7 @@ function SpeechGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: speechProviderDisplayLabel(provider, locale, settings),
     hint: `${speechProviderCategoryLabel(provider.category, locale)} · ${speechProviderStatusLabel(
       provider,
       settings,
@@ -8394,7 +8481,14 @@ function SpeechGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${speechProviderDisplayLabel(provider, locale, settings)}`,
+            note: `${provider.note ?? ''} ${speechProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -8469,9 +8563,13 @@ function SpeechGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: SpeechProviderDefinition) => {
-    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
+    const baseName =
+      speechProviderDisplayLabel(provider, locale, settings).trim() ||
+      (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
-    const existing = new Set(providers.map((item) => item.label.trim()));
+    const existing = new Set(
+      providers.map((item) => speechProviderDisplayLabel(item, locale, settings).trim()),
+    );
     let candidate = `${baseName}${suffix}`;
     let i = 2;
     while (existing.has(candidate)) candidate = `${baseName}${suffix} ${i++}`;
@@ -8495,11 +8593,11 @@ function SpeechGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: provider.endpointPlaceholder,
       credentialUrl: provider.credentialUrl,
-      keyLabel: provider.keyLabel,
+      keyLabel: speechProviderDisplayKeyLabel(provider, locale),
       keyPlaceholder: provider.keyPlaceholder,
-      accountIdLabel: provider.accountIdLabel,
+      accountIdLabel: speechProviderDisplayAccountIdLabel(provider, locale),
       accountIdPlaceholder: provider.accountIdPlaceholder,
-      note: provider.note,
+      note: speechProviderDisplayNote(provider, locale),
     };
     const next: SpeechGenerationSettings = {
       ...settings,
@@ -8755,9 +8853,14 @@ function SpeechProviderSettingsRow({
   onClone?: () => void;
   onRename?: (label: string) => void;
 }) {
+  const displayLabel = speechProviderDisplayLabel(provider, locale, settings);
+  const displayNote = speechProviderDisplayNote(provider, locale);
+  const displayKeyLabel = speechProviderDisplayKeyLabel(provider, locale);
+  const displayAccountIdLabel = speechProviderDisplayAccountIdLabel(provider, locale);
+  const displayVoicePlaceholder = speechProviderDisplayDefaultVoicePlaceholder(provider, locale);
   const [showKey, setShowKey] = useState(false);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [labelValue, setLabelValue] = useState(provider.label);
+  const [labelValue, setLabelValue] = useState(displayLabel);
   const [modelRefresh, setModelRefresh] = useState<{
     loading: boolean;
     error: string | null;
@@ -8918,7 +9021,7 @@ function SpeechProviderSettingsRow({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur();
                   if (event.key === 'Escape') {
-                    setLabelValue(provider.label);
+                    setLabelValue(displayLabel);
                     setEditingLabel(false);
                   }
                 }}
@@ -8932,13 +9035,13 @@ function SpeechProviderSettingsRow({
               <button
                 type="button"
                 onClick={() => {
-                  setLabelValue(provider.label);
+                  setLabelValue(displayLabel);
                   setEditingLabel(true);
                 }}
                 title={t(locale, 'settings.models.editTitle')}
                 className="group inline-flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-sm font-semibold text-fg transition-colors hover:bg-panel hover:text-accent"
               >
-                <span className="truncate">{provider.label}</span>
+                <span className="truncate">{displayLabel}</span>
                 <Pencil
                   size={12}
                   strokeWidth={2.2}
@@ -8946,7 +9049,7 @@ function SpeechProviderSettingsRow({
                 />
               </button>
             ) : (
-              <span className="text-sm font-semibold text-fg">{provider.label}</span>
+              <span className="text-sm font-semibold text-fg">{displayLabel}</span>
             )}
             <span
               className={cn(
@@ -8963,7 +9066,7 @@ function SpeechProviderSettingsRow({
             />
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {displayNote}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -9030,7 +9133,7 @@ function SpeechProviderSettingsRow({
         {provider.needsKey && (
           <label className="block space-y-1">
             <span className="text-[11px] font-medium text-fg-dim">
-              {provider.keyLabel ?? t(locale, 'settings.models.apiKey')}
+              {displayKeyLabel ?? t(locale, 'settings.models.apiKey')}
             </span>
             <div className="relative">
               <input
@@ -9077,7 +9180,7 @@ function SpeechProviderSettingsRow({
         {provider.needsAccountId && (
           <label className="block space-y-1">
             <span className="text-[11px] font-medium text-fg-dim">
-              {provider.accountIdLabel ??
+              {displayAccountIdLabel ??
                 t(locale, 'settings.speechGeneration.accountIdLabel')}
             </span>
             <input
@@ -9102,7 +9205,7 @@ function SpeechProviderSettingsRow({
             value={voice}
             onChange={(event) => patchProvider({ voice: event.target.value })}
             onKeyDown={stopSettingsInputKeyPropagation}
-            placeholder={provider.defaultVoice || 'voice id'}
+            placeholder={displayVoicePlaceholder}
             autoComplete="off"
             spellCheck={false}
             list={`speech-voices-${provider.id}`}
@@ -9697,7 +9800,7 @@ function UiDesignChannelCard({
   const KeyIcon = showKey ? EyeOff : Eye;
   const externalLinks =
     channel.downloadLinks && channel.downloadLinks.length > 0
-      ? channel.downloadLinks
+      ? uiDesignChannelDisplayDownloadLinks(channel.downloadLinks, locale)
       : channel.credentialUrl
         ? [
             {
@@ -9786,7 +9889,7 @@ function UiDesignChannelCard({
             ) : null}
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {channel.note}
+            {uiDesignChannelDisplayNote(channel, locale)}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -9957,7 +10060,7 @@ function MeshLibrarySettingsPanel({
   const filteredRepository = libraries.filter((library) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return `${library.label} ${library.note} ${library.category} ${library.searchKind}`
+    return `${library.label} ${meshLibraryDisplayLabel(library, locale)} ${library.note} ${meshLibraryDisplayNote(library, locale)} ${library.category} ${library.searchKind}`
       .toLowerCase()
       .includes(q);
   });
@@ -10228,8 +10331,12 @@ function MeshLibraryCard({
   onRename?: (label: string) => void;
   onDelete?: () => void;
 }) {
+  const displayLabel = meshLibraryDisplayLabel(library, locale);
+  const displayNote = meshLibraryDisplayNote(library, locale);
+  const displayKeyLabel = meshLibraryDisplayKeyLabel(library, locale);
+  const displayKeyPlaceholder = meshLibraryDisplayKeyPlaceholder(library, locale);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [labelValue, setLabelValue] = useState(library.label);
+  const [labelValue, setLabelValue] = useState(displayLabel);
   const enabled = settings.enabledIds.includes(library.id);
   const ready = meshLibraryReady(library.id, settings);
   const usability = meshLibraryUsability(library.id, settings);
@@ -10269,7 +10376,7 @@ function MeshLibraryCard({
                     setEditingLabel(false);
                   } else if (event.key === 'Escape') {
                     event.preventDefault();
-                    setLabelValue(library.label);
+                    setLabelValue(displayLabel);
                     setEditingLabel(false);
                   }
                 }}
@@ -10285,14 +10392,14 @@ function MeshLibraryCard({
                   <button
                     type="button"
                     onClick={() => {
-                      setLabelValue(library.label);
+                      setLabelValue(displayLabel);
                       setEditingLabel(true);
                     }}
                     title={locale === 'zh-CN' ? '重命名' : 'Rename'}
                     className="group inline-flex min-w-0 items-center gap-1 rounded text-left"
                   >
                     <span className="truncate text-sm font-semibold text-fg">
-                      {library.label}
+                      {displayLabel}
                     </span>
                     <Pencil
                       size={12}
@@ -10301,7 +10408,7 @@ function MeshLibraryCard({
                   </button>
                 ) : (
                   <span className="truncate text-sm font-semibold text-fg">
-                    {library.label}
+                    {displayLabel}
                   </span>
                 )}
                 <GenerationProviderSourceBadge
@@ -10315,7 +10422,7 @@ function MeshLibraryCard({
             )}
           </div>
           <span className="mt-1 block max-h-12 overflow-hidden text-xs leading-snug text-fg-faint">
-            {library.note}
+            {displayNote}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -10402,13 +10509,13 @@ function MeshLibraryCard({
       {(library.needsKey || library.keyLabel) && (
         <label className="grid gap-1">
           <span className="text-[11px] font-semibold text-fg-dim">
-            {library.keyLabel ?? 'API Key'}
+            {displayKeyLabel ?? 'API Key'}
           </span>
           <input
             type="password"
             value={keyValue}
             placeholder={
-              library.keyPlaceholder ??
+              displayKeyPlaceholder ??
               (locale === 'zh-CN' ? '粘贴 API Key / Token' : 'Paste API key / token')
             }
             onChange={(event) => onKeyChange(event.currentTarget.value)}
@@ -10817,7 +10924,7 @@ export function ThreeDGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: threeDProviderDisplayLabel(provider, locale, settings),
     hint: `${threeDProviderCategoryLabel(provider.category, locale)} · ${threeDProviderStatusLabel(
       provider,
       settings,
@@ -10831,7 +10938,14 @@ export function ThreeDGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${threeDProviderDisplayLabel(provider, locale, settings)}`,
+            note: `${provider.note ?? ''} ${threeDProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -10892,9 +11006,13 @@ export function ThreeDGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: ThreeDProviderDefinition) => {
-    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
+    const baseName =
+      threeDProviderDisplayLabel(provider, locale, settings).trim() ||
+      (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
-    const existing = new Set(providers.map((item) => item.label.trim()));
+    const existing = new Set(
+      providers.map((item) => threeDProviderDisplayLabel(item, locale, settings).trim()),
+    );
     let candidate = `${baseName}${suffix}`;
     let i = 2;
     while (existing.has(candidate)) candidate = `${baseName}${suffix} ${i++}`;
@@ -10917,7 +11035,7 @@ export function ThreeDGenerationSettingsPanel({
       credentialUrl: provider.credentialUrl,
       keyLabel: provider.keyLabel,
       keyPlaceholder: provider.keyPlaceholder,
-      note: provider.note,
+      note: threeDProviderDisplayNote(provider, locale),
     };
     const next: ThreeDGenerationSettings = {
       ...settings,
@@ -11182,9 +11300,11 @@ function ThreeDProviderSettingsRow({
   onClone?: () => void;
   onRename?: (label: string) => void;
 }) {
+  const displayLabel = threeDProviderDisplayLabel(provider, locale, settings);
+  const displayNote = threeDProviderDisplayNote(provider, locale);
   const [showKey, setShowKey] = useState(false);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [labelValue, setLabelValue] = useState(provider.label);
+  const [labelValue, setLabelValue] = useState(displayLabel);
   const keyProviderId = provider.keyProviderId ?? provider.id;
   const keyValue = settings.providerKeys[keyProviderId] ?? '';
   const baseUrl = settings.providerBaseUrls[provider.id] ?? '';
@@ -11249,7 +11369,7 @@ function ThreeDProviderSettingsRow({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur();
                   if (event.key === 'Escape') {
-                    setLabelValue(provider.label);
+                    setLabelValue(displayLabel);
                     setEditingLabel(false);
                   }
                 }}
@@ -11263,13 +11383,13 @@ function ThreeDProviderSettingsRow({
               <button
                 type="button"
                 onClick={() => {
-                  setLabelValue(provider.label);
+                  setLabelValue(displayLabel);
                   setEditingLabel(true);
                 }}
                 title={t(locale, 'settings.models.editTitle')}
                 className="group inline-flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-sm font-semibold text-fg transition-colors hover:bg-panel hover:text-accent"
               >
-                <span className="truncate">{provider.label}</span>
+                <span className="truncate">{displayLabel}</span>
                 <Pencil
                   size={12}
                   strokeWidth={2.2}
@@ -11277,7 +11397,7 @@ function ThreeDProviderSettingsRow({
                 />
               </button>
             ) : (
-              <span className="text-sm font-semibold text-fg">{provider.label}</span>
+              <span className="text-sm font-semibold text-fg">{displayLabel}</span>
             )}
             <span
               className={cn(
@@ -11294,7 +11414,7 @@ function ThreeDProviderSettingsRow({
             />
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {displayNote}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -11459,7 +11579,7 @@ export function RiggingSettingsPanel({
   );
   const providerOptions = riggingProviders.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: threeDRiggingProviderDisplayLabel(provider, locale),
     hint: `${riggingProviderCategoryLabel(provider.category, locale)} · ${riggingProviderStatusLabel(
       provider,
       settings,
@@ -11473,7 +11593,14 @@ export function RiggingSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${threeDRiggingProviderDisplayLabel(provider, locale)}`,
+            note: `${provider.note ?? ''} ${threeDRiggingProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -11689,7 +11816,11 @@ function RiggingProviderSettingsRow({
   const keyValue = settings.rigging.providerKeys[provider.id] ?? '';
   const inherited = threeDRiggingInheritedKey(provider.id, settings);
   const inheritedSourceLabel = inherited
-    ? threeDProviderById(inherited.sourceProviderId).label
+    ? threeDProviderDisplayLabel(
+        threeDProviderById(inherited.sourceProviderId),
+        locale,
+        settings,
+      )
     : '';
   const baseUrl = settings.rigging.providerBaseUrls[provider.id] ?? '';
   const command = settings.rigging.providerCommands[provider.id] ?? '';
@@ -11752,7 +11883,9 @@ function RiggingProviderSettingsRow({
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-fg">{provider.label}</span>
+            <span className="text-sm font-semibold text-fg">
+              {threeDRiggingProviderDisplayLabel(provider, locale)}
+            </span>
             <span
               className={cn(
                 'inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium',
@@ -11767,7 +11900,7 @@ function RiggingProviderSettingsRow({
             />
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {threeDRiggingProviderDisplayNote(provider, locale)}
           </p>
           <p className="mt-1 text-[10px] leading-relaxed text-fg-faint">
             {provider.targets.join(' / ')} · {provider.supportedFormats.map((item) => item.toUpperCase()).join(' / ')}
@@ -11797,7 +11930,7 @@ function RiggingProviderSettingsRow({
               onChange={(event) => patchProvider({ baseUrl: event.target.value })}
               placeholder={
                 threeDRiggingProviderBaseUrl(provider.id, settings) ||
-                provider.endpointPlaceholder
+                threeDRiggingProviderDisplayEndpointPlaceholder(provider, locale)
               }
               autoComplete="off"
               spellCheck={false}
@@ -11819,7 +11952,7 @@ function RiggingProviderSettingsRow({
                 placeholder={
                   inherited
                     ? t(locale, 'settings.rigging.inheritedPlaceholder')
-                    : provider.keyPlaceholder ?? 'sk-...'
+                    : threeDRiggingProviderDisplayKeyPlaceholder(provider, locale) ?? 'sk-...'
                 }
                 autoComplete="off"
                 spellCheck={false}
@@ -11895,7 +12028,7 @@ function RiggingProviderSettingsRow({
               onChange={(event) => patchProvider({ command: event.target.value })}
               placeholder={
                 threeDRiggingProviderCommand(provider.id, settings) ||
-                provider.commandPlaceholder
+                threeDRiggingProviderDisplayCommandPlaceholder(provider, locale)
               }
               autoComplete="off"
               spellCheck={false}
@@ -12158,7 +12291,7 @@ function CapturePerfSkillCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
-              {capturePerfCategoryLabel(definition.category)}
+              {capturePerfCategoryLabel(definition.category, locale)}
             </span>
             <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-fg-faint">
               {/^\d/.test(definition.version)
@@ -12174,7 +12307,7 @@ function CapturePerfSkillCard({
           </div>
           <h4 className="mt-2 text-sm font-semibold text-fg">{definition.title}</h4>
           <p className="mt-1 text-xs leading-relaxed text-fg-faint">
-            {definition.summary}
+            {capturePerfSkillDisplaySummary(definition, locale)}
           </p>
         </div>
       </div>
@@ -12495,7 +12628,9 @@ function FreeChannelsSettings({ locale }: { locale: Locale }) {
         const haystack = [
           channel.id,
           channel.label,
+          freeChannelDisplayLabel(channel, locale),
           channel.note ?? '',
+          freeChannelDisplayNote(channel, locale) ?? '',
           channel.transport,
           channel.upstreamBaseUrl,
           channel.defaultModel,
@@ -12905,7 +13040,9 @@ function FreeChannelRow({
       style={{ backgroundColor: CHANNEL_CARD_TINT_FREE }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-fg">{channel.label}</span>
+        <span className="text-sm font-medium text-fg">
+          {freeChannelDisplayLabel(channel, locale)}
+        </span>
         <span
           title={status.title}
           className={cn(
@@ -13047,7 +13184,7 @@ function FreeChannelRow({
 
       {channel.note && (
         <p className="text-[11px] leading-relaxed text-fg-faint">
-          {channel.note}
+          {freeChannelDisplayNote(channel, locale)}
         </p>
       )}
     </div>
@@ -13107,13 +13244,16 @@ function uniqueGameExpertId(base: string, catalog: readonly GameExpertDefinition
   return `${slug}-${index}`;
 }
 
-function expertToDraft(expert: GameExpertDefinition): GameExpertEditorDraft {
+function expertToDraft(
+  expert: GameExpertDefinition,
+  locale: Locale = DEFAULT_LOCALE,
+): GameExpertEditorDraft {
   return {
     id: expert.id,
     name: expert.name,
     group: expert.group,
-    summary: expert.summary,
-    role: expert.role,
+    summary: localizedGameExpertSummary(expert, locale),
+    role: localizedGameExpertRole(expert, locale),
     triggersText: expert.triggers.join('\n'),
     guidanceText: expert.guidance.join('\n'),
     boundariesText: expert.boundaries.join('\n'),
@@ -13492,7 +13632,9 @@ export function GameExpertSettingsPanel({
                         )}
                       </span>
                       <span className="mt-1 block text-xs leading-relaxed text-fg-faint">
-                        {expert.summary}
+                        {isCustom
+                          ? expert.summary
+                          : localizedGameExpertSummary(expert, locale)}
                       </span>
                     </span>
                   </button>
@@ -13502,7 +13644,7 @@ export function GameExpertSettingsPanel({
                       title={t(locale, 'settings.gameExperts.edit')}
                       aria-label={t(locale, 'settings.gameExperts.edit')}
                       onClick={() => {
-                        setDraft(expertToDraft(expert));
+                        setDraft(expertToDraft(expert, locale));
                         setFormError(null);
                       }}
                       className="flex h-7 w-7 items-center justify-center rounded border border-border bg-bg text-fg-faint transition-colors hover:border-accent hover:text-fg"

@@ -24,6 +24,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { isAbsolute as isWinAbsolute } from 'node:path/win32';
 import type { DynamicObjectiveCheck } from '../../src/runtime/dynamicHarness';
 import { errMsg } from '../utils/fs';
+import { cliText } from '../lib/locale';
 
 export interface ObjectiveCheckResult {
   kind: DynamicObjectiveCheck['kind'];
@@ -87,7 +88,10 @@ async function runOne(
         ...base,
         target: command,
         status: 'skipped',
-        detail: '命令类检查默认不自动执行（加 --auto-verify 才运行）。',
+        detail: cliText(
+          'Command checks do not run automatically by default (pass --auto-verify to run).',
+          '命令类检查默认不自动执行（加 --auto-verify 才运行）。',
+        ),
       };
     }
     return runCommandCheck(command, cwd, base);
@@ -96,30 +100,79 @@ async function runOne(
   const rawPath = (check.path ?? '').trim();
   const resolved = resolveWithin(cwd, rawPath);
   if (!resolved) {
-    return { ...base, target: rawPath, status: 'fail', detail: '路径超出工作目录或为空，已拒绝检查。' };
+    return {
+      ...base,
+      target: rawPath,
+      status: 'fail',
+      detail: cliText(
+        'Path escapes the working directory or is empty; check rejected.',
+        '路径超出工作目录或为空，已拒绝检查。',
+      ),
+    };
   }
   if (!existsSync(resolved)) {
-    return { ...base, target: rawPath, status: 'fail', detail: '路径不存在。' };
+    return {
+      ...base,
+      target: rawPath,
+      status: 'fail',
+      detail: cliText('Path does not exist.', '路径不存在。'),
+    };
   }
   if (check.kind === 'file-exists') {
-    return { ...base, target: rawPath, status: 'pass', detail: '路径存在。' };
+    return {
+      ...base,
+      target: rawPath,
+      status: 'pass',
+      detail: cliText('Path exists.', '路径存在。'),
+    };
   }
   // file-contains
   const needle = check.contains ?? '';
   try {
     const stat = statSync(resolved);
     if (!stat.isFile()) {
-      return { ...base, target: rawPath, status: 'fail', detail: '目标不是文件，无法做内容匹配。' };
+      return {
+        ...base,
+        target: rawPath,
+        status: 'fail',
+        detail: cliText(
+          'Target is not a file; cannot check contents.',
+          '目标不是文件，无法做内容匹配。',
+        ),
+      };
     }
     if (stat.size > MAX_FILE_BYTES) {
-      return { ...base, target: rawPath, status: 'fail', detail: `文件过大（>${MAX_FILE_BYTES} 字节），跳过内容匹配。` };
+      return {
+        ...base,
+        target: rawPath,
+        status: 'fail',
+        detail: cliText(
+          `File too large (>${MAX_FILE_BYTES} bytes); skipped content match.`,
+          `文件过大（>${MAX_FILE_BYTES} 字节），跳过内容匹配。`,
+        ),
+      };
     }
     const content = readFileSync(resolved, 'utf8');
     return content.includes(needle)
-      ? { ...base, target: `${rawPath} ∋ "${clip(needle)}"`, status: 'pass', detail: '文件包含目标字符串。' }
-      : { ...base, target: `${rawPath} ∋ "${clip(needle)}"`, status: 'fail', detail: '文件不包含目标字符串。' };
+      ? {
+          ...base,
+          target: `${rawPath} ∋ "${clip(needle)}"`,
+          status: 'pass',
+          detail: cliText('File contains target string.', '文件包含目标字符串。'),
+        }
+      : {
+          ...base,
+          target: `${rawPath} ∋ "${clip(needle)}"`,
+          status: 'fail',
+          detail: cliText('File does not contain target string.', '文件不包含目标字符串。'),
+        };
   } catch (err) {
-    return { ...base, target: rawPath, status: 'fail', detail: `读取失败：${errMsg(err)}` };
+    return {
+      ...base,
+      target: rawPath,
+      status: 'fail',
+      detail: cliText(`Read failed: ${errMsg(err)}`, `读取失败：${errMsg(err)}`),
+    };
   }
 }
 
@@ -129,7 +182,12 @@ function runCommandCheck(
   base: { kind: DynamicObjectiveCheck['kind']; description?: string },
 ): Promise<ObjectiveCheckResult> {
   if (!command) {
-    return Promise.resolve({ ...base, target: '', status: 'fail', detail: '命令为空。' });
+    return Promise.resolve({
+      ...base,
+      target: '',
+      status: 'fail',
+      detail: cliText('Command is empty.', '命令为空。'),
+    });
   }
   return new Promise((resolveResult) => {
     const child = spawn(command, {
@@ -144,7 +202,12 @@ function runCommandCheck(
       stderr += String(chunk);
     });
     child.on('error', (err) => {
-      resolveResult({ ...base, target: command, status: 'fail', detail: `spawn 失败：${errMsg(err)}` });
+      resolveResult({
+        ...base,
+        target: command,
+        status: 'fail',
+        detail: cliText(`spawn failed: ${errMsg(err)}`, `spawn 失败：${errMsg(err)}`),
+      });
     });
     child.on('close', (code) => {
       resolveResult(

@@ -6,8 +6,8 @@
  * intermediate steps reused internally here.
  *
  * Two forms:
- *   1. generate:  ugs gen "<自然语言需求>" -o flow.js   (or: ugs gen "<需求>" flow.js)
- *   2. modify:    ugs gen flow.js "<修改意图>"
+ *   1. generate:  ugs gen "<natural language request>" -o flow.js   (or: ugs gen "<request>" flow.js)
+ *   2. modify:    ugs gen flow.js "<modification intent>"
  *
  * Zero-config credentials: gen drives the **local `claude` CLI login state**
  * (same path as `ugs run`), never ANTHROPIC_API_KEY. It assembles
@@ -36,6 +36,7 @@ import { spawnCliAgent } from '../io/cli-spawn';
 import { isCliAvailable } from '../io/which-cli';
 import { CliError, errMsg, readInput, writeOutput } from '../utils/fs';
 import { c, type GlobalOptions } from '../utils/format';
+import { cliText } from '../lib/locale';
 
 export interface GenOptions extends GlobalOptions {
   /** Output path for the generated/modified .js script. */
@@ -71,7 +72,10 @@ function resolveArgs(
     const request = (arg2 ?? '').trim();
     if (!request) {
       throw new CliError(
-        '修改已有脚本需要提供修改意图：ugs gen <flow.js> "<修改意图>"',
+        cliText(
+          'Modifying an existing script requires a modification intent: ugs gen <flow.js> "<intent>"',
+          '修改已有脚本需要提供修改意图：ugs gen <flow.js> "<修改意图>"',
+        ),
         1,
       );
     }
@@ -80,12 +84,21 @@ function resolveArgs(
   // generate
   const request = arg1.trim();
   if (!request) {
-    throw new CliError('请提供自然语言需求：ugs gen "<需求>" -o flow.js', 1);
+    throw new CliError(
+      cliText(
+        'Please provide a natural-language request: ugs gen "<request>" -o flow.js',
+        '请提供自然语言需求：ugs gen "<需求>" -o flow.js',
+      ),
+      1,
+    );
   }
   const output = (opts.output ?? arg2 ?? '').trim();
   if (!output) {
     throw new CliError(
-      '请用 -o 指定输出脚本路径：ugs gen "<需求>" -o flow.js',
+      cliText(
+        'Please specify an output script path with -o: ugs gen "<request>" -o flow.js',
+        '请用 -o 指定输出脚本路径：ugs gen "<需求>" -o flow.js',
+      ),
       1,
     );
   }
@@ -100,12 +113,12 @@ function buildSystem(): string {
 /** Build the user turn: current IRGraph + the user's request. */
 function buildUserContent(currentGraph: IRGraph, request: string): string {
   return [
-    '当前 workflow 蓝图(IRGraph JSON)：',
+    cliText('Current workflow blueprint (IRGraph JSON):', '当前 workflow 蓝图(IRGraph JSON)：'),
     '```json',
     JSON.stringify(currentGraph, null, 2),
     '```',
     '',
-    '用户需求：',
+    cliText('User request:', '用户需求：'),
     request,
   ].join('\n');
 }
@@ -165,8 +178,12 @@ export async function runGen(
   // NOT an API key. A missing CLI is a configuration error (exit 4).
   if (!isCliAvailable(adapter, { cliCommand: opts.cliCommand })) {
     throw new CliError(
-      `未找到可用的 "${adapter}" CLI。ugs gen 复用本地 claude CLI 登录态（无需 API key）：` +
-        '请先安装 claude CLI 并完成登录（claude login），或用 UGS_CLAUDE_PATH 指定其路径。',
+      cliText(
+        `No available "${adapter}" CLI found. ugs gen reuses the local claude CLI login state (no API key needed): ` +
+          'install claude CLI and sign in (`claude login`), or specify its path via UGS_CLAUDE_PATH.',
+        `未找到可用的 "${adapter}" CLI。ugs gen 复用本地 claude CLI 登录态（无需 API key）：` +
+          '请先安装 claude CLI 并完成登录（claude login），或用 UGS_CLAUDE_PATH 指定其路径。',
+      ),
       4,
     );
   }
@@ -181,20 +198,25 @@ export async function runGen(
       currentGraph = parseClaudeScript(text);
     } catch (err) {
       throw new CliError(
-        `无法解析脚本 ${resolved.scriptPath}：${errMsg(err)}`,
+        cliText(
+          `Unable to parse script ${resolved.scriptPath}: ${errMsg(err)}`,
+          `无法解析脚本 ${resolved.scriptPath}：${errMsg(err)}`,
+        ),
         2,
       );
     }
     outputPath = resolved.scriptPath;
     request = resolved.request;
     if (!quiet) {
-      process.stderr.write(c.dim(`正在修改 ${resolved.scriptPath} …\n`));
+      process.stderr.write(
+        c.dim(cliText(`Modifying ${resolved.scriptPath} …\n`, `正在修改 ${resolved.scriptPath} …\n`)),
+      );
     }
   } else {
     currentGraph = defaultBlueprint();
     outputPath = resolved.output;
     request = resolved.request;
-    if (!quiet) process.stderr.write(c.dim('正在生成 workflow …\n'));
+    if (!quiet) process.stderr.write(c.dim(cliText('Generating workflow …\n', '正在生成 workflow …\n')));
   }
 
   const system = buildSystem();
@@ -205,7 +227,10 @@ export async function runGen(
   try {
     reply = await callModel(system, userContent, opts, quiet);
   } catch (err) {
-    throw new CliError(`调用 claude CLI 失败：${errMsg(err)}`, 4);
+    throw new CliError(
+      cliText(`Failed to invoke claude CLI: ${errMsg(err)}`, `调用 claude CLI 失败：${errMsg(err)}`),
+      4,
+    );
   }
 
   let newIr = parseReplyGraph(reply);
@@ -215,21 +240,35 @@ export async function runGen(
   if (!newIr) {
     if (!quiet) {
       process.stderr.write(
-        c.warn('\n上一轮未返回可解析蓝图，正在重试…\n'),
+        c.warn(
+          cliText(
+            '\nPrevious turn did not return a parseable blueprint; retrying…\n',
+            '\n上一轮未返回可解析蓝图，正在重试…\n',
+          ),
+        ),
       );
     }
     const retrySystem = system + strictBlueprintRetryAppendix(reply);
     try {
       reply = await callModel(retrySystem, userContent, opts, quiet);
     } catch (err) {
-      throw new CliError(`调用 claude CLI 失败（重试）：${errMsg(err)}`, 4);
+      throw new CliError(
+        cliText(
+          `Failed to invoke claude CLI (retry): ${errMsg(err)}`,
+          `调用 claude CLI 失败（重试）：${errMsg(err)}`,
+        ),
+        4,
+      );
     }
     newIr = parseReplyGraph(reply);
   }
 
   if (!newIr) {
     throw new CliError(
-      '模型未返回可解析的 workflow 蓝图（重试后仍失败）。请调整需求描述后重试。',
+      cliText(
+        'Model did not return a parseable workflow blueprint (failed after retry). Refine the request and try again.',
+        '模型未返回可解析的 workflow 蓝图（重试后仍失败）。请调整需求描述后重试。',
+      ),
       1,
     );
   }
@@ -241,17 +280,28 @@ export async function runGen(
   try {
     script = emitClaudeScript(merged);
   } catch (err) {
-    throw new CliError(`生成脚本失败：${errMsg(err)}`, 1);
+    throw new CliError(
+      cliText(`Failed to emit script: ${errMsg(err)}`, `生成脚本失败：${errMsg(err)}`),
+      1,
+    );
   }
 
   writeOutput(script, outputPath);
 
   const nodeCount = merged.nodes.length;
   const edgeCount = merged.edges.length;
-  const verb = resolved.mode === 'modify' ? '已更新' : '已生成';
+  const verb =
+    resolved.mode === 'modify'
+      ? cliText('Updated', '已更新')
+      : cliText('Generated', '已生成');
   if (!quiet) {
     process.stderr.write(
-      c.ok(`\n✓ ${verb} ${outputPath}（${nodeCount} 节点 / ${edgeCount} 边）\n`),
+      c.ok(
+        cliText(
+          `\n✓ ${verb} ${outputPath} (${nodeCount} nodes / ${edgeCount} edges)\n`,
+          `\n✓ ${verb} ${outputPath}（${nodeCount} 节点 / ${edgeCount} 边）\n`,
+        ),
+      ),
     );
   }
 

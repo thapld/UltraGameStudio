@@ -3,7 +3,7 @@
  * Focus: the gate-vs-truth four-quadrant classification, rework-round counting,
  * and that observability flags pass through. No filesystem / runtime.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { DynamicVerdict } from '../../src/runtime/dynamicHarness';
 import type { NodeRunResult } from '../../src/runtime';
 import { buildRunSummary, classifyGate, nodeRole } from './studioSummary';
@@ -195,7 +195,24 @@ describe('buildRunSummary', () => {
 });
 
 describe('nodeRole', () => {
-  it('maps known harness node ids to roles', () => {
+  const prevLocale = process.env.UGS_LOCALE;
+
+  afterEach(() => {
+    if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+    else process.env.UGS_LOCALE = prevLocale;
+  });
+
+  it('maps known harness node ids to English roles by default', () => {
+    delete process.env.UGS_LOCALE;
+    expect(nodeRole('n_ledger')).toBe('Task ledger');
+    expect(nodeRole('n_workers_r2')).toBe('Worker execution');
+    expect(nodeRole('n_gate')).toBe('Acceptance gate');
+    expect(nodeRole('n_dyn_1_scan')).toBe('Dynamic step');
+    expect(nodeRole('n_dyn_r2_1_scan')).toBe('Dynamic step');
+  });
+
+  it('maps known harness node ids to Chinese roles when UGS_LOCALE=zh-CN', () => {
+    process.env.UGS_LOCALE = 'zh-CN';
     expect(nodeRole('n_ledger')).toBe('任务账本');
     expect(nodeRole('n_workers_r2')).toBe('Worker 执行');
     expect(nodeRole('n_gate')).toBe('验收门');

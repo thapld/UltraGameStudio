@@ -402,6 +402,7 @@ describe('adaptive divergence escalation (run-time voting)', () => {
 
   const voteCtx = (over: Partial<RunContext> = {}) =>
     ({
+      locale: 'zh-CN' as const,
       runtimeVoteSamplesMin: 2,
       runtimeVoteSamplesMax: 16,
       terminalVoteSamplesMin: 2,
@@ -529,6 +530,33 @@ describe('adaptive divergence escalation (run-time voting)', () => {
     // start=2, budget allows only +3 extra ⇒ at most 5 samples (not 16).
     expect(samples).toBeLessThanOrEqual(5);
     expect(result.outputs.a).toBe('final');
+  });
+
+  it('uses English candidate prompts and emits zero CJK when locale is omitted or en-US', async () => {
+    const prompts: string[] = [];
+    let samples = 0;
+    const gw = mockGateway(async (prompt) => {
+      prompts.push(prompt);
+      if (JUDGE(prompt)) return 'disagreement: 0.0';
+      if (prompt.includes('[Candidate ')) return 'en-final';
+      samples += 1;
+      return 'SAME';
+    });
+    const result = await executeWorkflowDag(
+      singleAgentGraph(),
+      collectingCallbacks([]),
+      ctx(gw, voteCtx({ locale: undefined })),
+    );
+    expect(result.success).toBe(true);
+    expect(samples).toBe(2);
+    expect(result.outputs.a).toBe('en-final');
+    const votePrompt = prompts.find((p) => p.includes('[Candidate '));
+    expect(votePrompt).toBeDefined();
+    const voteHeader = votePrompt!.split('\n\n---')[0];
+    expect(voteHeader).toContain('Below are independent conclusions.');
+    expect(voteHeader).toContain('[Candidate 2]');
+    expect(voteHeader).not.toContain('【候选');
+    expect(voteHeader).not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
 

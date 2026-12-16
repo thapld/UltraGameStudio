@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { runObjectiveChecks } from './objectiveChecks';
 
 let dir: string;
+const prevLocale = process.env.UGS_LOCALE;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'ugs-objchecks-'));
@@ -12,6 +13,8 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
+  if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+  else process.env.UGS_LOCALE = prevLocale;
 });
 
 describe('runObjectiveChecks', () => {
@@ -105,7 +108,14 @@ describe('runObjectiveChecks', () => {
       { allowCommands: false },
     );
     expect(report.results[0].status).toBe('fail');
-    expect(report.results[0].detail).toContain('超出工作目录');
+    expect(report.results[0].detail).toContain('escapes the working directory');
+    process.env.UGS_LOCALE = 'zh-CN';
+    const zhReport = await runObjectiveChecks(
+      [{ kind: 'file-exists', path: '../../etc/passwd' }],
+      dir,
+      { allowCommands: false },
+    );
+    expect(zhReport.results[0].detail).toContain('超出工作目录');
   });
 
   it('accepts Windows extended-length absolute paths inside the working directory', async () => {
@@ -139,7 +149,14 @@ describe('runObjectiveChecks', () => {
       { allowCommands: false },
     );
     expect(report.results[0].status).toBe('fail');
-    expect(report.results[0].detail).toContain('路径超出工作目录');
+    expect(report.results[0].detail).toContain('escapes the working directory');
+    process.env.UGS_LOCALE = 'zh-CN';
+    const zhReport = await runObjectiveChecks(
+      [{ kind: 'file-exists', path: 'E:\\UltraGameStudio\\artifact.md' }],
+      dir,
+      { allowCommands: false },
+    );
+    expect(zhReport.results[0].detail).toContain('路径超出工作目录');
   });
 
   it('reports passed=true only when all run checks pass', async () => {

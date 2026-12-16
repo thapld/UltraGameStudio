@@ -88,15 +88,15 @@ import { completeGatewayText, resolveCliGatewayRoute, resolveDirectGatewayRoute 
 import { workflowDefaultGatewaySelection } from '@/lib/modelGateway/resolver';
 
 // --- generation libs ---
-import { generateImage, imageProviderById, imageProviderModel, imageProviderReady, imageProviders, loadImageGenerationSettings, preferredReadyImageProviderId, stripImageCommand, type ImageProviderId, type ImageGenerationSettings } from '@/lib/imageGeneration';
-import { generateMusic, loadMusicGenerationSettings, musicDurationSecondsFromPrompt, musicProviderById, musicProviderModel, musicProviderReady, musicProviders, preferredReadyMusicProviderId, stripMusicCommand, type MusicProviderId, type MusicGenerationSettings } from '@/lib/musicGeneration';
-import { assessThreeDRigging, generateThreeD, loadThreeDGenerationSettings, preferredReadyThreeDProviderId, stripThreeDCommand, threeDProviderById, threeDProviderModel, threeDProviderReady, threeDProviders, threeDRiggingPromptGuidance, type ThreeDProviderId, type ThreeDGenerationSettings } from '@/lib/threeDGeneration';
-import { generateVideo, loadVideoGenerationSettings, preferredReadyVideoProviderId, stripVideoCommand, videoDurationSecondsFromPrompt, videoProviderById, videoProviderModel, videoProviderReady, videoProviders, type VideoProviderId, type VideoGenerationSettings } from '@/lib/videoGeneration';
-import { animationProviderById, animationProviderModel, animationProviderReady, animationProviders, generateAnimation, inferAnimationMode, loadAnimationGenerationSettings, preferredReadyAnimationGenerationProviderId, preferredReadyAnimationProviderId, stripAnimationCommand, type AnimationGenerationSettings, type AnimationProviderId } from '@/lib/animationGeneration';
-import { generateSpeech, loadSpeechGenerationSettings, preferredReadySpeechProviderId, speechProviderById, speechProviderModel, speechProviderReady, speechProviderVoice, speechProviders, stripSpeechCommand, type SpeechProviderId, type SpeechGenerationSettings } from '@/lib/speechGeneration';
+import { generateImage, imageProviderById, imageProviderDisplayLabel, imageProviderModel, imageProviderReady, imageProviders, loadImageGenerationSettings, preferredReadyImageProviderId, stripImageCommand, type ImageProviderId, type ImageGenerationSettings } from '@/lib/imageGeneration';
+import { generateMusic, loadMusicGenerationSettings, musicDurationSecondsFromPrompt, musicProviderById, musicProviderDisplayLabel, musicProviderModel, musicProviderReady, musicProviders, preferredReadyMusicProviderId, stripMusicCommand, type MusicProviderId, type MusicGenerationSettings } from '@/lib/musicGeneration';
+import { assessThreeDRigging, generateThreeD, loadThreeDGenerationSettings, preferredReadyThreeDProviderId, stripThreeDCommand, threeDProviderById, threeDProviderDisplayLabel, threeDProviderModel, threeDProviderReady, threeDProviders, threeDRiggingPromptGuidance, type ThreeDProviderId, type ThreeDGenerationSettings } from '@/lib/threeDGeneration';
+import { generateVideo, loadVideoGenerationSettings, preferredReadyVideoProviderId, stripVideoCommand, videoDurationSecondsFromPrompt, videoProviderById, videoProviderDisplayLabel, videoProviderModel, videoProviderReady, videoProviders, type VideoProviderId, type VideoGenerationSettings } from '@/lib/videoGeneration';
+import { animationProviderById, animationProviderDisplayLabel, animationProviderModel, animationProviderReady, animationProviders, generateAnimation, inferAnimationMode, loadAnimationGenerationSettings, preferredReadyAnimationGenerationProviderId, preferredReadyAnimationProviderId, stripAnimationCommand, type AnimationGenerationSettings, type AnimationProviderId } from '@/lib/animationGeneration';
+import { generateSpeech, loadSpeechGenerationSettings, preferredReadySpeechProviderId, speechProviderById, speechProviderDisplayLabel, speechProviderModel, speechProviderReady, speechProviderVoice, speechProviders, stripSpeechCommand, type SpeechProviderId, type SpeechGenerationSettings } from '@/lib/speechGeneration';
 import { generateSprite, loadSpriteGenerationSettings, spriteSheetGridForSettings, stripSpriteCommand } from '@/lib/spriteGeneration';
-import { generateWorldModel, loadWorldModelGenerationSettings, preferredReadyWorldModelProviderId, serializeWorldModelSpec, stripWorldModelCommand, worldModelProviderById, worldModelProviderModel, worldModelProviderReady, worldModelProviders, type WorldModelGenerationSettings, type WorldModelProviderId } from '@/lib/worldModel';
-import { loadMeshLibrarySettings, meshLibraryById, meshSearchQueryNeedsEnglish, resolveMeshSearchQuery, searchMeshLibraries, stripMeshSearchCommand } from '@/lib/meshLibrary';
+import { generateWorldModel, loadWorldModelGenerationSettings, preferredReadyWorldModelProviderId, serializeWorldModelSpec, stripWorldModelCommand, worldModelProviderById, worldModelProviderDisplayLabel, worldModelProviderModel, worldModelProviderReady, worldModelProviders, type WorldModelGenerationSettings, type WorldModelProviderId } from '@/lib/worldModel';
+import { loadMeshLibrarySettings, meshLibraryById, meshLibraryDisplayLabel, meshSearchQueryNeedsEnglish, resolveMeshSearchQuery, searchMeshLibraries, stripMeshSearchCommand } from '@/lib/meshLibrary';
 import { loadUiDesignChannelSettings, uiDesignChannelById, uiDesignChannelExportFormat } from '@/lib/uiDesignChannels';
 import {
   isRemoteSettingsProfile,
@@ -1375,7 +1375,7 @@ export function startImageGenerationTurn(
 
   const now = Date.now();
   const providerLabel = providerId
-    ? imageProviderById(providerId, settings).label
+    ? imageProviderDisplayLabel(imageProviderById(providerId, settings), locale, settings)
     : 'Image generation';
   const model = providerId
     ? options.model?.trim() ||
@@ -1715,7 +1715,7 @@ export function startMusicGenerationTurn(
 
   const now = Date.now();
   const providerLabel = providerId
-    ? musicProviderById(providerId, settings).label
+    ? musicProviderDisplayLabel(musicProviderById(providerId, settings), locale, settings)
     : 'Music generation';
   const provider = providerId ? musicProviderById(providerId, settings) : null;
   const model = providerId
@@ -1986,7 +1986,7 @@ export function startThreeDGenerationTurn(
 
   const now = Date.now();
   const providerLabel = providerId
-    ? threeDProviderById(providerId, settings).label
+    ? threeDProviderDisplayLabel(threeDProviderById(providerId, settings), locale, settings)
     : '3D generation';
   const provider = providerId ? threeDProviderById(providerId, settings) : null;
   const model = providerId
@@ -2269,7 +2269,7 @@ export function startWorldModelGenerationTurn(
 
   const now = Date.now();
   const provider = worldModelProviderById(providerId, settings);
-  const providerLabel = provider.label;
+  const providerLabel = worldModelProviderDisplayLabel(provider, locale);
   const model = options.model?.trim() || worldModelProviderModel(providerId, settings);
   const userMsg: Message = {
     id: shortId('m'),
@@ -2509,7 +2509,7 @@ export function startVideoGenerationTurn(
 
   const now = Date.now();
   const providerLabel = providerId
-    ? videoProviderById(providerId, settings).label
+    ? videoProviderDisplayLabel(videoProviderById(providerId, settings), locale, settings)
     : 'Video generation';
   const provider = providerId ? videoProviderById(providerId, settings) : null;
   const model = providerId
@@ -2776,7 +2776,7 @@ export function startAnimationGenerationTurn(
 
   const now = Date.now();
   const provider = animationProviderById(providerId);
-  const providerLabel = provider.label;
+  const providerLabel = animationProviderDisplayLabel(provider, locale);
   const model = options.model?.trim() || animationProviderModel(providerId, settings);
   const userMsg: Message = {
     id: shortId('m'),
@@ -2916,6 +2916,7 @@ export function startAnimationGenerationTurn(
           providerId,
           model,
           mode,
+          locale,
           signal: ch.abortController.signal,
         },
         settings,
@@ -3073,7 +3074,7 @@ export function startSpeechGenerationTurn(
 
   const now = Date.now();
   const providerLabel = providerId
-    ? speechProviderById(providerId, settings).label
+    ? speechProviderDisplayLabel(speechProviderById(providerId, settings), locale, settings)
     : 'Speech generation';
   const provider = providerId ? speechProviderById(providerId, settings) : null;
   const model = providerId
@@ -3382,7 +3383,7 @@ export function startSpriteGenerationTurn(
 
   const now = Date.now();
   const providerLabel = providerId
-    ? imageProviderById(providerId, imageSettings).label
+    ? imageProviderDisplayLabel(imageProviderById(providerId, imageSettings), locale, imageSettings)
     : isZh
       ? '图片 Provider'
       : 'Image provider';
@@ -3626,7 +3627,10 @@ export function startMeshSearchTurn(
 
   const now = Date.now();
   const enabledLabels = settings.enabledIds
-    .map((id) => meshLibraryById(id, settings)?.label)
+    .map((id) => {
+      const lib = meshLibraryById(id, settings);
+      return lib ? meshLibraryDisplayLabel(lib, locale) : undefined;
+    })
     .filter((label): label is string => !!label);
   const userMsg: Message = {
     id: shortId('m'),
@@ -3763,6 +3767,7 @@ export function startMeshSearchTurn(
         searchQuery,
         settings,
         ch.abortController.signal,
+        locale,
       );
       if (!aiEditRegistered(ch)) return;
       const downloadable = result.items.filter(

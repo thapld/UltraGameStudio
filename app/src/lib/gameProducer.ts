@@ -26,6 +26,7 @@ import {
   formatReadyCapabilityGuidance,
   type GameAssetCapabilityId,
 } from "./gameAssetCapabilities";
+import { DEFAULT_LOCALE, type Locale } from "./i18n";
 
 /** 游戏制作管线阶段（与真实团队的预生产→生产→里程碑对齐）。 */
 export type ProducerStageId =
@@ -418,4 +419,73 @@ export function shouldUseProducer(input: string): boolean {
   return (
     buildIntent || fullIntent || assetIntent || prototypeIntent || domains >= 2
   );
+}
+
+const PRODUCER_STAGE_LABELS_ZH: Record<ProducerStageId, string> = {
+  concept: "概念与需求拆解",
+  prototype: "原型与可玩验证",
+  design: "设计定稿",
+  art: "美术（原画→建模→特效）",
+  audio: "音频（与美术并行）",
+  engineering: "程序整合",
+  content: "关卡与内容填充",
+  qa: "验收与测试",
+};
+
+const PRODUCER_STAGE_LABELS_EN: Record<ProducerStageId, string> = {
+  concept: "Concept & Scoping",
+  prototype: "Playable Prototype",
+  design: "Design Lock",
+  art: "Art (Concept → 3D → VFX)",
+  audio: "Audio (Parallel with Art)",
+  engineering: "Engineering Integration",
+  content: "Level & Content Fill",
+  qa: "QA & Verification",
+};
+
+const PRODUCER_PIPELINE_EN: Record<string, { label: string; summary: string }> = {
+  "full-game": {
+    label: "Full Game Production",
+    summary:
+      "End-to-end pipeline from concept to release, covering pre-production, production, and milestone gates.",
+  },
+  "prototype-only": {
+    label: "Gameplay Prototype",
+    summary:
+      "Rapid vertical slice focused on validating whether one core gameplay hypothesis feels fun.",
+  },
+  "asset-pipeline": {
+    label: "Art & Audio Asset Pipeline",
+    summary:
+      "Asset production pipeline from spec and concept art to 3D models and matching audio.",
+  },
+};
+
+export function localizedGameProducerStageLabel(
+  stageOrId: Pick<ProducerStage, "id" | "label"> | ProducerStageId,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const id = typeof stageOrId === "string" ? stageOrId : stageOrId.id;
+  if (locale === "zh-CN") {
+    return typeof stageOrId === "string"
+      ? PRODUCER_STAGE_LABELS_ZH[id]
+      : stageOrId.label;
+  }
+  return PRODUCER_STAGE_LABELS_EN[id] ?? (typeof stageOrId === "string" ? id : stageOrId.label);
+}
+
+export function localizedGameProducerPipelineLabel(
+  template: Pick<PipelineTemplate, "id" | "label">,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === "zh-CN") return template.label;
+  return PRODUCER_PIPELINE_EN[template.id]?.label ?? template.label;
+}
+
+export function localizedGameProducerPipelineSummary(
+  template: Pick<PipelineTemplate, "id" | "summary">,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === "zh-CN") return template.summary;
+  return PRODUCER_PIPELINE_EN[template.id]?.summary ?? template.summary;
 }

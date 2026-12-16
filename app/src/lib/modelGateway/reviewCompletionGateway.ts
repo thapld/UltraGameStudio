@@ -29,7 +29,7 @@ export function createReviewCompletionInvoker(
 ): ReviewCompletionInvoker {
   for (const key of ['maxCalls', 'maxInputTokens', 'maxOutputTokens', 'timeoutMs'] as const) {
     const value = options[key];
-    if (value !== undefined && (!Number.isFinite(value) || value <= 0)) throw new Error('REVIEW_INVALID_BUDGET: 复盘预算必须为有限正数');
+    if (value !== undefined && (!Number.isFinite(value) || value <= 0)) throw new Error('REVIEW_INVALID_BUDGET: review budget must be a finite positive number');
   }
   const model = createSkillReviewModelPort({ ...selection });
   const signal = options.signal ?? new AbortController().signal;
@@ -45,14 +45,14 @@ export function createReviewCompletionInvoker(
   const invoke = async (system: string, userContent: string) => {
     if (signal.aborted) throw new DOMException('Review cancelled', 'AbortError');
     const remainingMs = deadline - performance.now();
-    if (remainingMs <= 0) throw new DOMException('REVIEW_TIME_BUDGET: 复盘时间已达上限', 'TimeoutError');
-    if (calls >= maxCalls) throw new Error('REVIEW_CALL_BUDGET: 复盘调用次数已达上限');
+    if (remainingMs <= 0) throw new DOMException('REVIEW_TIME_BUDGET: review time limit reached', 'TimeoutError');
+    if (calls >= maxCalls) throw new Error('REVIEW_CALL_BUDGET: review call limit reached');
     system = redactSkillText(system, 8000);
     userContent = redactSkillText(userContent, 48000);
     // Admission is an estimate, not a promise about provider billing.
     const inputEstimate = Math.ceil((system.length + userContent.length) / 3);
-    if (inputTokens + inputEstimate > maxInputTokens) throw new Error('REVIEW_INPUT_BUDGET: 复盘输入预算已达上限');
-    if (outputTokens >= maxOutputTokens) throw new Error('REVIEW_OUTPUT_BUDGET: 复盘输出预算已达上限');
+    if (inputTokens + inputEstimate > maxInputTokens) throw new Error('REVIEW_INPUT_BUDGET: review input budget reached');
+    if (outputTokens >= maxOutputTokens) throw new Error('REVIEW_OUTPUT_BUDGET: review output budget reached');
     calls++;
     inputTokens += inputEstimate;
     let onAbort!: () => void;
@@ -60,7 +60,7 @@ export function createReviewCompletionInvoker(
     const cancelled = new Promise<never>((_, reject) => {
       onAbort = () => reject(new DOMException('Review cancelled', 'AbortError'));
       signal.addEventListener('abort', onAbort, { once: true });
-      timer = setTimeout(() => reject(new DOMException('REVIEW_TIME_BUDGET: 复盘时间已达上限', 'TimeoutError')), remainingMs);
+      timer = setTimeout(() => reject(new DOMException('REVIEW_TIME_BUDGET: review time limit reached', 'TimeoutError')), remainingMs);
     });
     try {
       const response = await Promise.race([cancelled, model.complete({

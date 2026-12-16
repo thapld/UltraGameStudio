@@ -26,7 +26,7 @@ struct BrowserFileDropEvent {
 fn browser_label(browser_id: &str) -> Result<String, String> {
     if browser_id.is_empty() || browser_id.len() > 80
         || !browser_id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
-        return Err("浏览器标识无效".into());
+        return Err("Invalid browser ID".into());
     }
     Ok(format!("floating-browser-{browser_id}"))
 }
@@ -47,7 +47,7 @@ fn require_main(webview: &Webview) -> Result<(), String> {
         "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost")
         || cfg!(debug_assertions) && app_url.as_deref() == Some(url.origin().ascii_serialization().as_str());
     let allowed = webview.label() == "main" || crate::preview_window::is_preview_window_label(webview.label());
-    if allowed && trusted { Ok(()) } else { Err("浏览器接口仅允许应用窗口调用".into()) }
+    if allowed && trusted { Ok(()) } else { Err("Browser API may only be called from application windows".into()) }
 }
 
 fn allowed_url(url: &Url, dev_origin: Option<&str>) -> bool {
@@ -65,11 +65,11 @@ fn allowed_url(url: &Url, dev_origin: Option<&str>) -> bool {
 fn parse_url(input: &str, dev_origin: Option<&str>) -> Result<Url, String> {
     let input = input.trim();
     let url = if std::path::Path::new(input).is_absolute() {
-        Url::from_file_path(input).map_err(|_| "本地路径无效".to_string())?
+        Url::from_file_path(input).map_err(|_| "Invalid local path".to_string())?
     } else {
-        Url::parse(input).map_err(|_| "网址无效".to_string())?
+        Url::parse(input).map_err(|_| "Invalid URL".to_string())?
     };
-    if allowed_url(&url, dev_origin) { Ok(url) } else { Err("不允许打开此地址".into()) }
+    if allowed_url(&url, dev_origin) { Ok(url) } else { Err("This address is not allowed".into()) }
 }
 
 fn validate_bounds(bounds: &BrowserBounds) -> Result<(), String> {
@@ -77,7 +77,7 @@ fn validate_bounds(bounds: &BrowserBounds) -> Result<(), String> {
         && bounds.x >= 0.0 && bounds.y >= 0.0 && bounds.width > 0.0 && bounds.height > 0.0
         && bounds.x < 20000.0 && bounds.y < 20000.0 && bounds.width < 20000.0 && bounds.height < 20000.0 {
         Ok(())
-    } else { Err("浏览器区域无效".into()) }
+    } else { Err("Invalid browser bounds".into()) }
 }
 
 fn dev_origin(webview: &Webview) -> Option<String> {
@@ -162,19 +162,19 @@ pub async fn floating_browser_visibility(webview: Webview, browser_id: String, v
 #[tauri::command]
 pub async fn floating_browser_action(webview: Webview, browser_id: String, action: String) -> Result<(), String> {
     require_main(&webview)?;
-    let browser = webview.app_handle().get_webview(&browser_label(&browser_id)?).ok_or("浏览器尚未打开")?;
+    let browser = webview.app_handle().get_webview(&browser_label(&browser_id)?).ok_or("Browser is not open yet")?;
     match action.as_str() {
         "back" => browser.eval("history.back()"),
         "forward" => browser.eval("history.forward()"),
         "reload" => browser.reload(),
-        _ => return Err("不支持的浏览器操作".into()),
+        _ => return Err("Unsupported browser action".into()),
     }.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn floating_browser_current_url(webview: Webview, browser_id: String) -> Result<String, String> {
     require_main(&webview)?;
-    let browser = webview.app_handle().get_webview(&browser_label(&browser_id)?).ok_or("浏览器尚未打开")?;
+    let browser = webview.app_handle().get_webview(&browser_label(&browser_id)?).ok_or("Browser is not open yet")?;
     browser.url().map(|url| url.to_string()).map_err(|error| error.to_string())
 }
 
@@ -182,7 +182,7 @@ pub async fn floating_browser_current_url(webview: Webview, browser_id: String) 
 #[tauri::command]
 pub async fn floating_browser_page_context(webview: Webview, browser_id: String) -> Result<serde_json::Value, String> {
     require_main(&webview)?;
-    let browser = webview.app_handle().get_webview(&browser_label(&browser_id)?).ok_or("浏览器尚未打开")?;
+    let browser = webview.app_handle().get_webview(&browser_label(&browser_id)?).ok_or("Browser is not open yet")?;
     #[cfg(target_os = "windows")]
     {
         use webview2_com::ExecuteScriptCompletedHandler;
@@ -200,13 +200,13 @@ pub async fn floating_browser_page_context(webview: Webview, browser_id: String)
             };
             if let Err(error) = result { let _ = fail.try_send(Err(error.to_string())); }
         }).map_err(|error| error.to_string())?;
-        let raw = receiver.recv().await.ok_or("无法读取网页内容")??;
-        let value: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "网页内容解析失败")?;
-        if !value.is_object() { return Err("无法读取网页正文".into()); }
+        let raw = receiver.recv().await.ok_or("Unable to read web page content")??;
+        let value: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "Failed to parse web page content")?;
+        if !value.is_object() { return Err("Unable to read web page body".into()); }
         Ok(value)
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = browser; Err("当前平台暂不支持读取浏览器正文".into()) }
+    { let _ = browser; Err("Reading browser page body is not supported on this platform".into()) }
 }
 
 #[tauri::command]
@@ -223,7 +223,7 @@ pub async fn floating_browser_close(webview: Webview, browser_id: String) -> Res
 pub async fn floating_browser_open_system_file(webview: Webview, url: String) -> Result<(), String> {
     require_main(&webview)?;
     let url = parse_url(&url, dev_origin(&webview).as_deref())?;
-    if url.scheme() != "file" { return Err("只能打开本地网页".into()); }
+    if url.scheme() != "file" { return Err("Only local web pages can be opened".into()); }
     open_system_browser_file(&url)
 }
 
@@ -238,7 +238,7 @@ fn open_system_browser_file(url: &Url) -> Result<(), String> {
         let mut size = (data.len() * 2) as u32;
         let result = unsafe { RegGetValueW(root, key.as_ptr(), value.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
             RRF_RT_REG_SZ, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut size) };
-        if result != 0 { return Err(format!("无法读取系统浏览器设置：{result}")); }
+        if result != 0 { return Err(format!("Unable to read system browser settings: {result}")); }
         let end = data.iter().position(|&c| c == 0).unwrap_or(data.len());
         Ok(String::from_utf16_lossy(&data[..end]))
     }
@@ -251,9 +251,9 @@ fn open_system_browser_file(url: &Url) -> Result<(), String> {
     } else {
         command.split_whitespace().next().unwrap_or_default()
     };
-    if executable.is_empty() { return Err("无法确定系统浏览器程序".into()); }
+    if executable.is_empty() { return Err("Unable to determine system browser executable".into()); }
     std::process::Command::new(executable).arg(url.as_str()).spawn()
-        .map_err(|error| format!("打开系统浏览器失败：{error}"))?;
+        .map_err(|error| format!("Failed to open system browser: {error}"))?;
     Ok(())
 }
 
@@ -264,7 +264,7 @@ fn open_system_browser_file(url: &Url) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     let opener = "xdg-open";
     std::process::Command::new(opener).arg(url.as_str()).spawn()
-        .map_err(|error| format!("打开系统浏览器失败：{error}"))?;
+        .map_err(|error| format!("Failed to open system browser: {error}"))?;
     Ok(())
 }
 

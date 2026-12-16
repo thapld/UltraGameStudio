@@ -16,10 +16,11 @@ import { resolveColor, setColorEnabled, type GlobalOptions } from '../utils/form
 import { CLI_HELP_CAPABILITY_MANIFESTS } from '../../src/lib/capabilityCatalog';
 import { localizedText } from '../../src/lib/capabilityManifest';
 import { STUDIO_ENABLED } from '../../src/lib/featureFlags';
+import { cliLocale, cliText } from '../lib/locale';
 import type { StudioOptions } from '../commands/studio';
 import type { StudioTraceOptions } from '../commands/studioTrace';
-// [dynamic-only refactor] 静态蓝图子命令已停用；/studio 默认关闭。
-// 源码保留在 cli/commands/ 下（已从编译图 exclude），如需恢复取消下列注释即可。
+// [dynamic-only refactor] Static blueprint subcommands are disabled; /studio is off by default.
+// Source files remain under cli/commands/ (excluded from compilation); uncomment below to restore.
 // import { runGen, type GenOptions } from '../commands/gen';
 // import { runInit, type InitOptions } from '../commands/init';
 // import { runEmit, type EmitOptions } from '../commands/emit';
@@ -37,20 +38,38 @@ const VERSION = typeof __UGS_CLI_VERSION__ !== 'undefined' ? __UGS_CLI_VERSION__
 const program = new Command();
 
 function rootHelpDescription(): string {
+  const locale = cliLocale();
   const capabilities = CLI_HELP_CAPABILITY_MANIFESTS.map((manifest) => {
     const name = manifest.command.name;
-    const detail = localizedText(manifest.command.detail, 'zh-CN');
-    const cliCommand = name === '/studio' ? 'ugs studio "<任务>"' : name;
+    const detail = localizedText(manifest.command.detail, locale);
+    const cliCommand =
+      name === '/studio'
+        ? cliText('ugs studio "<task>"', 'ugs studio "<任务>"', locale)
+        : name;
     return `  ${cliCommand.padEnd(30)} ${detail}`;
   });
   return [
     STUDIO_ENABLED
-      ? 'UltraGameStudio CLI — 即时生成并执行动态 workflow harness。'
-      : 'UltraGameStudio CLI — /studio 动态多智能体编排默认关闭。',
+      ? cliText(
+          'UltraGameStudio CLI — generate and execute dynamic workflow harnesses on the fly.',
+          'UltraGameStudio CLI — 即时生成并执行动态 workflow harness。',
+          locale,
+        )
+      : cliText(
+          'UltraGameStudio CLI — /studio dynamic multi-agent orchestration is disabled by default.',
+          'UltraGameStudio CLI — /studio 动态多智能体编排默认关闭。',
+          locale,
+        ),
     '',
     ...capabilities,
     ...(STUDIO_ENABLED
-      ? ['  ugs studio-trace <run-id>    查看一次 /studio run 的可观测摘要']
+      ? [
+          cliText(
+            '  ugs studio-trace <run-id>    Show an observability summary for a /studio run',
+            '  ugs studio-trace <run-id>    查看一次 /studio run 的可观测摘要',
+            locale,
+          ),
+        ]
       : []),
   ].join('\n');
 }
@@ -97,16 +116,16 @@ function dispatch(fn: () => Promise<number>): void {
     });
 }
 
-// --- [dynamic-only refactor] 静态蓝图命令已停用（gen/run 及下方 internal 命令）。
-// 实现源码保留在 cli/commands/，已从编译图 exclude；恢复时取消注释并恢复顶部 import。
+// --- [dynamic-only refactor] Static blueprint commands are disabled (gen/run and internal commands below).
+// Implementations remain in cli/commands/ (excluded from compilation); uncomment to restore.
 /*
 program
   .command('gen [request] [output]')
-  .description('用自然语言生成或修改 workflow 脚本（零配置，走本地 claude 登录态）')
-  .option('-o, --output <path>', '输出脚本路径（生成模式，等价于第二个位置参数）')
-  .option('-a, --adapter <adapter>', '适配器（默认 claude-code）')
-  .option('-m, --model <model>', '模型档位/ID（haiku | sonnet | opus | …）')
-  .option('--cli <path>', '显式指定 CLI 可执行文件路径/名称')
+  .description('Generate or modify a workflow script from natural language (zero-config via local claude login)')
+  .option('-o, --output <path>', 'Output script path (generate mode, equivalent to second positional arg)')
+  .option('-a, --adapter <adapter>', 'Adapter (default claude-code)')
+  .option('-m, --model <model>', 'Model tier/ID (haiku | sonnet | opus | ...)')
+  .option('--cli <path>', 'Explicit CLI executable path or name')
   .action((request: string | undefined, output: string | undefined, local: GenOptions & { cli?: string }) =>
     dispatch(() =>
       runGen(request ?? '', output, {
@@ -118,7 +137,7 @@ program
 
 program
   .command('run <file>')
-  .description('运行一个 workflow 脚本')
+  .description('Run a workflow script')
   .option('-a, --adapter <adapter>', 'adapter override')
   .option('-m, --model <model>', 'model override (sonnet, opus, haiku, …)')
   .option('-p, --provider <id>', 'provider id (gateway routing)')
@@ -174,7 +193,12 @@ for (const action of ['learn', 'refine'] as const) {
 if (STUDIO_ENABLED) {
   program
     .command('studio <task>')
-    .description('即时生成、即时执行、带任务账本、预算软停和验收门的动态 workflow harness')
+    .description(
+      cliText(
+        'Dynamic workflow harness with on-the-fly planning, task ledger, budget soft-stop, and acceptance gate',
+        '即时生成、即时执行、带任务账本、预算软停和验收门的动态 workflow harness',
+      ),
+    )
     .option('-a, --adapter <adapter>', 'adapter override')
     .option('-m, --model <model>', 'model override (sonnet, opus, haiku, …)')
     .option('-p, --provider <id>', 'provider id (gateway routing)')
@@ -208,7 +232,12 @@ if (STUDIO_ENABLED) {
 
   program
     .command('studio-trace <run-id>')
-    .description('显示一次 /studio run 的可观测摘要：节点耗时/返工 + 验收门×真值校准')
+    .description(
+      cliText(
+        'Show observability summary for a /studio run: node durations/rework + gate vs. ground-truth calibration',
+        '显示一次 /studio run 的可观测摘要：节点耗时/返工 + 验收门×真值校准',
+      ),
+    )
     .option('--cwd <path>', 'working directory (where .ugs-run/ lives)')
     .action((runId: string, local: StudioTraceOptions) =>
       dispatch(async () => {
@@ -219,7 +248,7 @@ if (STUDIO_ENABLED) {
 }
 
 // --- Internal commands (hidden from `--help`; kept as reusable steps) ---
-// [dynamic-only refactor] 静态蓝图 internal 命令已停用（init/emit/parse/validate/list/convert/diff/info）。
+// [dynamic-only refactor] Static blueprint internal commands are disabled (init/emit/parse/validate/list/convert/diff/info).
 /*
 program
   .command('init [name]', { noHelp: true })
@@ -288,23 +317,28 @@ program
   .action((file: string, local: InfoOptions) => dispatch(() => runInfo(file, withGlobals(local))));
 */
 
-// [dynamic-only refactor] collect 仅供上面已停用的 repeatable 选项使用，一并停用。
+// [dynamic-only refactor] collect was only used by the disabled repeatable options above.
 // /** commander collector for repeatable options. */
 // function collect(value: string, previous: string[]): string[] {
 //   return previous.concat([value]);
 // }
 
 program.command('tools <action> [query-or-tool-id]')
-  .description('查询当前会话工具目录：search / list / inspect / capabilities；会话内自动继承身份')
-  .option('--workspace <id-or-path>', '工作区 ID 或已登记路径')
-  .option('--session <id>', '会话 ID')
-  .option('--agent <id>', 'Agent ID')
-  .option('--provider <id>', '渠道账号 ID')
-  .option('--channel <id>', '渠道子账号 ID')
-  .option('--model <name>', '会话模型')
+  .description(
+    cliText(
+      'Query current session tool catalog: search / list / inspect / capabilities (auto-inherits session identity)',
+      '查询当前会话工具目录：search / list / inspect / capabilities；会话内自动继承身份',
+    ),
+  )
+  .option('--workspace <id-or-path>', cliText('Workspace ID or registered path', '工作区 ID 或已登记路径'))
+  .option('--session <id>', cliText('Session ID', '会话 ID'))
+  .option('--agent <id>', cliText('Agent ID', 'Agent ID'))
+  .option('--provider <id>', cliText('Channel account ID', '渠道账号 ID'))
+  .option('--channel <id>', cliText('Channel sub-account ID', '渠道子账号 ID'))
+  .option('--model <name>', cliText('Session model', '会话模型'))
   .option('--format <format>', 'json / text', 'json')
-  .option('--home <path>', 'UGS 数据根目录')
-  .option('--limit <count>', '搜索最多返回条目数（1–100）', '20')
+  .option('--home <path>', cliText('UGS data root directory', 'UGS 数据根目录'))
+  .option('--limit <count>', cliText('Max search results to return (1-100)', '搜索最多返回条目数（1–100）'), '20')
   .action((action: string, tool: string | undefined, opts: import('../commands/tools').ToolsOptions) => dispatch(async () => {
     const { runTools } = await import('../commands/tools'); return runTools(action, tool, opts);
   }));

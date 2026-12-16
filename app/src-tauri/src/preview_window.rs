@@ -178,7 +178,7 @@ pub fn is_preview_window_label(label: &str) -> bool {
 }
 
 fn require_trusted_app_webview(webview: &Webview, allow_preview: bool) -> Result<(), String> {
-    let url = webview.url().map_err(|_| "无法验证预览窗口请求来源")?;
+    let url = webview.url().map_err(|_| "Unable to verify preview window request origin")?;
     let app_origin = webview
         .app_handle()
         .config()
@@ -196,7 +196,7 @@ fn require_trusted_app_webview(webview: &Webview, allow_preview: bool) -> Result
     if trusted && allowed_label {
         Ok(())
     } else {
-        Err("预览窗口接口仅允许应用主窗口或预览窗口调用".into())
+        Err("Preview window API may only be called from the main window or a preview window".into())
     }
 }
 
@@ -207,7 +207,7 @@ fn validate_window_id(id: &str) -> Result<String, String> {
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     {
-        return Err("预览窗口标识无效".into());
+        return Err("Invalid preview window ID".into());
     }
     Ok(format!("file-preview-{id}"))
 }
@@ -437,7 +437,7 @@ fn create_preview_window_with_tab(
     let title = tab.title.clone();
 
     {
-        let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         guard.insert(
             id.clone(),
             PreviewWindowEntry {
@@ -462,7 +462,7 @@ fn create_preview_window_with_tab(
             if let Ok(mut guard) = entries().lock() {
                 guard.remove(&id);
             }
-            format!("创建独立预览窗口失败：{error}")
+            format!("Failed to create detached preview window: {error}")
         })?;
 
     if !use_cursor_position || !place_window_at_cursor(app, &win) {
@@ -557,17 +557,17 @@ fn merge_window_into_target(
         return Ok(false);
     }
     let (source_label, target_entry) = {
-        let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         if !guard.contains_key(source_id) || !guard.contains_key(target_id) {
             return Ok(false);
         }
         let source = guard
             .remove(source_id)
-            .ok_or_else(|| "源预览窗口已不存在".to_string())?;
+            .ok_or_else(|| "Source preview window no longer exists".to_string())?;
         let source_active_id = source.active_tab_id.clone();
         let target = guard
             .get_mut(target_id)
-            .ok_or_else(|| "目标预览窗口已不存在".to_string())?;
+            .ok_or_else(|| "Target preview window no longer exists".to_string())?;
 
         let mut merged_active_id = None;
         for tab in source.tabs {
@@ -612,7 +612,7 @@ pub async fn preview_window_open(
     // 1. Reuse an already-open tab for the same dedupe_key across all detached windows.
     if let Some(ref key) = request.dedupe_key {
         let existing = {
-            let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+            let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
             let found_window_id = guard.iter().find_map(|(win_id, entry)| {
                 entry
                     .tabs
@@ -669,7 +669,7 @@ pub async fn preview_window_open(
     if request.use_cursor_position {
         if let Some(target_id) = find_dock_target_at_cursor(&app, None, false) {
             let updated = {
-                let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+                let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
                 if let Some(entry) = guard.get_mut(&target_id) {
                     upsert_tab_into_entry(entry, tab.clone());
                     Some(entry.clone())
@@ -697,12 +697,12 @@ pub async fn preview_window_get_payload(
 ) -> Result<DetachedPreviewPayload, String> {
     require_trusted_app_webview(&webview, true)?;
     let _ = validate_window_id(&id)?;
-    let guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+    let guard = entries().lock().map_err(|_| "Preview window state lock error")?;
     guard
         .get(&id)
         .and_then(PreviewWindowEntry::active_tab)
         .map(|tab| tab.payload.clone())
-        .ok_or_else(|| "未找到对应的预览数据".into())
+        .ok_or_else(|| "Corresponding preview data not found".into())
 }
 
 #[tauri::command]
@@ -712,11 +712,11 @@ pub async fn preview_window_get_state(
 ) -> Result<PreviewWindowState, String> {
     require_trusted_app_webview(&webview, true)?;
     let _ = validate_window_id(&id)?;
-    let guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+    let guard = entries().lock().map_err(|_| "Preview window state lock error")?;
     guard
         .get(&id)
         .map(PreviewWindowEntry::to_state)
-        .ok_or_else(|| "未找到对应的预览窗口状态".into())
+        .ok_or_else(|| "Corresponding preview window state not found".into())
 }
 
 #[tauri::command]
@@ -728,12 +728,12 @@ pub async fn preview_window_select_tab(
     require_trusted_app_webview(&webview, true)?;
     let _ = validate_window_id(&id)?;
     let entry = {
-        let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         let entry = guard
             .get_mut(&id)
-            .ok_or_else(|| "未找到对应的预览窗口".to_string())?;
+            .ok_or_else(|| "Corresponding preview window not found".to_string())?;
         if !entry.tabs.iter().any(|tab| tab.tab_id == tab_id) {
-            return Err("未找到指定的预览标签".into());
+            return Err("Specified preview tab not found".into());
         }
         entry.active_tab_id = tab_id;
         entry.clone()
@@ -754,10 +754,10 @@ pub async fn preview_window_close_tab(
     let app = webview.app_handle().clone();
 
     let (removed_dedupe_key, remaining) = {
-        let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         let entry = guard
             .get_mut(&id)
-            .ok_or_else(|| "未找到对应的预览窗口".to_string())?;
+            .ok_or_else(|| "Corresponding preview window not found".to_string())?;
         let Some(index) = entry.tabs.iter().position(|tab| tab.tab_id == tab_id) else {
             return Ok(Some(entry.to_state()));
         };
@@ -804,10 +804,10 @@ pub async fn preview_window_reorder_tab(
     require_trusted_app_webview(&webview, true)?;
     let _ = validate_window_id(&id)?;
     let entry = {
-        let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         let entry = guard
             .get_mut(&id)
-            .ok_or_else(|| "未找到对应的预览窗口".to_string())?;
+            .ok_or_else(|| "Corresponding preview window not found".to_string())?;
         if let Some(from_index) = entry.tabs.iter().position(|tab| tab.tab_id == tab_id) {
             let clamped = to_index.min(entry.tabs.len().saturating_sub(1));
             if from_index != clamped {
@@ -831,10 +831,10 @@ pub async fn preview_window_reattach(
     require_trusted_app_webview(&webview, true)?;
     let label = validate_window_id(&id)?;
     let (payload, remaining) = {
-        let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         let entry = guard
             .get_mut(&id)
-            .ok_or_else(|| "未找到对应的预览数据".to_string())?;
+            .ok_or_else(|| "Corresponding preview data not found".to_string())?;
         let target_tab_id = tab_id.unwrap_or_else(|| entry.active_tab_id.clone());
         let index = entry
             .tabs
@@ -842,7 +842,7 @@ pub async fn preview_window_reattach(
             .position(|tab| tab.tab_id == target_tab_id)
             .unwrap_or(0);
         if entry.tabs.is_empty() {
-            return Err("预览窗口没有可移回的标签".into());
+            return Err("Preview window has no tabs to reattach".into());
         }
         let removed = entry.tabs.remove(index);
         if entry.tabs.is_empty() {
@@ -887,7 +887,7 @@ pub async fn preview_window_begin_drag(webview: Webview, id: String) -> Result<(
     let seq = NEXT_DRAG_SEQ.fetch_add(1, Ordering::Relaxed);
 
     let (source_title, tab_count) = {
-        let guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+        let guard = entries().lock().map_err(|_| "Preview window state lock error")?;
         let Some(entry) = guard.get(&id) else {
             return Ok(());
         };
@@ -899,7 +899,7 @@ pub async fn preview_window_begin_drag(webview: Webview, id: String) -> Result<(
     };
 
     {
-        let mut guard = drag_sessions().lock().map_err(|_| "拖拽状态锁异常")?;
+        let mut guard = drag_sessions().lock().map_err(|_| "Drag state lock error")?;
         guard.insert(
             id.clone(),
             DragSession {
@@ -1007,7 +1007,7 @@ pub async fn preview_window_drop_tab(
     if let Some(target_id) = target_id {
         if target_id != source_id {
             let outcome = {
-                let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+                let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
                 if !guard.contains_key(&source_id) || !guard.contains_key(&target_id) {
                     None
                 } else {
@@ -1052,7 +1052,7 @@ pub async fn preview_window_drop_tab(
     // 2. Tear off into a brand new detached window when this window has >= 2 tabs.
     if detach_if_outside {
         let extracted = {
-            let mut guard = entries().lock().map_err(|_| "预览窗口状态锁异常")?;
+            let mut guard = entries().lock().map_err(|_| "Preview window state lock error")?;
             let Some(source) = guard.get_mut(&source_id) else {
                 return Ok("none".into());
             };

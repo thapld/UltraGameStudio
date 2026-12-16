@@ -1,4 +1,5 @@
 import { MemoryReviewScheduler, beginReviewForeground, acquireReviewBackground, subscribeReviewAvailable, subscribeReviewCancellation, buildMemoryReviewMessages, type MemoryReviewJob } from '@/runtime/memory/review';
+import { loadLocale } from './composerStorage';
 export { beginReviewForeground, acquireReviewBackground, cancelMemoryReviews, cancelReviewBackground } from '@/runtime/memory/review';
 import { readMemoryBase, getMemoryLimits } from './memoryStore';
 import { loadMemoryConfig, loadMemoryReviewJournal, saveMemoryReviewJournal,
@@ -208,10 +209,22 @@ export function beginMemoryReviewTurn(options: MemoryReviewTurnOptions) {
             }
             return job.config.approvalRequired || live.approvalRequired ? 'queue' : 'direct';
           },
-          contexts: [user, memory].map((base) => formatReviewMemoryContext({
-            label: base.target === 'user' ? '用户画像（全局）' : '助手笔记（本项目）',
-            entries: base.entries, used: base.entries.map((entry) => entry.text).join('\n').length, limit: limits[base.target],
-          })),
+          contexts: [user, memory].map((base) => {
+            const isZh = loadLocale() === 'zh-CN';
+            return formatReviewMemoryContext({
+              label:
+                base.target === 'user'
+                  ? isZh
+                    ? '用户画像（全局）'
+                    : 'User profile (global)'
+                  : isZh
+                    ? '助手笔记（本项目）'
+                    : 'Assistant notes (this project)',
+              entries: base.entries,
+              used: base.entries.map((entry) => entry.text).join('\n').length,
+              limit: limits[base.target],
+            });
+          }),
         });
         result.appliedOps = out.appliedOps;
         result.queuedOps = out.queuedOps;

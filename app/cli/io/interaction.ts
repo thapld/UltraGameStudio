@@ -16,6 +16,7 @@ import type {
   InteractionAnswer,
   InteractionRequest,
 } from '../../src/core/interaction';
+import { cliText } from '../lib/locale';
 
 export interface TerminalInteractionOptions {
   /** When true, every request resolves null without prompting (CI mode). */
@@ -35,7 +36,10 @@ export function createTerminalInteraction(
   return async (req: InteractionRequest): Promise<InteractionAnswer | null> => {
     if (nonInteractive) {
       output.write(
-        `\n[non-interactive] 跳过交互请求：${req.prompt}\n`,
+        cliText(
+          `\n[non-interactive] Skipped interaction request: ${req.prompt}\n`,
+          `\n[non-interactive] 跳过交互请求：${req.prompt}\n`,
+        ),
       );
       return null;
     }
@@ -68,8 +72,8 @@ async function promptSelect(
   output.write(`\n? ${req.prompt}\n`);
   options.forEach((opt, i) => output.write(`  ${i + 1}) ${opt}\n`));
   const hint = req.multi
-    ? '输入序号（多选用逗号分隔，如 1,3）：'
-    : '输入序号：';
+    ? cliText('Enter numbers (comma-separated, e.g. 1,3): ', '输入序号（多选用逗号分隔，如 1,3）：')
+    : cliText('Enter number: ', '输入序号：');
   for (;;) {
     const raw = (await ask(rl, hint)).trim();
     const picks = raw
@@ -79,7 +83,7 @@ async function promptSelect(
       .map((s) => Number(s))
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= options.length);
     if (picks.length === 0) {
-      output.write('  无效选择，请重新输入。\n');
+      output.write(cliText('  Invalid selection; please try again.\n', '  无效选择，请重新输入。\n'));
       continue;
     }
     const chosen = req.multi
@@ -97,7 +101,12 @@ async function promptInput(
   output.write(`\n? ${req.prompt}\n`);
   if (req.placeholder) output.write(`  (${req.placeholder})\n`);
   if (req.multiline) {
-    output.write('  多行输入，单独一行输入 "." 结束：\n');
+    output.write(
+      cliText(
+        '  Multiline input; enter "." on its own line to finish:\n',
+        '  多行输入，单独一行输入 "." 结束：\n',
+      ),
+    );
     const lines: string[] = [];
     for (;;) {
       const line = await ask(rl, '');
@@ -115,8 +124,8 @@ async function promptConfirm(
   output: NodeJS.WritableStream,
   req: InteractionRequest,
 ): Promise<InteractionAnswer> {
-  const yes = req.confirmLabel ?? '确定';
-  const no = req.cancelLabel ?? '取消';
+  const yes = req.confirmLabel ?? cliText('Confirm', '确定');
+  const no = req.cancelLabel ?? cliText('Cancel', '取消');
   output.write(`\n? ${req.prompt}\n`);
   const raw = (await ask(rl, `  [y=${yes} / n=${no}] (y/n): `)).trim().toLowerCase();
   const confirmed = raw === 'y' || raw === 'yes' || raw === '是';

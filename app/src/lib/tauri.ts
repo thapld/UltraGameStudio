@@ -1,4 +1,5 @@
 import type { IRGraph } from '@/core/ir';
+import { loadLocale } from '@/lib/composerStorage';
 import type { SkillLearningConfig, SkillNativeToolEvent, SkillOrigin } from '@/runtime/skills/types';
 import type {
   WorkspaceDirectoryListing,
@@ -1128,10 +1129,11 @@ export async function aiEditViaCli(
       const message = error instanceof Error ? error.message : String(error);
       // agy emits this terminal error before starting the turn if its startup
       // catalog is missing a model. A fresh catalog can confirm a safe retry.
+      const firstLine = message.split(/\r?\n/, 1)[0];
+      const invalidSelectionSuffix = `invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings`;
       if (adapter !== 'gemini' || opts.env?.UGS_GEMINI_GOOGLE_ACCOUNT !== '1' || !model
-        || !message.split(/\r?\n/, 1)[0].endsWith(
-          `本轮执行出错：invalid model selection (--model "${model}" --effort ""): model ${model} is not recognized as a known model or custom model in settings`,
-        )) throw error;
+        || (!firstLine.endsWith(`本轮执行出错：${invalidSelectionSuffix}`)
+          && !firstLine.endsWith(`This turn failed: ${invalidSelectionSuffix}`))) throw error;
 
       nativeDispatched = false;
       const models = await waitForHttpBudget<string[]>(
@@ -1862,7 +1864,10 @@ export async function migrateLegacyBrandStorage(
     copiedFiles: 0,
     skippedFiles: 0,
     archivedRoots: 0,
-    message: '非桌面环境，跳过旧版配置迁移',
+    message:
+      loadLocale() === 'zh-CN'
+        ? '非桌面环境，跳过旧版配置迁移'
+        : 'Non-desktop environment; skipping legacy configuration migration',
   };
   if (!tauriAvailable()) return fallback;
 
@@ -2756,10 +2761,13 @@ export async function openLocalPath(
     if (!reveal) {
       const ext = executableExtensionOf(resolved);
       if (ext) {
+        const isZh = loadLocale() === 'zh-CN';
         const ok =
           typeof window !== 'undefined' &&
           window.confirm(
-            `即将用系统默认程序打开一个可执行文件（.${ext}）：\n${resolved}\n\n该路径来自 AI 输出，打开可能会运行程序。确定继续？`,
+            isZh
+              ? `即将用系统默认程序打开一个可执行文件（.${ext}）：\n${resolved}\n\n该路径来自 AI 输出，打开可能会运行程序。确定继续？`
+              : `About to open an executable file (.${ext}) with the system default application:\n${resolved}\n\nThis path came from AI output and opening it may run code. Continue?`,
           );
         if (!ok) return false;
       }
@@ -2796,11 +2804,14 @@ export async function engineRevealAsset(
   filePath: string,
 ): Promise<EngineRevealResult> {
   if (!tauriAvailable()) {
+    const isZh = loadLocale() === 'zh-CN';
     return {
       ok: false,
       engine: 'unknown',
       status: 'error',
-      message: '当前浏览器模式不能在引擎中定位文件。请使用桌面端。',
+      message: isZh
+        ? '当前浏览器模式不能在引擎中定位文件。请使用桌面端。'
+        : 'Cannot reveal files in the game engine from browser mode. Please use the desktop app.',
     };
   }
   try {

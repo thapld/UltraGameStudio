@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { FileRef } from './filePath';
 
 const HTTP_IMAGE_URL_RE =
@@ -7,10 +8,10 @@ export function isHttpImageUrl(value: string): boolean {
   return HTTP_IMAGE_URL_RE.test(value.trim());
 }
 
-export function createImagePreviewRef(source: string, label?: string): FileRef {
+export function createImagePreviewRef(source: string, label?: string, locale: Locale = DEFAULT_LOCALE): FileRef {
   return {
     path: source,
-    basename: imagePreviewLabel(source, label),
+    basename: imagePreviewLabel(source, label, locale),
     previewKind: 'image',
   };
 }
@@ -21,10 +22,11 @@ export function directImagePreviewSource(ref: FileRef | null): string | null {
   return /^(?:https?:\/\/|data:image\/)/i.test(source) ? source : null;
 }
 
-function imagePreviewLabel(source: string, label?: string): string {
+function imagePreviewLabel(source: string, label?: string, locale: Locale = DEFAULT_LOCALE): string {
+  const isZh = locale === 'zh-CN';
   const explicit = label?.trim();
   if (explicit) return explicit;
-  if (/^data:image\//i.test(source)) return '嵌入图片';
+  if (/^data:image\//i.test(source)) return isZh ? '嵌入图片' : 'Embedded image';
 
   try {
     const segment = new URL(source).pathname.split('/').filter(Boolean).pop();
@@ -32,5 +34,5 @@ function imagePreviewLabel(source: string, label?: string): string {
   } catch {
     // Fall through to the stable generic label.
   }
-  return '图片预览';
+  return isZh ? '图片预览' : 'Image preview';
 }

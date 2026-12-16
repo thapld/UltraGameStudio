@@ -5,6 +5,7 @@ import {
   type ImageGenerationSettings,
   type ImageProviderId,
 } from './imageGeneration';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import {
   readSettingsRaw,
   type SettingsProfileOptions,
@@ -621,4 +622,29 @@ function spritePromptWithContract(payload: SpriteProviderPayload): string {
     '- no text, labels, UI, watermark, border, grid line, scenery, shadow-only artifacts, duplicate poses, or mixed actions',
     '- compatible with deterministic chroma-key cleanup, frame extraction, anchor alignment, normalized sheet export, GIF preview, manifest metadata, and QC',
   ].join('\n');
+}
+
+const SPRITE_PROVIDER_EN_LABELS: Partial<Record<SpriteProviderId, string>> = {
+  'local-comfyui-sprite': 'Local ComfyUI Sprite',
+};
+
+const SPRITE_PROVIDER_EN_NOTES: Partial<Record<SpriteProviderId, string>> = {
+  'ludo-sprite': 'Commercial quality-first route compatible with Ludo Sprite Generator / MCP wrappers for text-to-sprite, first-frame animation, and motion transfer outputting spritesheets, frames, GIFs, video, and JSON metadata.',
+  'local-comfyui-sprite': 'Local open-source route using a ComfyUI + AnimateDiff / Stable Video Diffusion wrapper to generate short clips, extract frames with ffmpeg, remove backgrounds, align, crop, and pack spritesheets.',
+};
+
+export function spriteProviderDisplayLabel(
+  provider: Pick<SpriteProviderDefinition, 'id' | 'label'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.label;
+  return SPRITE_PROVIDER_EN_LABELS[provider.id] ?? provider.label;
+}
+
+export function spriteProviderDisplayNote(
+  provider: Pick<SpriteProviderDefinition, 'id' | 'note'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.note;
+  return SPRITE_PROVIDER_EN_NOTES[provider.id] ?? provider.note;
 }

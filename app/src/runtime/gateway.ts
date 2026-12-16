@@ -38,15 +38,24 @@ export const MAX_INTERACTION_ROUNDS = 6;
  * The schema *instruction* is already re-appended every round (see the loop), so
  * this only needs to surface the concrete problems so the model self-corrects.
  */
-function schemaRetryAppendix(problems: string[]): string {
+function schemaRetryAppendix(problems: string[], isZh: boolean): string {
   const list = problems.length
     ? problems.map((p) => `- ${p}`).join('\n')
-    : '- 未能从你的输出中解析出符合结构的 JSON';
-  return `---
+    : isZh
+      ? '- 未能从你的输出中解析出符合结构的 JSON'
+      : '- Could not parse valid JSON matching the required schema from your output';
+  if (isZh) {
+    return `---
 你上一次的输出不满足结构要求，存在以下问题：
 ${list}
 
 请重新只输出一个满足上面结构要求的 JSON（可放在 \`\`\`json 代码块里），不要附加任何解释性文字。`;
+  }
+  return `---
+Your previous output did not satisfy the schema requirements:
+${list}
+
+Please output only a single JSON object matching the schema above (optionally inside a \`\`\`json code block) with no extra explanatory text.`;
 }
 
 /** A fresh session id (uuid) for chaining warm context across steps. */
@@ -117,7 +126,7 @@ export async function invokeAgent(
       });
       return { text: result.text, adapter: result.adapter };
     } catch (err) {
-      const failure = parseRunFailure(err);
+      const failure = parseRunFailure(err, context.locale ?? 'en-US');
       gateway.recordCall(selection, {
         elapsedMs: Date.now() - startedAt,
         firstProgressMs: firstProgressAt ? firstProgressAt - startedAt : undefined,
@@ -160,7 +169,7 @@ export async function invokeAgent(
     });
     return { text, adapter: cli.adapter };
   } catch (err) {
-    const failure = parseRunFailure(err);
+    const failure = parseRunFailure(err, context.locale ?? 'en-US');
     gateway.recordCall(selection, {
       elapsedMs: Date.now() - startedAt,
       firstProgressMs: firstProgressAt ? firstProgressAt - startedAt : undefined,
@@ -218,6 +227,9 @@ export async function runAgentWithInteraction(opts: {
   };
 }): Promise<string> {
   const { context, callbacks } = opts;
+  const isZh = context.locale === 'zh-CN';
+  const wrapHeader = (text: string) => (isZh ? `【${text}】` : `[${text}]`);
+  const emptyText = isZh ? '(无输出)' : '(no output)';
   const stillRunning = () => !callbacks.isCancelled();
   let appendix = '';
   let lastClean = '';
@@ -229,7 +241,9 @@ export async function runAgentWithInteraction(opts: {
   for (let round = 0; round < maxRounds; round += 1) {
     if (!stillRunning()) return lastClean;
     const sm = callbacks.beginStream(
-      round === 0 ? opts.head : `${opts.head}（已根据你的回答继续）\n`,
+      round === 0
+        ? opts.head
+        : `${opts.head}${isZh ? '（已根据你的回答继续）' : '(Continuing with your answer)'}\n`,
     );
     const schemaSuffix = opts.schema ? `\n\n${opts.schema.instruction}` : '';
     const personalInstructions = context.personalInstructionsByModel
@@ -269,8 +283,8 @@ export async function runAgentWithInteraction(opts: {
         })
       ).text.trim();
     } catch (err) {
-      const failure = parseRunFailure(err);
-      if (stillRunning()) sm.fail(formatFailureLine(opts.label, failure));
+      const failure = parseRunFailure(err, context.locale ?? 'en-US');
+      if (stillRunning()) sm.fail(formatFailureLine(opts.label, failure, context.locale ?? 'en-US'));
       throw err;
     }
 
@@ -286,33 +300,43 @@ export async function runAgentWithInteraction(opts: {
         const result = opts.schema.validate(clean);
         const finalText = result.normalized ?? clean;
         if (result.ok) {
-          sm.finalize(`【✓ ${opts.label}】\n${finalText || '(无输出)'}`);
+          sm.finalize(`${wrapHeader(`✓ ${opts.label}`)}\n${finalText || emptyText}`);
           return finalText;
         }
         if (schemaRetries < schemaMaxRounds) {
           schemaRetries += 1;
           sm.finalize(
-            `【${opts.label}】\n${clean || '(无输出)'}\n（输出不满足结构要求，正在重试 ${schemaRetries}/${schemaMaxRounds}）`,
+            `${wrapHeader(opts.label)}\n${clean || emptyText}\n${
+              isZh
+                ? `（输出不满足结构要求，正在重试 ${schemaRetries}/${schemaMaxRounds}）`
+                : `(Output did not match schema; retrying ${schemaRetries}/${schemaMaxRounds})`
+            }`,
           );
-          appendix += `\n\n${schemaRetryAppendix(result.problems)}`;
+          appendix += `\n\n${schemaRetryAppendix(result.problems, isZh)}`;
           continue;
         }
         // Exhausted schema retries — adopt the best-effort result (non-fatal).
         callbacks.onLog(
-          `⚠ ${opts.label}：输出仍不满足结构要求（${result.problems.join('；') || '无法解析 JSON'}），已采用尽力结果。`,
+          isZh
+            ? `⚠ ${opts.label}：输出仍不满足结构要求（${result.problems.join('；') || '无法解析 JSON'}），已采用尽力结果。`
+            : `⚠ ${opts.label}: Output still did not match schema (${result.problems.join('; ') || 'could not parse JSON'}); adopted best-effort result.`,
           'system',
         );
-        sm.finalize(`【✓ ${opts.label}】\n${finalText || '(无输出)'}`);
+        sm.finalize(`${wrapHeader(`✓ ${opts.label}`)}\n${finalText || emptyText}`);
         return finalText;
       }
-      sm.finalize(`【✓ ${opts.label}】\n${clean || '(无输出)'}`);
+      sm.finalize(`${wrapHeader(`✓ ${opts.label}`)}\n${clean || emptyText}`);
       return clean;
     }
 
     sm.finalize(
       clean
-        ? `【${opts.label}】\n${clean}`
-        : `【${opts.label}】\n（已向你提出一个问题，请在下方作答）`,
+        ? `${wrapHeader(opts.label)}\n${clean}`
+        : `${wrapHeader(opts.label)}\n${
+            isZh
+              ? '（已向你提出一个问题，请在下方作答）'
+              : '(Asked you a question; please answer below)'
+          }`,
     );
     const answer = await callbacks.promptInteraction(req);
     if (!answer || !stillRunning()) return clean;
@@ -326,7 +350,9 @@ export async function runAgentWithInteraction(opts: {
   }
 
   callbacks.onLog(
-    `⚠ ${opts.label}：交互轮数已达上限（${MAX_INTERACTION_ROUNDS}），停止追问。`,
+    isZh
+      ? `⚠ ${opts.label}：交互轮数已达上限（${MAX_INTERACTION_ROUNDS}），停止追问。`
+      : `⚠ ${opts.label}: Reached interaction limit (${MAX_INTERACTION_ROUNDS}); stopping follow-up questions.`,
     'system',
   );
   return lastClean;

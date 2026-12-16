@@ -13,6 +13,7 @@
  */
 import type { NodeRunResult, RunEvidence, RunNextStep } from '../../src/runtime';
 import { verdictEffectivePass } from '../../src/runtime/dynamicHarness';
+import { cliText } from '../lib/locale';
 import type { StudioJsonResult } from './studio';
 
 export type GateClassification =
@@ -127,16 +128,16 @@ function deriveOutcome(
 
 /** Map a harness node id to a human-readable role for the summary table. */
 export function nodeRole(id: string): string {
-  if (id === 'n_start' || id === 'n_end') return '哨兵';
-  if (id === 'n_scope') return '目标冻结';
-  if (id === 'n_ledger') return '任务账本';
-  if (id === 'n_plan') return '规划';
-  if (id === 'n_plan_critic') return '规格复审';
-  if (/^n_workers(_r\d+)?$/.test(id)) return 'Worker 执行';
-  if (/^n_synth(_r\d+)?$/.test(id)) return '中间归并';
-  if (/^n_gate(_r\d+)?$/.test(id)) return '验收门';
-  if (id === 'n_report') return '验收报告';
-  if (/^n_dyn(_r\d+)?_/.test(id)) return '动态步骤';
+  if (id === 'n_start' || id === 'n_end') return cliText('Sentinel', '哨兵');
+  if (id === 'n_scope') return cliText('Scope freeze', '目标冻结');
+  if (id === 'n_ledger') return cliText('Task ledger', '任务账本');
+  if (id === 'n_plan') return cliText('Planner', '规划');
+  if (id === 'n_plan_critic') return cliText('Spec critique', '规格复审');
+  if (/^n_workers(_r\d+)?$/.test(id)) return cliText('Worker execution', 'Worker 执行');
+  if (/^n_synth(_r\d+)?$/.test(id)) return cliText('Intermediate synth', '中间归并');
+  if (/^n_gate(_r\d+)?$/.test(id)) return cliText('Acceptance gate', '验收门');
+  if (id === 'n_report') return cliText('Acceptance report', '验收报告');
+  if (/^n_dyn(_r\d+)?_/.test(id)) return cliText('Dynamic step', '动态步骤');
   return id;
 }
 

@@ -19,12 +19,12 @@ pub(super) struct Adapter {
 }
 
 pub(super) const ATTACH_HINT: &str =
-    "附加到运行中的编辑器需要 LLVM 20 或更新版本。可通过 UGS_LLDB_DAP 指定适配器路径。";
+    "Attaching to a running editor requires LLVM 20 or newer. Specify the adapter path via UGS_LLDB_DAP.";
 
 pub(super) fn availability(unreal: &Unreal) -> Result<Adapter, String> {
     if let Some(path) = env::var_os("UGS_LLDB_DAP").map(PathBuf::from) {
         if !path.is_absolute() || !path.is_file() {
-            return Err("UGS_LLDB_DAP 未指向可用的本地调试适配器。".into());
+            return Err("UGS_LLDB_DAP does not point to a valid local debug adapter.".into());
         }
         return probe(path);
     }
@@ -40,7 +40,7 @@ pub(super) fn availability(unreal: &Unreal) -> Result<Adapter, String> {
         );
     let mut fallback = None;
     let mut error =
-        "找不到 lldb-dap.exe。请安装 LLVM，或通过 UGS_LLDB_DAP 指定适配器路径。".to_owned();
+        "lldb-dap.exe not found. Install LLVM or specify the adapter path via UGS_LLDB_DAP.".to_owned();
     for path in dirs
         .map(|path| path.join("lldb-dap.exe"))
         .filter(|path| path.is_file())
@@ -62,13 +62,13 @@ fn probe(path: PathBuf) -> Result<Adapter, String> {
     let output = hidden(&path)
         .arg("--help")
         .output()
-        .map_err(|error| format!("无法启动 lldb-dap：{error}"))?;
+        .map_err(|error| format!("Unable to start lldb-dap: {error}"))?;
     if !output.status.success() {
         let code = output.status.code().unwrap_or_default() as u32;
         if code == 0xc000_0135 {
-            return Err("lldb-dap 缺少运行时 DLL。请检查 LLVM 所需的 Python 或随附运行库。".into());
+            return Err("lldb-dap is missing runtime DLLs. Check Python or bundled runtime libraries required by LLVM.".into());
         }
-        return Err(format!("lldb-dap 无法启动，退出码 {code:#010x}。"));
+        return Err(format!("lldb-dap failed to start with exit code {code:#010x}."));
     }
     // Older LLDB calls DebugActiveProcessStop before continuing the synthetic
     // breakpoint event, which can terminate an attached Windows process.
@@ -134,8 +134,8 @@ impl Debugger {
         if pid.is_some() && !adapter.attach {
             return Err(ATTACH_HINT.into());
         }
-        let editor = unreal.editor().ok_or("找不到关联的 Unreal Editor。")?;
-        let binary_dir = editor.parent().ok_or("Unreal Editor 路径无效。")?;
+        let editor = unreal.editor().ok_or("Linked Unreal Editor not found.")?;
+        let binary_dir = editor.parent().ok_or("Invalid Unreal Editor path.")?;
         let (request, args) = if let Some(pid) = pid {
             (
                 "attach",
@@ -153,7 +153,7 @@ impl Debugger {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("启动 LLVM 调试适配器失败：{error}"))?;
+            .map_err(|error| format!("Failed to start LLVM debug adapter: {error}"))?;
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         Self::connect(
@@ -168,10 +168,10 @@ impl Debugger {
 
     pub fn start_godot(editor: &Path, root: &Path) -> Result<Self, String> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .map_err(|error| format!("无法分配 Godot 调试端口：{error}"))?;
+            .map_err(|error| format!("Failed to allocate Godot debug port: {error}"))?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
         let remote = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .map_err(|error| format!("无法分配 Godot 游戏调试端口：{error}"))?;
+            .map_err(|error| format!("Failed to allocate Godot game debug port: {error}"))?;
         let remote_address = remote.local_addr().map_err(|error| error.to_string())?;
         drop((listener, remote));
         let mut child = Command::new(editor)
@@ -185,13 +185,13 @@ impl Debugger {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("启动 Godot 编辑器失败：{error}"))?;
+            .map_err(|error| format!("Failed to start Godot Editor: {error}"))?;
         let job = crate::assign_child_to_kill_on_close_job(&child);
         let deadline = Instant::now() + Duration::from_secs(90);
         let connection = loop {
             match child.try_wait() {
-                Ok(Some(status)) => break Err(format!("Godot 编辑器提前退出：{status}")),
-                Err(error) => break Err(format!("读取 Godot 编辑器状态失败：{error}")),
+                Ok(Some(status)) => break Err(format!("Godot Editor exited early: {status}")),
+                Err(error) => break Err(format!("Failed to read Godot Editor status: {error}")),
                 Ok(None) => {}
             }
             if let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(160)) {
@@ -205,7 +205,7 @@ impl Debugger {
                 }
             }
             if Instant::now() >= deadline {
-                break Err("Godot 编辑器未在分配端口启动调试服务。".into());
+                break Err("Godot Editor did not start debug service on the allocated port.".into());
             }
             thread::sleep(Duration::from_millis(200));
         };
@@ -293,10 +293,10 @@ impl Debugger {
         let body =
             json!({"type":"request", "seq":self.seq, "command":command,"arguments":arguments})
                 .to_string();
-        let writer = self.writer.as_mut().ok_or("调试连接已结束。")?;
+        let writer = self.writer.as_mut().ok_or("Debug connection has ended.")?;
         write!(writer, "Content-Length: {}\r\n\r\n{}", body.len(), body)
             .and_then(|_| writer.flush())
-            .map_err(|error| format!("调试连接已断开：{error}"))?;
+            .map_err(|error| format!("Debug connection disconnected: {error}"))?;
         self.pending.insert(self.seq, command.to_owned());
         Ok(())
     }
@@ -307,14 +307,14 @@ impl Debugger {
                 if let Some(status) = game.child.try_wait().map_err(|error| error.to_string())? {
                     self.ended = true;
                     if !status.success() || self.view.phase == "starting" {
-                        return Err(format!("Godot 游戏进程退出，状态 {status}。"));
+                        return Err(format!("Godot game process exited with status {status}."));
                     }
                     return Ok(());
                 }
             }
             if self.view.phase == "starting" {
                 if Instant::now() >= self.deadline {
-                    return Err("Godot 游戏未连接 GDScript 调试，需检查项目导入和主场景。".into());
+                    return Err("Godot game did not connect to GDScript debugger; check project import and main scene.".into());
                 }
                 if godot
                     .retry_attach
@@ -339,9 +339,9 @@ impl Debugger {
                             .and_then(|status| status.code());
                         return Err(match code {
                             Some(code) => {
-                                format!("调试适配器提前退出，退出码 {:#010x}。", code as u32)
+                                format!("Debug adapter exited early with code {:#010x}.", code as u32)
                             }
-                            None => "调试适配器在初始化期间断开。".into(),
+                            None => "Debug adapter disconnected during initialization.".into(),
                         });
                     }
                     self.ended = true;
@@ -380,8 +380,8 @@ impl Debugger {
                     self.pause_thread = None;
                 }
                 let error = format!(
-                    "{command}：{}",
-                    message["message"].as_str().unwrap_or("调试请求失败")
+                    "{command}: {}",
+                    message["message"].as_str().unwrap_or("Debug request failed")
                 );
                 if matches!(
                     command.as_str(),
@@ -398,8 +398,8 @@ impl Debugger {
                         self.request(request, args)?;
                     }
                     if let Some(godot) = &mut self.godot {
-                        let command = godot.game_command.take().ok_or("Godot 启动命令已使用。")?;
-                        godot.game = Some(super::Process::spawn(command, "Godot 游戏", true)?);
+                        let command = godot.game_command.take().ok_or("Godot launch command has already been used.")?;
+                        godot.game = Some(super::Process::spawn(command, "Godot game", true)?);
                         self.request("attach", json!({}))?;
                     }
                 }
@@ -483,7 +483,7 @@ impl Debugger {
                             && self.view.reason.contains("0x80000003"))
                 });
                 if manual_pause.is_some() {
-                    self.view.reason = "手动暂停".into();
+                    self.view.reason = "Manually paused".into();
                 }
                 self.view.frame_id = None;
                 self.view.frames.clear();
@@ -517,7 +517,7 @@ impl Debugger {
                 .iter()
                 .any(|candidate| candidate["id"] == frame)
         {
-            return Err("调用栈帧已失效。".into());
+            return Err("Call stack frame is no longer valid.".into());
         }
         self.view.frame_id = Some(frame);
         self.view.variables.clear();
@@ -534,10 +534,10 @@ impl Debugger {
             }
             "pause" if self.view.phase == "running" => self.request("threads", json!({}))?,
             "continue" | "next" | "stepIn" | "stepOut" if self.view.phase == "paused" => {
-                let thread = self.thread.ok_or("调试器没有可继续的线程。")?;
+                let thread = self.thread.ok_or("Debugger has no thread to resume.")?;
                 self.request(command, json!({"threadId":thread}))?;
             }
-            _ => return Err("当前调试状态无法执行该操作。".into()),
+            _ => return Err("Cannot perform this action in the current debug state.".into()),
         }
         Ok(())
     }
@@ -612,7 +612,7 @@ fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
         0;
         length
             .filter(|length| *length <= 16 * 1024 * 1024)
-            .ok_or("调试消息长度无效。")?
+            .ok_or("Invalid debug message length.")?
     ];
     reader
         .read_exact(&mut body)

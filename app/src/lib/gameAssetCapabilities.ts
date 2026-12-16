@@ -1,6 +1,6 @@
 import { GAME_SKILLS } from '@/lib/gameSkillRegistry';
 import type { AssetChannelAvailability } from '@/lib/anthropic';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 export type GameAssetCapabilityId =
   | 'image'
@@ -296,21 +296,168 @@ export function assertGameAssetCapabilityRegistryValid(): void {
   }
 }
 
+const CAPABILITY_EN: Record<
+  GameAssetCapabilityId,
+  {
+    label: string;
+    useWhen: string;
+    inputRequirements: string[];
+    outputArtifacts: string[];
+  }
+> = {
+  image: {
+    label: 'Image',
+    useWhen:
+      'Need 2D static visual assets such as concept art, illustrations, icons, textures, UI mockups, or promo art.',
+    inputRequirements: [
+      'purpose',
+      'style',
+      'subject',
+      'dimensions/aspect ratio',
+      'transparent background requirement',
+      'engine import requirements',
+    ],
+    outputArtifacts: [
+      'image file',
+      'prompt',
+      'provider/model info',
+      'asset metadata',
+    ],
+  },
+  sprite: {
+    label: 'Sprite',
+    useWhen:
+      'Need game sprites, character actions, frame sequences, spritesheets, or sliceable 2D animation assets.',
+    inputRequirements: [
+      'action list',
+      'frame count',
+      'facing directions',
+      'grid spec',
+      'transparent background',
+      'frame size',
+      'loop mode',
+    ],
+    outputArtifacts: [
+      'raw spritesheet',
+      'slice/frame metadata',
+      'optional GIF/frame sequence',
+      'verification result',
+    ],
+  },
+  mesh: {
+    label: 'Mesh',
+    useWhen:
+      'Need 3D props, characters, environment meshes, blockouts, import-ready models, or pre-rigging meshes.',
+    inputRequirements: [
+      'model purpose',
+      'style',
+      'scale/dimensions',
+      'polycount budget',
+      'material requirements',
+      'rigging needed',
+      'target format',
+    ],
+    outputArtifacts: [
+      '3D model file',
+      'preview render',
+      'format/provider info',
+      'import guidance',
+    ],
+  },
+  ui: {
+    label: 'UI',
+    useWhen:
+      'Need game HUDs, menus, interface flows, widget states, UI design mockups, or deliverable UI specs.',
+    inputRequirements: [
+      'screen/flow',
+      'player states',
+      'widget list',
+      'input devices',
+      'resolution',
+      'theme style',
+      'export format',
+    ],
+    outputArtifacts: [
+      'UI design brief',
+      'layout/state spec',
+      'deliverable asset list',
+      'export guidance',
+    ],
+  },
+  music: {
+    label: 'Music',
+    useWhen: 'Need BGM, soundtrack, theme music, looping tracks, or ambient mood music.',
+    inputRequirements: [
+      'scene usage',
+      'mood',
+      'genre/style',
+      'duration',
+      'looping requirement',
+      'instruments/tempo',
+      'excluded elements',
+    ],
+    outputArtifacts: [
+      'audio file',
+      'duration/style notes',
+      'provider/model info',
+      'asset metadata',
+    ],
+  },
+  speech: {
+    label: 'Speech',
+    useWhen:
+      'Need character voice lines, narration, tutorial voiceover, or text-to-speech audio assets.',
+    inputRequirements: [
+      'script text',
+      'language',
+      'character/voice',
+      'tone',
+      'speaking rate',
+      'output format',
+    ],
+    outputArtifacts: [
+      'speech audio file',
+      'script/voice notes',
+      'provider/model info',
+    ],
+  },
+  video: {
+    label: 'Video',
+    useWhen:
+      'Need short clips, motion previews, cutscene concepts, or promotional video assets.',
+    inputRequirements: [
+      'shot content',
+      'duration',
+      'resolution',
+      'camera/motion style',
+      'visual style',
+      'reference image/character consistency',
+    ],
+    outputArtifacts: [
+      'video file',
+      'duration/resolution notes',
+      'provider/model info',
+    ],
+  },
+};
+
 function localizedCapabilityLabel(
-  capability: GameAssetCapability,
+  capability: Pick<GameAssetCapability, 'id' | 'label'>,
   locale: Locale,
 ): string {
   if (locale === 'zh-CN') return capability.label;
-  const labels: Record<GameAssetCapabilityId, string> = {
-    image: 'Image',
-    sprite: 'Sprite',
-    mesh: 'Mesh',
-    ui: 'UI',
-    music: 'Music',
-    speech: 'Speech',
-    video: 'Video',
-  };
-  return labels[capability.id];
+  return CAPABILITY_EN[capability.id].label;
+}
+
+export function gameAssetCapabilityDisplayLabel(
+  capabilityOrId: Pick<GameAssetCapability, 'id' | 'label'> | GameAssetCapabilityId,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const capability =
+    typeof capabilityOrId === 'string'
+      ? gameAssetCapabilityById(capabilityOrId)
+      : capabilityOrId;
+  return localizedCapabilityLabel(capability, locale);
 }
 
 export function formatCapabilitySummary(
@@ -336,10 +483,10 @@ export function formatAssetRequestProtocolBlock(
       'When this role Skill discovers a concrete asset-generation need, do not hand-roll the asset. First emit an Asset Request spec, then route it to the matching GameSkill command.',
       'Asset Request fields: assetType, role, purpose, style, constraints, prompt, acceptanceCriteria.',
       'Available capabilities:',
-      ...capabilities.map(
-        (capability) =>
-          `- ${localizedCapabilityLabel(capability, locale)} (${capability.assetType}): use ${capability.command}; ${capability.useWhen} Inputs: ${capability.inputRequirements.join(', ')}. Outputs: ${capability.outputArtifacts.join(', ')}.`,
-      ),
+      ...capabilities.map((capability) => {
+        const en = CAPABILITY_EN[capability.id];
+        return `- ${en.label} (${capability.assetType}): use ${capability.command}; ${en.useWhen} Inputs: ${en.inputRequirements.join(', ')}. Outputs: ${en.outputArtifacts.join(', ')}.`;
+      }),
     ].join('\n');
   }
 

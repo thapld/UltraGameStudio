@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { WorkspaceTreeEntry } from '@/lib/tauri';
 import {
   normalizeWorkspacePath,
@@ -200,9 +201,14 @@ export function fileMentionInsertText(entry: WorkspaceTreeEntry): string {
   return `@${relativePath}${entry.kind === 'directory' ? '/' : ''}`;
 }
 
-export function fileMentionErrorMessage(err: unknown): string {
+export function fileMentionErrorMessage(
+  err: unknown,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   if (err instanceof Error && err.message === 'NO_BACKEND') {
-    return '当前浏览器模式不能读取本机文件。请使用桌面端。';
+    return locale === 'zh-CN'
+      ? '当前浏览器模式不能读取本机文件。请使用桌面端。'
+      : 'Local files cannot be read in browser mode. Please use the desktop app.';
   }
   return err instanceof Error ? err.message : String(err);
 }

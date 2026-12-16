@@ -1,4 +1,5 @@
 import type { GatewaySelection } from '@/core/ir';
+import type { Locale } from '@/lib/i18n';
 import { listProviders, usesGeminiGoogleAccount } from '@/lib/apiConfig';
 import { FREE_CHANNEL_AUTO_ID, FREE_CHANNELS, isFreeChannelSelection } from '@/lib/freeChannels';
 import { editableModelOptions, freeChannelModelCacheKey, providerModelCacheKey, refreshFreeChannelModels, refreshProviderModels } from '@/lib/modelLists';
@@ -65,7 +66,10 @@ export async function resolveHandoffSelection(
   route: ResolvedGatewayRoute,
   thinkingOverrides: string,
   cwd: string,
+  locale?: Locale,
 ): Promise<GatewaySelection> {
+  // Preserve no-arg Chinese fallback for legacy unit tests; store callers pass active locale.
+  const isZh = locale === undefined || locale === 'zh-CN';
   const freeId = isFreeChannelSelection(selection);
   const provider = listProviders().find((item) => item.id === (route.providerId ?? selection.providerId));
   const reference = selection.modelOverride || route.model || provider?.model || selection.modelClass;
@@ -86,7 +90,13 @@ export async function resolveHandoffSelection(
   }
   if (freeId) {
     const channel = FREE_CHANNELS.find((item) => item.id === freeId);
-    if (!channel || channel.id === FREE_CHANNEL_AUTO_ID) throw new Error('自动渠道无法确定交接模型，请选择具体渠道后重试。');
+    if (!channel || channel.id === FREE_CHANNEL_AUTO_ID) {
+      throw new Error(
+        isZh
+          ? '自动渠道无法确定交接模型，请选择具体渠道后重试。'
+          : 'Auto channel cannot determine a handoff model. Please select a specific channel and retry.',
+      );
+    }
     const result = await refreshFreeChannelModels(channel);
     const available = result.availableModels ?? result.models;
     const visible = new Set(editableModelOptions(freeChannelModelCacheKey(channel.id), available).map((id) => id.toLowerCase()));
@@ -109,7 +119,13 @@ export async function resolveHandoffSelection(
   }
 
   const model = strongestHandoffModel(models, reference, selection.adapter, catalog);
-  if (!model) throw new Error('无法从当前渠道确定可用的交接模型，请检查该渠道的模型目录。');
+  if (!model) {
+    throw new Error(
+      isZh
+        ? '无法从当前渠道确定可用的交接模型，请检查该渠道的模型目录。'
+        : 'Could not determine a usable handoff model from the current channel. Please check its model catalog.',
+    );
+  }
   const entry = catalog.find((item) => item.id.toLowerCase() === model.toLowerCase());
   const declared = declaredLevelsFor(model, parseThinkingLevelOverrides(thinkingOverrides));
   const geminiLevelsSupported = selection.adapter === 'gemini' && /^gemini-(?:[3-9]|\d{2,})(?:[.-]|$)/i.test(model);

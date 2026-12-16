@@ -1,4 +1,5 @@
 import type { RuntimeAdapterId } from '@/lib/adapters';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import {
   canUseProviderDirectTransport,
   isProviderBaseUrlLocal,
@@ -729,4 +730,74 @@ export async function testVisionProviderConnection(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+const VISION_PROVIDER_EN_LABELS: Partial<Record<BuiltInVisionProviderId, string>> = {
+  'openrouter-free': 'OpenRouter · Free VLM',
+  siliconflow: 'SiliconFlow · Vision Models',
+  'ollama-local': 'Ollama · Local VLM',
+  'vllm-local': 'vLLM · Local VLM',
+  openrouter: 'OpenRouter · Commercial VLM Aggregator',
+  dashscope: 'Alibaba Bailian · Qwen-VL',
+  zhipu: 'Zhipu Open Platform · GLM-V',
+  volcengine: 'Volcengine Ark · Doubao Vision',
+  'baidu-qianfan': 'Baidu Qianfan · ERNIE Vision',
+};
+
+const VISION_PROVIDER_EN_NOTES: Partial<Record<BuiltInVisionProviderId, string>> = {
+  'google-ai-studio': 'Global free tier for image understanding, screenshot analysis, OCR, and multi-image comparison (subject to Google console quotas and region limits).',
+  'openrouter-free': 'Global free VLM aggregator. Free models may be rate-limited, queued, or rotated; refresh the model list below.',
+  siliconflow: 'China-hosted platform typically offering starter credits plus pay-as-you-go for open vision models such as Qwen-VL and DeepSeek-VL.',
+  'ollama-local': 'Free and local; data stays on your device. Pull a vision-capable model in Ollama and keep the service running.',
+  'vllm-local': 'Local OpenAI-compatible server for self-hosted Qwen-VL, InternVL, or MiniCPM-V.',
+  openai: 'Global commercial service for general vision understanding, UI screenshots, charts, OCR, and multi-image reasoning.',
+  anthropic: 'Global commercial service suited for complex UI comprehension, long-text screenshots, design review, and visual reasoning.',
+  xai: 'Global commercial OpenAI-compatible vision chat endpoint.',
+  openrouter: 'Global commercial aggregator for switching across multiple vision models with one key; pricing and availability are managed by OpenRouter.',
+  dashscope: 'China commercial service for OCR, document/chart understanding, UI screenshots, and general visual Q&A.',
+  zhipu: 'China commercial service for image understanding, OCR, and multi-image/video analysis; some models offer free tiers.',
+  volcengine: 'China commercial service; some accounts require replacing the model name with an inference endpoint ID created in the console.',
+  'baidu-qianfan': 'China commercial service for document, table, and image understanding via the OpenAI-compatible v2 endpoint.',
+};
+
+const VISION_PROVIDER_EN_KEY_PLACEHOLDERS: Partial<Record<BuiltInVisionProviderId, string>> = {
+  zhipu: 'Zhipu API Key',
+  volcengine: 'Volcengine Ark API Key',
+  'baidu-qianfan': 'Baidu Qianfan API Key',
+};
+
+export function visionProviderDisplayLabel(
+  provider: Pick<VisionProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.label;
+  return (
+    VISION_PROVIDER_EN_LABELS[provider.id as BuiltInVisionProviderId] ??
+    provider.label
+  );
+}
+
+export function visionProviderDisplayNote(
+  provider: Pick<VisionProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return (
+    VISION_PROVIDER_EN_NOTES[provider.id as BuiltInVisionProviderId] ??
+    provider.note
+  );
+}
+
+export function visionProviderDisplayKeyPlaceholder(
+  provider: Pick<VisionProviderDefinition, 'id' | 'keyPlaceholder' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') {
+    return provider.keyPlaceholder ?? 'API Key';
+  }
+  return (
+    VISION_PROVIDER_EN_KEY_PLACEHOLDERS[provider.id as BuiltInVisionProviderId] ??
+    provider.keyPlaceholder ??
+    'API Key'
+  );
 }

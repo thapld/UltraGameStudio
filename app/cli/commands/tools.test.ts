@@ -7,7 +7,13 @@ import { tmpdir } from 'node:os';
 import { catalogScope, projectCatalog } from '../../src/lib/tools/catalog';
 import { readToolCatalog, resolveToolWorkspaceId, runTools } from './tools';
 const temp: string[] = [];
-afterEach(() => { vi.restoreAllMocks(); temp.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
+const prevLocale = process.env.UGS_LOCALE;
+afterEach(() => {
+  vi.restoreAllMocks();
+  temp.splice(0).forEach(p => rmSync(p, { recursive: true, force: true }));
+  if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+  else process.env.UGS_LOCALE = prevLocale;
+});
 describe('CLI tool catalogue', () => {
   it('uses the desktop identity hash, enforces exact scope and marks disk reads cached', () => {
     const root = mkdtempSync(join(tmpdir(), 'ugs-tools-')); temp.push(root);
@@ -19,6 +25,8 @@ describe('CLI tool catalogue', () => {
     expect(readToolCatalog(scope, root)?.active).toBe(false);
     expect(readToolCatalog({ ...scope, providerId: 'other' }, root)).toBeNull();
     writeFileSync(path, JSON.stringify({ ...projectCatalog({ ...scope, sessionId: 'wrong' }, [], true) }));
+    expect(() => readToolCatalog(scope, root)).toThrow('scope mismatch');
+    process.env.UGS_LOCALE = 'zh-CN';
     expect(() => readToolCatalog(scope, root)).toThrow('作用域不一致');
   });
   it('resolves Windows paths through the desktop registry and rejects ambiguous records', () => {
@@ -28,8 +36,13 @@ describe('CLI tool catalogue', () => {
     writeFileSync(index, JSON.stringify([{ id: 'desktop-workspace', path: 'E:\\Game\\Client' }]));
     expect(resolveToolWorkspaceId('e:/game/client/', root)).toBe('desktop-workspace');
     expect(resolveToolWorkspaceId('desktop-workspace', root)).toBe('desktop-workspace');
+    expect(() => resolveToolWorkspaceId('E:/other', root)).toThrow('not registered');
+    process.env.UGS_LOCALE = 'zh-CN';
     expect(() => resolveToolWorkspaceId('E:/other', root)).toThrow('未登记');
+    delete process.env.UGS_LOCALE;
     writeFileSync(index, JSON.stringify([{ id: 'a', path: 'E:/Game/Client' }, { id: 'b', path: 'E:/Game/Client' }]));
+    expect(() => resolveToolWorkspaceId('E:/Game/Client', root)).toThrow('multiple records');
+    process.env.UGS_LOCALE = 'zh-CN';
     expect(() => resolveToolWorkspaceId('E:/Game/Client', root)).toThrow('多个记录');
   });
   it('keeps unknown empty listings machine-readable and treats missing inspect evidence as failure', async () => {
@@ -39,6 +52,9 @@ describe('CLI tool catalogue', () => {
     await runTools('list', undefined, opts);
     const result = JSON.parse(String(write.mock.calls[0][0]));
     expect(result).toMatchObject({ schemaVersion: 1, active: false, coverage: [{ level: 'unknown' }] });
+    await expect(runTools('inspect', 'absent-tool', opts)).rejects.toThrow('No catalog snapshot');
+    await expect(runTools('inspect', undefined, opts)).rejects.toThrow('tool ID');
+    process.env.UGS_LOCALE = 'zh-CN';
     await expect(runTools('inspect', 'absent-tool', opts)).rejects.toThrow('尚无');
     await expect(runTools('inspect', undefined, opts)).rejects.toThrow('工具 ID');
   });
@@ -66,6 +82,9 @@ describe('CLI tool catalogue', () => {
     expect(JSON.parse(String(write.mock.calls[1][0])).inputSchema).toEqual(snapshot.tools[0].inputSchema);
     await runTools('list', undefined, { workspace: 'w', session: 'other', agent: 'codex' }, env);
     expect(JSON.parse(String(write.mock.calls[2][0])).tools).toEqual([]);
+    await expect(runTools('list', undefined, {}, { UGS_TOOL_CATALOG_SCOPE: '{' })).rejects.toThrow('scope');
+    await expect(runTools('search', undefined, {}, env)).rejects.toThrow('query keyword');
+    process.env.UGS_LOCALE = 'zh-CN';
     await expect(runTools('list', undefined, {}, { UGS_TOOL_CATALOG_SCOPE: '{' })).rejects.toThrow('作用域');
     await expect(runTools('search', undefined, {}, env)).rejects.toThrow('关键词');
   });

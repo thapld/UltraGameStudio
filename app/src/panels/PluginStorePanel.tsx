@@ -28,6 +28,8 @@ import {
   buildSkillInstallTextFromMarkdown,
   filterPluginStoreItems,
   loadPluginStoreCatalog,
+  localizedPluginStoreItem,
+  pluginStoreSourceDisplayName,
   pluginStoreSources,
   slugFromName,
   type PluginStoreItem,
@@ -194,23 +196,27 @@ export function PluginStorePanel({
   useEffect(() => {
     void loadTargets();
   }, [loadTargets]);
+  const localizedItems = useMemo(
+    () => catalog.items.map((item) => localizedPluginStoreItem(item, locale)),
+    [catalog.items, locale],
+  );
   const sourceOptions = useMemo(
-    () => pluginStoreSources(catalog.items),
-    [catalog.items],
+    () => pluginStoreSources(localizedItems),
+    [localizedItems],
   );
   const filtered = useMemo(
-    () => filterPluginStoreItems(catalog.items, query, kind, sourceId),
-    [catalog.items, kind, query, sourceId],
+    () => filterPluginStoreItems(localizedItems, query, kind, sourceId),
+    [kind, localizedItems, query, sourceId],
   );
   const kindCounts = useMemo(() => {
     const counts = new Map<PluginStoreKind | 'all', number>([
-      ['all', catalog.items.length],
+      ['all', localizedItems.length],
     ]);
-    for (const item of catalog.items) {
+    for (const item of localizedItems) {
       counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
     }
     return counts;
-  }, [catalog.items]);
+  }, [localizedItems]);
 
   const selectedTargetId =
     targetId || targets.find((target) => target.isDefault)?.id || targets[0]?.id || '';
@@ -457,7 +463,12 @@ export function PluginStorePanel({
       {catalog.errors.length > 0 && (
         <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-[11px] leading-relaxed text-status-warning">
           {isZh ? '部分来源加载失败：' : 'Some sources failed to load: '}
-          {catalog.errors.map((error) => `${error.sourceName}: ${error.message}`).join(isZh ? '；' : '; ')}
+          {catalog.errors
+            .map(
+              (error) =>
+                `${pluginStoreSourceDisplayName(error.sourceName, locale)}: ${error.message}`,
+            )
+            .join(isZh ? '；' : '; ')}
         </div>
       )}
 

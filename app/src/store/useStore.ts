@@ -2984,6 +2984,7 @@ function notifySessionRunCompleted(
     sessionTitle,
     workspaceId: sessionKey.workspaceId,
     sessionId: sessionKey.sessionId,
+    locale: state.locale ?? DEFAULT_LOCALE,
   });
 }
 
@@ -3013,6 +3014,7 @@ function notifySessionWaitingInput(
     detail: req.prompt,
     workspaceId: sessionKey.workspaceId,
     sessionId: sessionKey.sessionId,
+    locale: state.locale ?? DEFAULT_LOCALE,
   });
 }
 
@@ -3907,7 +3909,11 @@ async function createNewChatSession(
   // is rebuilt from the history index. Without either, refuse instead of
   // silently creating a detached session nobody can find.
   if (options.background && (!state.historyReady || !workspaceId)) {
-    throw new Error('历史记录尚未就绪，无法在后台创建子会话');
+    throw new Error(
+      (state.locale ?? DEFAULT_LOCALE) === 'zh-CN'
+        ? '历史记录尚未就绪，无法在后台创建子会话'
+        : 'History is not ready; cannot create a background sub-session',
+    );
   }
 
   // No workspace selected yet: fall back to a default workspace folder so the
@@ -4749,7 +4755,7 @@ async function continueSessionWithHandoff(): Promise<{ thinkingLevel?: string }>
   pendingSessionHandoffs.add(key);
   try {
     const paths = await saveSessionHandoffSnapshot(cwd, snapshot);
-    const handoffSelection = await resolveHandoffSelection(selection, route, state.thinkingLevelOverrides, cwd);
+    const handoffSelection = await resolveHandoffSelection(selection, route, state.thinkingLevelOverrides, cwd, state.locale ?? DEFAULT_LOCALE);
     const current = useStore.getState();
     if (current.activeWorkspaceId !== sourceKey.workspaceId || current.activeSessionId !== sourceKey.sessionId ||
         current.messages !== state.messages || current.mode === 'running' ||
@@ -8648,7 +8654,9 @@ ${previousReply.slice(0, 4000)}
                 }
                 if (genRequests.length > capped.length) {
                   summaries.push(
-                    `（本轮生成请求超过上限 ${MAX_GEN_REQUESTS_PER_TURN} 个，其余已忽略；如需继续请再发起。）`,
+                    isZhTurn
+                      ? `（本轮生成请求超过上限 ${MAX_GEN_REQUESTS_PER_TURN} 个，其余已忽略；如需继续请再发起。）`
+                      : ` (Generation requests exceeded the per-turn limit of ${MAX_GEN_REQUESTS_PER_TURN}; the remaining requests were skipped. Send another prompt to continue.)`,
                   );
                 }
                 newBubble(withAiTiming(pendingLabel));
@@ -8860,6 +8868,7 @@ ${previousReply.slice(0, 4000)}
               latestCliLive,
               streamedToolSentinels,
             ),
+            turnLocale,
           );
           ch.activeAssistantMessageId = undefined;
           setActive(
@@ -10083,7 +10092,12 @@ function isSessionAlreadyInUseError(err: unknown): boolean {
  */
 function isCliEmptyExitError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? '');
-  return /CLI "[^"]+" 未产生任何回复就退出[（(]退出码 0[）)]/.test(message);
+  return (
+    /CLI "[^"]+" 未产生任何回复就退出[（(]退出码 0[）)]/.test(message) ||
+    /CLI "[^"]+" exited without (?:producing )?(?:any )?(?:reply|response|output)\s*[（(]exit code 0[）)]/i.test(
+      message,
+    )
+  );
 }
 
 function runningProgressFromChannel(ch: RunChannel): RunProgressSummary {
@@ -10277,7 +10291,7 @@ function stopActiveChat(): void {
       if (m.role !== 'assistant') return m;
       if (ch.ownedMessageIds && !ch.ownedMessageIds.has(m.id)) return m;
       if (typeof m.completedAt === 'number' && Number.isFinite(m.completedAt)) return m;
-      return { ...m, text: finalizeToolSentinelsForPersistence(m.text) };
+      return { ...m, text: finalizeToolSentinelsForPersistence(m.text, locale) };
     });
     const activeId = ch.activeAssistantMessageId;
     ch.activeAssistantMessageId = undefined;
@@ -11048,7 +11062,7 @@ export async function flushChatPersistenceForQuit(): Promise<void> {
       void cancelActiveAiEditRuns(ch);
       ch.messages = ch.messages.map((message) => message.role === 'assistant' && !message.completedAt
         && (!ch.ownedMessageIds || ch.ownedMessageIds.has(message.id))
-        ? { ...message, text: finalizeToolSentinelsForPersistence(message.text) } : message);
+        ? { ...message, text: finalizeToolSentinelsForPersistence(message.text, isZh ? 'zh-CN' : 'en-US') } : message);
       ch.activeAssistantMessageId = undefined;
       ch.messages = completeLatestAiEditAssistantMessage(ch, ch.messages, stoppedAt);
       aiEditCommitMessages(ch, true);
@@ -11544,12 +11558,12 @@ function abortAllActiveRuns(reason: string): void {
     resolvePendingInteractions(ch);
     void cancelActiveCliRuns(ch);
     // Finalize incomplete tool sentinels so file modifications survive reload.
+    const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
     ch.messages = ch.messages.map((m) =>
       m.role === 'assistant' && !m.completedAt
-        ? { ...m, text: finalizeToolSentinelsForPersistence(m.text) }
+        ? { ...m, text: finalizeToolSentinelsForPersistence(m.text, isZh ? 'zh-CN' : 'en-US') }
         : m,
     );
-    const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
     pushRunLog(
       ch,
       isZh
@@ -12736,7 +12750,7 @@ function stopWorkflowRun(): void {
   // modifications remain visible in the session-files list after reload.
   ch.messages = ch.messages.map((m) =>
     m.role === 'assistant' && !m.completedAt
-      ? { ...m, text: finalizeToolSentinelsForPersistence(m.text) }
+      ? { ...m, text: finalizeToolSentinelsForPersistence(m.text, isZh ? 'zh-CN' : 'en-US') }
       : m,
   );
   pushRunLog(

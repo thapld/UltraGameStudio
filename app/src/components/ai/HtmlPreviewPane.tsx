@@ -84,8 +84,8 @@ export default function HtmlPreviewPane({ file, openLinksExternally, locale: loc
     return () => controller.abort();
   }, [file.path, file.streamPath, file.text, revision]);
   const srcDoc = useMemo(() => state && 'html' in state
-    ? withPreviewInteractions(themePreviewHtml(state.html, theme), { externalLinkToken })
-    : '', [state, theme, externalLinkToken]);
+    ? withPreviewInteractions(themePreviewHtml(state.html, theme), { externalLinkToken, locale })
+    : '', [state, theme, externalLinkToken, locale]);
   return <div className="flex min-h-0 flex-1 flex-col">
     <div role="toolbar" aria-label={isZh ? 'HTML 预览工具' : 'HTML preview tools'} className="flex shrink-0 items-center gap-1 border-b border-border-soft bg-panel px-3 py-1.5">
       <button type="button" aria-label={isZh ? '显示 HTML 预览' : 'Show HTML preview'} aria-pressed={mode === 'preview'}

@@ -1,4 +1,5 @@
 import { RUNTIME_ADAPTERS, type RuntimeAdapterId } from '@/lib/adapters';
+import { loadLocale } from '@/lib/composerStorage';
 import {
   isTauri,
   scanModelClis,
@@ -172,7 +173,9 @@ function resolveInvocationFromRuntime(
       candidate,
       error:
         candidate?.error ??
-        '该 CLI 路径不可用，请到「设置 > 通用 > CLI」重新选择。',
+        (loadLocale() === 'zh-CN'
+          ? '该 CLI 路径不可用，请到「设置 > 通用 > CLI」重新选择。'
+          : 'This CLI path is unavailable. Please select another path in Settings > General > CLI.'),
     };
   }
 
@@ -262,7 +265,12 @@ export async function saveCliCandidateSelection(
   candidate: CliCandidate,
 ): Promise<CliRuntimeSnapshot> {
   if (candidate.status !== 'available') {
-    throw new Error(candidate.error || '该 CLI 路径不可用，请重新选择。');
+    throw new Error(
+      candidate.error ||
+        (loadLocale() === 'zh-CN'
+          ? '该 CLI 路径不可用，请重新选择。'
+          : 'This CLI path is unavailable. Please choose another path.'),
+    );
   }
 
   const current = await loadCliConfig();
@@ -1171,7 +1179,10 @@ async function candidateFromCustomPath(
   if (!isTauri()) {
     return customPathCandidate(entry, {
       status: 'missing',
-      error: '当前环境不支持本地 CLI。',
+      error:
+        loadLocale() === 'zh-CN'
+          ? '当前环境不支持本地 CLI。'
+          : 'Local CLI is not supported in this environment.',
     });
   }
   try {

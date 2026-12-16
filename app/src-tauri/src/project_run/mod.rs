@@ -91,7 +91,7 @@ impl Process {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("启动{kind}失败：{error}"))?;
+            .map_err(|error| format!("Failed to launch {kind}: {error}"))?;
         let job = kill_on_close
             .then(|| crate::assign_child_to_kill_on_close_job(&child))
             .flatten();
@@ -152,7 +152,7 @@ impl RemoteTask {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("启动 UE 编辑器连接失败：{error}"))?;
+            .map_err(|error| format!("Failed to start UE Editor connection: {error}"))?;
         let stdout = child.stdout.take().expect("piped stdout");
         let (sender, completion) = std::sync::mpsc::sync_channel(1);
         thread::spawn(move || {
@@ -176,14 +176,14 @@ impl RemoteTask {
         match self.completion.try_recv() {
             Ok(result) => Some(result.map_err(|e| e.to_string()).and_then(|data| {
                 let response: RemoteStatus =
-                    serde_json::from_slice(&data).map_err(|_| "UE 编辑器连接未返回有效状态。")?;
+                    serde_json::from_slice(&data).map_err(|_| "UE Editor connection did not return a valid status.")?;
                 match response.error {
                     Some(error) => Err(error),
                     None => Ok(response),
                 }
             })),
             Err(TryRecvError::Empty) if Instant::now() < self.deadline => None,
-            Err(_) => Some(Err("UE 编辑器连接超时或已断开。".into())),
+            Err(_) => Some(Err("UE Editor connection timed out or disconnected.".into())),
         }
     }
 }
@@ -213,7 +213,7 @@ fn editor_pid(unreal: &Unreal) -> Result<Option<u32>, String> {
         }
     "#;
     let powershell =
-        PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 系统目录。")?)
+        PathBuf::from(std::env::var_os("SystemRoot").ok_or("Unable to locate Windows system directory.")?)
             .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     let output = hidden(powershell)
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
@@ -221,7 +221,7 @@ fn editor_pid(unreal: &Unreal) -> Result<Option<u32>, String> {
         .output()
         .map_err(|error| error.to_string())?;
     if !output.status.success() {
-        return Err("无法检查当前项目的 Unreal Editor 进程。".into());
+        return Err("Unable to inspect Unreal Editor processes for this project.".into());
     }
     let mut pids = String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -231,13 +231,13 @@ fn editor_pid(unreal: &Unreal) -> Result<Option<u32>, String> {
     match pids.as_slice() {
         [] => Ok(None),
         [pid] => Ok(Some(*pid)),
-        _ => Err("当前项目有多个 Unreal Editor，无法唯一定位。".into()),
+        _ => Err("Multiple Unreal Editor instances found for this project; cannot uniquely target one.".into()),
     }
 }
 
 #[cfg(not(windows))]
 fn editor_pid(_: &Unreal) -> Result<Option<u32>, String> {
-    Err("UE 运行与调试目前支持 Windows。".into())
+    Err("UE run and debug currently require Windows.".into())
 }
 
 struct LiveBuild {
@@ -274,7 +274,7 @@ impl LiveBuild {
         }
         self.next_check = now + Duration::from_millis(750);
         if !crate::process_is_alive(self.pid) {
-            return Some(Err("编辑器已退出，Live Coding 结束。"));
+            return Some(Err("Editor exited; Live Coding ended."));
         }
         if let Ok(metadata) = std::fs::metadata(&self.log) {
             let length = metadata.len();
@@ -291,18 +291,18 @@ impl LiveBuild {
                         }
                         if line.contains("live coding succeeded") {
                             return Some(Ok(if line.contains("no code changes") {
-                                "Live Coding 完成，未检测到代码变更。"
+                                "Live Coding finished; no code changes detected."
                             } else {
-                                "Live Coding 编译成功。"
+                                "Live Coding compiled successfully."
                             }));
                         }
                         if line.contains("live coding canceled") {
-                            return Some(Err("UE 已取消 Live Coding，请查看 Live Coding 控制台。"));
+                            return Some(Err("UE canceled Live Coding; check the Live Coding console."));
                         }
                         if line.contains("live coding failed")
                             || line.contains("unable to start live coding")
                         {
-                            return Some(Err("Live Coding 编译失败，请查看 Live Coding 控制台。"));
+                            return Some(Err("Live Coding compile failed; check the Live Coding console."));
                         }
                     }
                 }
@@ -310,7 +310,7 @@ impl LiveBuild {
         }
         self.start_deadline
             .filter(|deadline| now >= *deadline)
-            .map(|_| Ok("已请求 Live Coding。请在 UE 日志中确认编译状态。"))
+            .map(|_| Ok("Live Coding requested. Check the UE log for build status."))
     }
 }
 
@@ -349,19 +349,19 @@ impl Session {
                 Ok(None) => continue,
                 Ok(Some(status)) => {
                     self.notice = format!(
-                        "{}退出，退出码 {}",
+                        "{} exited with code {}",
                         process.kind,
                         status
                             .code()
-                            .map_or_else(|| "未知".into(), |code| code.to_string())
+                            .map_or_else(|| "unknown".into(), |code| code.to_string())
                     );
                     if process.cancelled {
-                        self.notice = format!("已停止{}", process.kind);
+                        self.notice = format!("Stopped {}", process.kind);
                     } else if !status.success() {
                         self.error = self.notice.clone();
                     }
                 }
-                Err(error) => self.error = format!("读取{}状态失败：{error}", process.kind),
+                Err(error) => self.error = format!("Failed to read {} status: {error}", process.kind),
             }
             if self.pie_pid == Some(process.child.id()) {
                 self.pie_pid = None;
@@ -439,13 +439,13 @@ impl Session {
                             } else {
                                 "starting"
                             });
-                            self.notice = "已请求开始 PIE".into();
+                            self.notice = "Requested PIE start".into();
                             self.pie_transition_deadline =
                                 Some(Instant::now() + Duration::from_secs(45));
                         }
                         "stop" => {
                             self.pie_phase = Some("stopping");
-                            self.notice = "已请求结束 PIE".into();
+                            self.notice = "Requested PIE stop".into();
                             self.pie_transition_deadline =
                                 Some(Instant::now() + Duration::from_secs(45));
                         }
@@ -462,7 +462,7 @@ impl Session {
                                 && (self.pie_phase != Some("starting") || !transitioning)
                             {
                                 if self.pie_phase == Some("starting") {
-                                    self.error = "编辑器未进入 PIE，请查看 UE 日志。".into();
+                                    self.error = "Editor did not enter PIE; check the UE log.".into();
                                 }
                                 self.pie_phase = None;
                                 self.pie_pid = None;
@@ -470,11 +470,11 @@ impl Session {
                             }
                         }
                         "status" => {
-                            self.error = "原来的 PIE 编辑器连接已结束。".into();
+                            self.error = "Previous PIE editor connection has ended.".into();
                             self.pie_phase = None;
                             self.pie_pid = None;
                         }
-                        "live" => self.notice = "已触发 Live Coding，正在等待编译结果。".into(),
+                        "live" => self.notice = "Triggered Live Coding; waiting for compile result.".into(),
                         _ => {}
                     },
                     Err(error) => {
@@ -488,7 +488,7 @@ impl Session {
                     }
                     _ => {
                         self.error =
-                            "找不到当前项目的 UE Python Remote Execution。请检查编辑器和项目设置。"
+                            "UE Python Remote Execution not found for this project. Check editor and project settings."
                                 .into();
                         if action == "live" {
                             self.live_build = None;
@@ -560,16 +560,16 @@ impl Session {
 
     fn start_editor(&mut self, unreal: &Unreal, game: bool) -> Result<(), String> {
         if self.run.is_some() || self.debugger.is_some() || self.building() {
-            return Err("请先结束当前运行、调试或编译任务。".into());
+            return Err("Finish the current run, debug, or build task first.".into());
         }
-        let editor = unreal.editor().ok_or("找不到关联的 Unreal Editor。")?;
-        let kind = if game { "独立游戏" } else { "编辑器" };
+        let editor = unreal.editor().ok_or("Linked Unreal Editor not found.")?;
+        let kind = if game { "Standalone game" } else { "Editor" };
         let mut command = Command::new(&editor);
         command
-            .current_dir(editor.parent().ok_or("Unreal Editor 路径无效。")?)
+            .current_dir(editor.parent().ok_or("Invalid Unreal Editor path.")?)
             .args(unreal.arguments(game));
         self.run = Some(Process::spawn(command, kind, game)?);
-        self.notice = format!("已启动{kind}");
+        self.notice = format!("Launched {kind}");
         Ok(())
     }
 
@@ -580,14 +580,14 @@ impl Session {
         pid: Option<u32>,
     ) -> Result<(), String> {
         if self.debugger.is_some() || self.building() || (pid.is_none() && self.run.is_some()) {
-            return Err("请先结束当前运行、调试或编译任务。".into());
+            return Err("Finish the current run, debug, or build task first.".into());
         }
         self.debugger = Some(Debugger::start(unreal, game, pid)?);
         self.debug_game = game;
         self.notice = if pid.is_some() {
-            "正在附加 C++ 调试器"
+            "Attaching C++ debugger"
         } else {
-            "正在启动 C++ 调试"
+            "Starting C++ debugging"
         }
         .into();
         Ok(())
@@ -606,23 +606,23 @@ impl Session {
                         .remote
                         .as_ref()
                         .is_some_and(|(_, action)| *action != "status")
-                    || self.run.as_ref().is_some_and(|run| run.kind == "独立游戏")
+                    || self.run.as_ref().is_some_and(|run| run.kind == "Standalone game")
                     || self
                         .debugger
                         .as_ref()
                         .is_some_and(|debugger| debugger.view.phase != "running" || self.debug_game)
                 {
-                    return Err("运行状态暂无法编译，请先结束当前操作。".into());
+                    return Err("Cannot build while running; finish the current operation first.".into());
                 }
                 if let Some(pid) = editor_pid(unreal)? {
                     let live_build = LiveBuild::new(unreal, pid);
                     self.remote = Some((RemoteTask::start(unreal, "live", Some(pid))?, "live"));
                     self.live_build = Some(live_build);
-                    self.notice = "正在连接当前项目的 Live Coding".into();
+                    self.notice = "Connecting to Live Coding for this project".into();
                 } else {
-                    self.build = Some(Process::spawn(unreal.build_command()?, "编译", true)?);
+                    self.build = Some(Process::spawn(unreal.build_command()?, "Build", true)?);
                     self.notice = format!(
-                        "正在编译 {} · Win64 Development",
+                        "Building {} · Win64 Development",
                         unreal.target.as_deref().unwrap_or_default()
                     );
                 }
@@ -630,12 +630,12 @@ impl Session {
             Action::CancelBuild => {
                 self.build
                     .as_mut()
-                    .ok_or("当前没有可取消的离线编译。")?
+                    .ok_or("No offline build is currently active to cancel.")?
                     .kill()?;
             }
             Action::Editor | Action::DebugEditor => {
                 if editor_pid(unreal)?.is_some() {
-                    return Err("当前项目的编辑器已运行，使用 PIE 或附加调试。".into());
+                    return Err("Editor is already running for this project; use PIE or attach debugger.".into());
                 }
                 if matches!(action, Action::Editor) {
                     self.start_editor(unreal, false)?;
@@ -653,7 +653,7 @@ impl Session {
                         .as_ref()
                         .is_some_and(|debugger| debugger.view.phase != "running" || self.debug_game)
                 {
-                    return Err("当前状态无法启动 PIE。".into());
+                    return Err("Cannot start PIE in the current state.".into());
                 }
                 let pid = editor_pid(unreal)?;
                 if pid.is_none() {
@@ -668,7 +668,7 @@ impl Session {
                     "start",
                 ));
                 self.pie_phase = Some("starting");
-                self.notice = "等待编辑器启动 PIE".into();
+                self.notice = "Waiting for editor to start PIE".into();
             }
             Action::StopPie => {
                 if self.pie_phase == Some("starting") && self.pie_pid.is_none() {
@@ -678,37 +678,37 @@ impl Session {
                     self.remote = Some((RemoteTask::start(unreal, "stop", self.pie_pid)?, "stop"));
                     self.pie_phase = Some("stopping");
                 } else {
-                    return Err("没有由工具栏运行的 PIE 会话。".into());
+                    return Err("No PIE session started from the toolbar is running.".into());
                 }
             }
             Action::StopRun => {
-                let process = self.run.as_mut().ok_or("当前没有 UGS 启动的运行进程。")?;
-                if process.kind == "编辑器" {
+                let process = self.run.as_mut().ok_or("No running process started by UGS.")?;
+                if process.kind == "Editor" {
                     let output = hidden("taskkill.exe")
                         .args(["/PID", &process.child.id().to_string()])
                         .output()
                         .map_err(|e| e.to_string())?;
                     if !output.status.success() {
-                        return Err("无法请求编辑器关闭，请检查编辑器窗口。".into());
+                        return Err("Unable to request editor shutdown; check the editor window.".into());
                     }
-                    self.notice = "已请求关闭编辑器，请处理编辑器中的保存提示。".into();
+                    self.notice = "Requested editor shutdown; handle any save prompts in the editor.".into();
                 } else {
                     process.kill()?;
                 }
             }
             Action::Attach => {
-                let pid = editor_pid(unreal)?.ok_or("请先启动当前项目的 Unreal Editor。")?;
+                let pid = editor_pid(unreal)?.ok_or("Launch the Unreal Editor for this project first.")?;
                 self.start_debugger(unreal, false, Some(pid))?;
             }
             Action::Frame => self
                 .debugger
                 .as_mut()
-                .ok_or("调试会话已结束。")?
-                .inspect(frame.ok_or("缺少调用栈帧。")?)?,
+                .ok_or("Debug session has ended.")?
+                .inspect(frame.ok_or("Missing call stack frame.")?)?,
             Action::Restart => {
-                let debugger = self.debugger.as_mut().ok_or("调试会话已结束。")?;
+                let debugger = self.debugger.as_mut().ok_or("Debug session has ended.")?;
                 if debugger.attached {
-                    return Err("附加的编辑器可以断开调试连接。".into());
+                    return Err("An attached editor can disconnect the debug session.".into());
                 }
                 debugger.control("disconnect")?;
                 self.restart = true;
@@ -721,7 +721,7 @@ impl Session {
             | Action::StepOut => {
                 self.debugger
                     .as_mut()
-                    .ok_or("调试会话已结束。")?
+                    .ok_or("Debug session has ended.")?
                     .control(control_command(action))?;
             }
         }
@@ -730,20 +730,20 @@ impl Session {
 
     fn start_other_debugger(&mut self, project: &Project) -> Result<(), String> {
         if self.run.is_some() || self.debugger.is_some() || self.unity_debugger.is_some() {
-            return Err("请先结束当前运行或调试。".into());
+            return Err("Finish the current run or debug session first.".into());
         }
         if project.is_godot() {
             project.command(true)?;
             self.debugger = Some(Debugger::start_godot(
-                project.editor().ok_or("Godot 编辑器不可用。")?,
+                project.editor().ok_or("Godot Editor is unavailable.")?,
                 project.root(),
             )?);
         } else if project.is_unity() {
             self.unity_debugger = Some(unity::Debugger::start(project)?);
         } else {
-            return Err("当前引擎暂无调试适配。".into());
+            return Err("No debug adapter is currently available for this engine.".into());
         }
-        self.notice = "正在启动项目调试".into();
+        self.notice = "Starting project debugger".into();
         Ok(())
     }
 
@@ -758,29 +758,29 @@ impl Session {
                 if project.is_godot() || (project.is_unity() && action == Action::Editor) =>
             {
                 if self.run.is_some() || self.debugger.is_some() || self.unity_debugger.is_some() {
-                    return Err("请先结束当前运行或调试。".into());
+                    return Err("Finish the current run or debug session first.".into());
                 }
                 let game = action == Action::Game;
                 self.run = Some(Process::spawn(
                     project.command(game)?,
-                    if game { "游戏" } else { "编辑器" },
+                    if game { "Game" } else { "Editor" },
                     true,
                 )?);
-                self.notice = "已启动项目".into();
+                self.notice = "Launched project".into();
             }
             Action::DebugEditor if project.is_unity() => self.start_other_debugger(project)?,
             Action::DebugGame if project.is_godot() => self.start_other_debugger(project)?,
             Action::StopRun => {
                 self.run
                     .as_mut()
-                    .ok_or("当前没有 UGS 启动的运行进程。")?
+                    .ok_or("No running process started by UGS.")?
                     .kill()?;
             }
             Action::Frame => self
                 .debugger
                 .as_mut()
-                .ok_or("没有可查看的调用栈。")?
-                .inspect(frame.ok_or("缺少调用栈帧。")?)?,
+                .ok_or("No call stack available to inspect.")?
+                .inspect(frame.ok_or("Missing call stack frame.")?)?,
             Action::Restart => {
                 self.control_other("disconnect")?;
                 self.restart = true;
@@ -793,7 +793,7 @@ impl Session {
             | Action::StepOut => {
                 self.control_other(control_command(action))?;
             }
-            _ => return Err("当前项目引擎不支持该操作。".into()),
+            _ => return Err("This action is not supported by the current project engine.".into()),
         }
         Ok(())
     }
@@ -804,7 +804,7 @@ impl Session {
         }
         self.debugger
             .as_mut()
-            .ok_or("调试会话已结束。")?
+            .ok_or("Debug session has ended.")?
             .control(command)
     }
 }
@@ -847,22 +847,22 @@ static PROJECTS: OnceLock<Mutex<HashMap<PathBuf, Arc<Project>>>> = OnceLock::new
 fn root(path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(crate::project_expand_path_text(path));
     if !path.is_absolute() || !path.is_dir() {
-        return Err("运行和调试需要本地工作区。".into());
+        return Err("Run and debug require a local workspace.".into());
     }
-    canonical(&path).map_err(|error| format!("无法读取工作区：{error}"))
+    canonical(&path).map_err(|error| format!("Unable to read workspace: {error}"))
 }
 
 fn project(root: &Path, refresh: bool) -> Result<Arc<Project>, String> {
     let projects = PROJECTS.get_or_init(Default::default);
     if !refresh {
-        if let Some(project) = projects.lock().map_err(|_| "项目缓存不可用。")?.get(root) {
+        if let Some(project) = projects.lock().map_err(|_| "Project cache unavailable.")?.get(root) {
             return Ok(project.clone());
         }
     }
     let project = Arc::new(Project::detect(root));
     projects
         .lock()
-        .map_err(|_| "项目缓存不可用。")?
+        .map_err(|_| "Project cache unavailable.")?
         .insert(root.to_owned(), project.clone());
     Ok(project)
 }
@@ -871,7 +871,7 @@ fn session(root: &Path) -> Result<Arc<Mutex<Session>>, String> {
     Ok(SESSIONS
         .get_or_init(Default::default)
         .lock()
-        .map_err(|_| "项目运行服务不可用。")?
+        .map_err(|_| "Project run service unavailable.")?
         .entry(root.to_owned())
         .or_default()
         .clone())
@@ -943,7 +943,7 @@ pub async fn project_run_status(
     tauri::async_runtime::spawn_blocking(move || {
         let root = root(&workspace)?;
         let session = session(&root)?;
-        let session = session.lock().map_err(|_| "项目运行状态不可用。")?;
+        let session = session.lock().map_err(|_| "Project run state unavailable.")?;
         Ok(session.view())
     })
     .await
@@ -973,7 +973,7 @@ fn registered_root(workspace: &str) -> Result<PathBuf, String> {
     {
         return Ok(root);
     }
-    Err("项目运行与调试需要已登记的本地工作区。".into())
+    Err("Project run and debug require a registered local workspace.".into())
 }
 
 fn run_action(root: &Path, action: Action, frame: Option<i64>) -> Result<Status, String> {
@@ -988,7 +988,7 @@ fn run_action(root: &Path, action: Action, frame: Option<i64>) -> Result<Status,
     );
     let project = project(root, latest)?;
     let session = session(root)?;
-    let mut state = session.lock().map_err(|_| "项目运行状态不可用。")?;
+    let mut state = session.lock().map_err(|_| "Project run state unavailable.")?;
     state.tick(&project);
     let result = if let Some(unreal) = &project.unreal {
         state.action(unreal, action, frame)
@@ -1019,7 +1019,7 @@ pub async fn project_run_setup(
         let root = registered_root(&workspace)?;
         let launch_error = session(&root)?
             .lock()
-            .map_err(|_| "项目运行状态不可用。")?
+            .map_err(|_| "Project run state unavailable.")?
             .error
             .clone();
         Ok(project(&root, true)?.setup(launch_error))
@@ -1038,9 +1038,9 @@ pub async fn project_run_apply_setup(
     tauri::async_runtime::spawn_blocking(move || {
         let root = registered_root(&workspace)?;
         let session = session(&root)?;
-        let state = session.lock().map_err(|_| "项目运行状态不可用。")?;
+        let state = session.lock().map_err(|_| "Project run state unavailable.")?;
         if state.monitoring {
-            return Err("请先结束当前运行、调试或编译。".into());
+            return Err("Finish the current run, debug, or build first.".into());
         }
         project(&root, true)?.apply(selection)?;
         Ok(project(&root, true)?.info())
@@ -1059,7 +1059,7 @@ pub async fn project_run_save_profile(
     tauri::async_runtime::spawn_blocking(move || {
         let root = registered_root(&workspace)?;
         let session = session(&root)?;
-        let _state = session.lock().map_err(|_| "项目运行状态不可用。")?;
+        let _state = session.lock().map_err(|_| "Project run state unavailable.")?;
         project(&root, true)?.save_profile(profile)?;
         Ok(project(&root, true)?.info())
     })

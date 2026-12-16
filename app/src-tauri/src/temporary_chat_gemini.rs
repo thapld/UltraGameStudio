@@ -2,9 +2,9 @@ use super::{project, shared_prompt, ChatProtocol, ChatRequest, ChatThinking};
 use serde_json::{json, Value};
 
 pub(super) fn endpoint(base: &str, model: &str) -> Result<String, String> {
-    let mut url = url::Url::parse(base).map_err(|_| "Gemini 渠道地址无效")?;
+    let mut url = url::Url::parse(base).map_err(|_| "Invalid Gemini channel URL")?;
     url.path_segments_mut()
-        .map_err(|_| "Gemini 渠道地址无效")?
+        .map_err(|_| "Invalid Gemini channel URL")?
         .clear()
         .extend([
             "v1beta",
@@ -54,14 +54,14 @@ pub(super) fn finished(event: &Value, candidate: &Value) -> Result<bool, String>
         .as_str()
         .is_some_and(|reason| reason != "BLOCK_REASON_UNSPECIFIED")
     {
-        return Err("Gemini 拒绝了当前请求内容".into());
+        return Err("Gemini rejected the request content".into());
     }
     match candidate["finishReason"].as_str() {
         None | Some("FINISH_REASON_UNSPECIFIED") => Ok(false),
         Some("STOP" | "MAX_TOKENS") => Ok(true),
         Some("MALFORMED_FUNCTION_CALL" | "UNEXPECTED_TOOL_CALL") => {
-            Err("Gemini 返回了无效的工具调用".into())
+            Err("Gemini returned an invalid tool call".into())
         }
-        Some(_) => Err("Gemini 停止了当前回复，已保留收到的文本".into()),
+        Some(_) => Err("Gemini stopped the response; received text has been preserved".into()),
     }
 }

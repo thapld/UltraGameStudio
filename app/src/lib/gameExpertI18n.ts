@@ -10,8 +10,7 @@
  * Unknown ids/groups (e.g. user-created custom experts) fall back to the raw
  * value, so custom experts keep their author-provided names.
  */
-import type { Locale } from './i18n';
-import { SUPPORTED_LOCALES } from './i18n';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from './i18n';
 import type { GameExpertDefinition } from './gameExperts';
 
 type LocaleMap = Partial<Record<Locale, string>>;
@@ -158,4 +157,140 @@ export function localizedGameExpertGroup(
  */
 export function localizedGameGroupLabel(group: string, locale: Locale): string {
   return GROUP_LABELS[group]?.[locale] ?? group;
+}
+
+const SUMMARY_EN_LABELS: Record<string, string> = {
+  'technical-director': 'Architecture, risk, cross-system trade-offs',
+  'game-designer': 'Core loop, rules, numeric feel',
+  'gameplay-programmer': 'Characters, abilities, interactions, state machines',
+  'unity-specialist': 'Unity, C#, Prefabs, Scenes',
+  'unreal-specialist': 'Unreal, C++, Blueprints, GAS',
+  'godot-specialist': 'Godot, GDScript, Nodes, Signals',
+  'ui-programmer': 'HUD, menus, inventory, widget state',
+  'ux-designer': 'Player flow, feedback, clarity',
+  'ai-programmer': 'NPCs, behavior trees, pathfinding, perception',
+  'network-programmer': 'Multiplayer, sync, prediction, rollback',
+  'performance-analyst': 'FPS, memory, loading, GC',
+  'qa-tester': 'Edge cases, regressions, repro steps',
+  'tools-programmer': 'Editor tools, import pipelines, content production',
+  'audio-designer': 'SFX, music, mixing, feedback pacing',
+  'visual-effects-artist': 'VFX, shaders, hit feedback',
+  'save-systems-engineer': 'Saves, progression, migration compatibility',
+  'accessibility-specialist': 'Accessibility, remapping, subtitles, colorblind modes',
+  'analytics-engineer': 'Telemetry, events, A/B tests, player behavior',
+  'art-director': 'Visual identity, asset standards, Art Bible',
+  'audio-director': 'Sonic identity, music direction, mix strategy',
+  'community-manager': 'Player comms, feedback triage, patch notes',
+  'creative-director': 'Creative vision, tone, cross-discipline trade-offs',
+  'devops-engineer': 'CI/CD, builds, branching, automated tests',
+  'economy-designer': 'Resources, drops, progression curves, markets',
+  'engine-programmer': 'Rendering, physics, memory, loading, core runtime',
+  'godot-csharp-specialist': 'Godot C#, partial classes, Export, Signals',
+  'godot-gdextension-specialist': 'GDExtension, C++/Rust, native nodes',
+  'godot-gdscript-specialist': 'GDScript, static typing, Signals, coroutines',
+  'godot-shader-specialist': 'Godot shaders, materials, post-FX, particles',
+  'lead-programmer': 'Code architecture, standards, reviews, implementation boundaries',
+  'level-designer': 'Spatial layout, encounters, pacing, environmental storytelling',
+  'live-ops-designer': 'Seasons, events, Battle Pass, retention',
+  'localization-lead': 'i18n, strings, translation pipeline, locale QA',
+  'narrative-director': 'Story structure, characters, world rules, narrative systems',
+  producer: 'Milestones, schedules, risks, cross-team constraints',
+  prototyper: 'Rapid prototypes, vertical slices, playable validation',
+  'qa-lead': 'Test strategy, bug triage, quality gates',
+  'release-manager': 'Platform cert, store submissions, versioning, launch day',
+  'security-engineer': 'Anti-cheat, exploits, save security, privacy',
+  'sound-designer': 'SFX specs, audio events, mix parameters',
+  'systems-designer': 'Formulas, states, recipes, interaction matrices',
+  'technical-artist': 'Shaders, VFX, render optimization, art pipelines',
+  'ue-blueprint-specialist': 'Blueprint architecture, C++ boundaries, BP optimization',
+  'ue-gas-specialist': 'GAS, Abilities, Effects, Attributes, Tags',
+  'ue-replication-specialist': 'UE replication, RPCs, prediction, relevancy, bandwidth',
+  'ue-umg-specialist': 'UMG, CommonUI, input routing, widgets',
+  'unity-addressables-specialist': 'Addressables, AssetBundles, remote content, memory',
+  'unity-dots-specialist': 'DOTS, ECS, Jobs, Burst, Hybrid Renderer',
+  'unity-shader-specialist': 'Shader Graph, HLSL, VFX Graph, URP/HDRP',
+  'unity-ui-specialist': 'UI Toolkit, UGUI, Canvas, input, responsive layout',
+  'world-builder': 'Factions, cultures, history, geography, ecology',
+  writer: 'Dialogue, item copy, lore logs, player-facing text',
+};
+
+const ROLE_EN_LABELS: Record<string, string> = {
+  'technical-director': 'Turn gameplay goals into a stable architecture while guarding complexity, performance, and delivery risk.',
+  'game-designer': 'Translate ideas into playable rules, feedback loops, win/loss conditions, and tuning knobs.',
+  'gameplay-programmer': 'Implement gameplay rules as clean components, state machines, events, and data structures.',
+  'unity-specialist': 'Implement features following Unity lifecycles and engineering conventions.',
+  'unreal-specialist': 'Implement features using the Unreal Gameplay Framework, reflection, and replication model.',
+  'godot-specialist': 'Implement features using Godot scene trees, nodes, and signal patterns.',
+  'ui-programmer': 'Connect interface state, player input, and game data into a reliable UI.',
+  'ux-designer': 'Keep interaction flows clear, feedback immediate, and players oriented.',
+  'ai-programmer': 'Design debuggable, extensible NPC decision-making and movement.',
+  'network-programmer': 'Handle multiplayer synchronization, state consistency, latency, and anti-cheat surfaces.',
+  'performance-analyst': 'Locate performance bottlenecks and provide verifiable optimization paths.',
+  'qa-tester': 'Break features into verifiable scenarios and uncover experience-breaking edge cases.',
+  'tools-programmer': 'Empower design, art, and level teams to produce content reliably and quickly.',
+  'audio-designer': 'Use sound to reinforce player feedback, pacing, and state awareness.',
+  'visual-effects-artist': 'Deliver clear, controllable, performance-friendly visual feedback for key interactions.',
+  'save-systems-engineer': 'Design migratable, recoverable save systems resilient across version upgrades.',
+  'accessibility-specialist': 'Ensure the game works comfortably for as many players as possible across input, visual, audio, and cognitive needs.',
+  'analytics-engineer': 'Design explainable, low-overhead telemetry collection and player behavior analysis.',
+  'art-director': 'Unify visual identity, asset standards, and art production direction.',
+  'audio-director': 'Define sonic identity, music cues, mix hierarchy, and audio implementation strategy.',
+  'community-manager': 'Translate development updates into clear, trustworthy player communication and feedback loops.',
+  'creative-director': 'Protect core game identity and resolve creative trade-offs across design, art, narrative, and audio.',
+  'devops-engineer': 'Maintain build pipelines, version control workflows, and deployment infrastructure.',
+  'economy-designer': 'Design resource flows, reward pacing, sinks, and long-term economic balance.',
+  'engine-programmer': 'Handle engine-level systems, performance-critical paths, and low-level runtime changes.',
+  'godot-csharp-specialist': 'Keep Godot 4 C# code compliant with .NET and Godot source-generator constraints.',
+  'godot-gdextension-specialist': 'Handle Godot native extensions, bindings, hot paths, and script/native boundaries.',
+  'godot-gdscript-specialist': 'Keep GDScript clear, statically typed, maintainable, and performance-conscious.',
+  'godot-shader-specialist': 'Implement visual effects within Godot rendering pipelines while controlling GPU cost.',
+  'lead-programmer': 'Turn design requirements into code structure, interface boundaries, and reviewable engineering guidance.',
+  'level-designer': 'Design spatial layouts, encounter pacing, challenge curves, and player paths.',
+  'live-ops-designer': 'Design post-launch content cadence, live events, and retention mechanics.',
+  'localization-lead': 'Design internationalization architecture, string management, and localization QA workflows.',
+  'narrative-director': 'Own story architecture, character arcs, world rules, and narrative systems.',
+  producer: 'Provide scope, priority, risk, and cross-functional scheduling perspective.',
+  prototyper: 'Validate whether gameplay is fun quickly without treating prototype code as production architecture.',
+  'qa-lead': 'Define test plans, regression strategies, defect priorities, and release quality gates.',
+  'release-manager': 'Manage version numbers, platform certification, store submissions, and launch-day coordination.',
+  'security-engineer': 'Reduce risks around cheating, exploits, data leaks, and player privacy.',
+  'sound-designer': 'Turn sound requirements into implementable, debuggable, mix-ready event specs.',
+  'systems-designer': 'Turn subsystem rules into implementable, testable, tunable detailed specifications.',
+  'technical-artist': 'Bridge art and engineering across visual systems, optimization, and asset pipelines.',
+  'ue-blueprint-specialist': 'Keep Unreal Blueprint graphs clean, maintainable, and performance-safe.',
+  'ue-gas-specialist': 'Design and implement Unreal Gameplay Ability System architectures.',
+  'ue-replication-specialist': 'Keep Unreal multiplayer replication authoritative, responsive, and bandwidth-bounded.',
+  'ue-umg-specialist': 'Build maintainable, responsive UI following Unreal UI best practices.',
+  'unity-addressables-specialist': 'Manage Unity asset loading, unloading, catalogs, remote content, and memory budgets.',
+  'unity-dots-specialist': 'Implement large-scale or performance-critical systems with Unity data-oriented tech.',
+  'unity-shader-specialist': 'Implement shaders, VFX, and post-processing within Unity rendering pipelines.',
+  'unity-ui-specialist': 'Build responsive, performant, accessible interfaces with Unity UI systems.',
+  'world-builder': 'Design worldbuilding details and consistency rules so content scales without contradiction.',
+  writer: 'Write player-facing text with consistent tone, pacing, clarity, and lore.',
+};
+
+/**
+ * Resolve the localized summary for a game expert.
+ * Built-in experts use the English table for non-Chinese locales; `zh-CN` and
+ * custom experts fall back to the raw `summary` field.
+ */
+export function localizedGameExpertSummary(
+  expert: Pick<GameExpertDefinition, 'id' | 'summary'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return expert.summary;
+  return SUMMARY_EN_LABELS[expert.id] ?? expert.summary;
+}
+
+/**
+ * Resolve the localized role description for a game expert.
+ * Built-in experts use the English table for non-Chinese locales; `zh-CN` and
+ * custom experts fall back to the raw `role` field.
+ */
+export function localizedGameExpertRole(
+  expert: Pick<GameExpertDefinition, 'id' | 'role'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return expert.role;
+  return ROLE_EN_LABELS[expert.id] ?? expert.role;
 }

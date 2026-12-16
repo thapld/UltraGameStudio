@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { MAX_PREVIEW_ZOOM, MIN_PREVIEW_ZOOM, wheelZoomSource, zoomFromWheel } from '@/lib/wheelZoom';
 
 export { MAX_PREVIEW_ZOOM, MIN_PREVIEW_ZOOM, zoomFromWheel } from '@/lib/wheelZoom';
@@ -72,7 +73,13 @@ const frameExternalLinks = (token: string) => String.raw`(() => {
 })();`;
 
 // The iframe has an opaque origin. Its own script handles wheel and image clicks.
-const FRAME_INTERACTIONS = String.raw`(() => {
+function frameInteractions(locale: Locale = DEFAULT_LOCALE): string {
+  const isZh = locale === 'zh-CN';
+  const hint = isZh ? '滚轮缩放 · 拖动查看 · 点击空白或 Esc 关闭' : 'Scroll to zoom · Drag to pan · Click outside or press Esc to close';
+  const closeAria = isZh ? '关闭图片查看' : 'Close image viewer';
+  const closeLabel = isZh ? '关闭' : 'Close';
+  const fallbackAlt = isZh ? '放大查看' : 'Enlarged image';
+  return String.raw`(() => {
   const zoomFromWheel = ${wheelZoomSource};
   let zoom = 1;
   let lightbox = null;
@@ -100,11 +107,11 @@ const FRAME_INTERACTIONS = String.raw`(() => {
     const host = document.createElement('div');
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;display:block!important;zoom:' + (1 / zoom) + '!important';
     const shadow = host.attachShadow({ mode: 'closed' });
-    shadow.innerHTML = '<style>:host{font:13px system-ui,sans-serif}.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;color:white}.bar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#20242a}.bar span{flex:1}.bar button{border:0;background:#3b424c;color:white;border-radius:4px;padding:5px 11px;cursor:pointer}.view{flex:1;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}.view.dragging{cursor:grabbing}img{display:block;max-width:calc(100% - 32px);max-height:calc(100% - 32px);object-fit:contain;user-select:none}</style><div class="backdrop"><div class="bar"><span>滚轮缩放 · 拖动查看 · 点击空白或 Esc 关闭</span><button type="button" aria-label="关闭图片查看">关闭</button></div><div class="view"><img alt="放大查看"></div></div>';
+    shadow.innerHTML = '<style>:host{font:13px system-ui,sans-serif}.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;color:white}.bar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#20242a}.bar span{flex:1}.bar button{border:0;background:#3b424c;color:white;border-radius:4px;padding:5px 11px;cursor:pointer}.view{flex:1;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}.view.dragging{cursor:grabbing}img{display:block;max-width:calc(100% - 32px);max-height:calc(100% - 32px);object-fit:contain;user-select:none}</style><div class="backdrop"><div class="bar"><span>${hint}</span><button type="button" aria-label="${closeAria}">${closeLabel}</button></div><div class="view"><img alt="${fallbackAlt}"></div></div>';
     const view = shadow.querySelector('.view');
     const enlarged = shadow.querySelector('img');
     enlarged.src = image.currentSrc;
-    enlarged.alt = image.alt || '放大查看';
+    enlarged.alt = image.alt || ${JSON.stringify(fallbackAlt)};
     let scale = 1, x = 0, y = 0, drag = null;
     const paint = () => { enlarged.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'; };
     const close = () => { host.remove(); lightbox = null; document.removeEventListener('keydown', onKey, true); };
@@ -130,14 +137,15 @@ const FRAME_INTERACTIONS = String.raw`(() => {
     shadow.querySelector('button').focus();
   }, true);
 })();`;
+}
 
 export function withPreviewInteractions(
   html: string,
-  { scriptNonce, externalLinkToken }: { scriptNonce?: string; externalLinkToken?: string } = {},
+  { scriptNonce, externalLinkToken, locale = DEFAULT_LOCALE }: { scriptNonce?: string; externalLinkToken?: string; locale?: Locale } = {},
 ): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const script = doc.createElement('script');
-  script.textContent = (externalLinkToken ? frameExternalLinks(externalLinkToken) : '') + FRAME_INTERACTIONS;
+  script.textContent = (externalLinkToken ? frameExternalLinks(externalLinkToken) : '') + frameInteractions(locale);
   // Install before author scripts so preview interactions take precedence.
   doc.head.prepend(script);
   if (scriptNonce) {

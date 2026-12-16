@@ -36,7 +36,7 @@ pub struct ProbeResult {
 type Error = (String, String);
 fn err(code: &str, message: impl Into<String>) -> Error { (code.into(), message.into()) }
 fn cancelled(flag: &AtomicBool) -> Result<(), Error> {
-    if flag.load(Ordering::Relaxed) { Err(err("cancelled", "目录发现已取消")) } else { Ok(()) }
+    if flag.load(Ordering::Relaxed) { Err(err("cancelled", "Catalog discovery cancelled")) } else { Ok(()) }
 }
 
 fn jobs() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
@@ -60,7 +60,7 @@ pub fn probe(root: &Path, server: &ServerConfig, request_id: Option<String>) -> 
     result.checked_at_ms = crate::now_ms();
     match outcome {
         Ok(()) => { result.ok=true;result.status="connected".into();result.catalog_coverage="full".into();
-            result.tools_count=Some(result.tools.len());result.message=format!("MCP 握手与分页读取完成，发现 {} 个工具；探测连接已释放。",result.tools.len()); },
+            result.tools_count=Some(result.tools.len());result.message=format!("MCP handshake and paginated listing complete; discovered {} tool(s); probe connection released.",result.tools.len()); },
         Err((code,message)) => { result.status=code;result.message=message; },
     }
     result
@@ -86,11 +86,11 @@ impl Drop for Transport {
 
 fn rpc_response(value: Value, id: &Value) -> Result<Option<Value>, Error> {
     if value.get("id") != Some(id) {return Ok(None);}
-    if value.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {return Err(err("protocol-error","MCP 响应缺少 jsonrpc 2.0"));}
+    if value.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {return Err(err("protocol-error","MCP response missing jsonrpc 2.0"));}
     if let Some(error)=value.get("error") {
-        return Err(err("rpc-error",format!("MCP 返回错误: {}",error["message"].as_str().unwrap_or("未提供原因"))));
+        return Err(err("rpc-error",format!("MCP returned error: {}",error["message"].as_str().unwrap_or("no reason provided"))));
     }
-    value.get("result").cloned().map(Some).ok_or_else(||err("protocol-error","MCP 响应缺少 result"))
+    value.get("result").cloned().map(Some).ok_or_else(||err("protocol-error","MCP response missing result"))
 }
 
 fn recv_response(rx: &mpsc::Receiver<String>, id: &Value, flag: &AtomicBool) -> Result<Value,Error> {
@@ -99,18 +99,18 @@ fn recv_response(rx: &mpsc::Receiver<String>, id: &Value, flag: &AtomicBool) -> 
         cancelled(flag)?;
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(line)=> {if let Ok(value)=serde_json::from_str(&line) {if let Some(result)=rpc_response(value,id)? {return Ok(result);}}},
-            Err(mpsc::RecvTimeoutError::Disconnected)=>return Err(err("disconnected","MCP 连接在完成目录发现前关闭")),
+            Err(mpsc::RecvTimeoutError::Disconnected)=>return Err(err("disconnected","MCP connection closed before catalog discovery completed")),
             Err(mpsc::RecvTimeoutError::Timeout)=>{},
         }
-        if std::time::Instant::now()>deadline {return Err(err("discovery-timeout","目录查询 60 秒未收到对应响应；仅回收 UGS 探测连接"));}
+        if std::time::Instant::now()>deadline {return Err(err("discovery-timeout","Catalog query timed out after 60s; UGS probe connection recycled"));}
     }
 }
 
 fn sse_reader(reader: impl Read, mut on_event: impl FnMut(&str,&str) -> bool) -> Result<(),Error> {
     let mut event=String::new();let mut data=String::new();let mut total=0usize;
     for line in BufReader::new(reader).lines() {
-        let line=line.map_err(|e|err("stream-error",format!("MCP SSE 读取失败: {e}")))?;
-        total+=line.len();if total>16*1024*1024 {return Err(err("response-too-large","MCP 响应超过 16 MiB"));}
+        let line=line.map_err(|e|err("stream-error",format!("Failed to read MCP SSE stream: {e}")))?;
+        total+=line.len();if total>16*1024*1024 {return Err(err("response-too-large","MCP response exceeded 16 MiB"));}
         if line.is_empty() {
             if !data.is_empty() && !on_event(&event,data.trim_end_matches('\n')) {return Ok(());}
             event.clear();data.clear();
@@ -123,8 +123,8 @@ fn sse_reader(reader: impl Read, mut on_event: impl FnMut(&str,&str) -> bool) ->
 
 fn http_status(e: ureq::Error) -> Error {
     match e {
-        ureq::Error::Status(code,_)=>err(if code==401||code==403 {"auth-required"}else{"http-error"},format!("MCP HTTP 返回 {code}")),
-        e=>err("http-unreachable",format!("MCP HTTP 连接失败: {e}")),
+        ureq::Error::Status(code,_)=>err(if code==401||code==403 {"auth-required"}else{"http-error"},format!("MCP HTTP returned {code}")),
+        e=>err("http-unreachable",format!("MCP HTTP connection failed: {e}")),
     }
 }
 
@@ -132,7 +132,7 @@ impl Transport {
     fn open(root:&Path,server:&ServerConfig,flag:&AtomicBool)->Result<Self,Error> {
         cancelled(flag)?;
         if server.transport=="stdio" {
-            let command=server.command.as_deref().filter(|v|!v.trim().is_empty()).ok_or_else(||err("missing-command","MCP 命令为空"))?;
+            let command=server.command.as_deref().filter(|v|!v.trim().is_empty()).ok_or_else(||err("missing-command","MCP command is empty"))?;
             let command=crate::project_expand_path_text(command);
             let root_text=crate::project_path_display(root);
             let mut cmd=crate::new_spawn_command(&command);
@@ -140,7 +140,7 @@ impl Transport {
             for arg in server.args.as_deref().unwrap_or(&[]) {cmd.arg(crate::project_expand_path_text(&arg.replace("{workspace}",&root_text)));}
             for (key,value) in server.env.as_ref().into_iter().flatten() {cmd.env(key,value.replace("{workspace}",&root_text));}
             cmd.env("MCP_CLIENT_NAME","UltraGameStudio");
-            let mut child=cmd.spawn().map_err(|e|err("spawn-failed",format!("启动 MCP 失败: {e}")))?;
+            let mut child=cmd.spawn().map_err(|e|err("spawn-failed",format!("Failed to launch MCP server: {e}")))?;
             let stdin=child.stdin.take().unwrap();let stdout=child.stdout.take().unwrap();
             let (tx,rx)=mpsc::channel();
             std::thread::spawn(move||{for line in BufReader::new(stdout).lines().map_while(Result::ok) {if tx.send(line).is_err(){break;}}});
@@ -149,9 +149,9 @@ impl Transport {
             return Ok(Self::Stdio {child,stdin,rx});
         }
         if !["streamable-http","http","sse"].contains(&server.transport.as_str()) {
-            return Err(err("unsupported-transport",format!("不支持 {} 传输",server.transport)));
+            return Err(err("unsupported-transport",format!("Unsupported {} transport",server.transport)));
         }
-        let url=server.url.as_deref().filter(|v|!v.trim().is_empty()).ok_or_else(||err("missing-url","MCP URL 为空"))?;
+        let url=server.url.as_deref().filter(|v|!v.trim().is_empty()).ok_or_else(||err("missing-url","MCP URL is empty"))?;
         let headers=server.headers.clone().unwrap_or_default();
         // No ambient proxy for local hosts; retain the configured endpoint exactly.
         let agent=ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(30)).build();
@@ -160,7 +160,7 @@ impl Transport {
         // Prevent an SSE endpoint from sending configured credentials to another host.
         let base=ureq_url(url)?;
         let endpoint=base.join(&endpoint).map_err(|e|err("protocol-error",e.to_string()))?;
-        if endpoint.origin()!=base.origin() {return Err(err("protocol-error","旧 SSE endpoint 与配置地址不同源"));}
+        if endpoint.origin()!=base.origin() {return Err(err("protocol-error","Legacy SSE endpoint origin does not match configured URL"));}
         Ok(Self::Legacy {agent,url:endpoint.to_string(),headers,rx,_stream:stream})
     }
 
@@ -169,7 +169,7 @@ impl Transport {
         let id=message.get("id");
         match self {
             Self::Stdio {stdin,rx,..}=> {
-                writeln!(stdin,"{message}").and_then(|_|stdin.flush()).map_err(|e|err("write-failed",format!("写入 MCP 失败: {e}")))?;
+                writeln!(stdin,"{message}").and_then(|_|stdin.flush()).map_err(|e|err("write-failed",format!("Failed to write to MCP stdin: {e}")))?;
                 id.map(|id|recv_response(rx,id,flag)).transpose()
             },
             Self::Http {agent,url,headers,session,version}=> {
@@ -188,12 +188,12 @@ impl Transport {
                     })?;
                 } else if content_type.starts_with("application/json") {
                     let mut text=String::new(); response.into_reader().take(16*1024*1024+1).read_to_string(&mut text).map_err(|e|err("stream-error",e.to_string()))?;
-                    if text.len()>16*1024*1024 {return Err(err("response-too-large","MCP 响应超过 16 MiB"));}
-                    let value=serde_json::from_str(&text).map_err(|e|err("protocol-error",format!("MCP JSON 无效: {e}")))?;
+                    if text.len()>16*1024*1024 {return Err(err("response-too-large","MCP response exceeded 16 MiB"));}
+                    let value=serde_json::from_str(&text).map_err(|e|err("protocol-error",format!("Invalid MCP JSON: {e}")))?;
                     found=rpc_response(value,id)?.map(Ok);
-                } else {return Err(err("protocol-error",format!("MCP 响应类型不支持: {content_type}")));}
+                } else {return Err(err("protocol-error",format!("Unsupported MCP response Content-Type: {content_type}")));}
                 cancelled(flag)?;
-                found.ok_or_else(||err("protocol-error","MCP 未返回对应请求响应"))?.map(Some)
+                found.ok_or_else(||err("protocol-error","MCP did not return a matching response for the request"))?.map(Some)
             },
             Self::Legacy {agent,url,headers,rx,..}=> {
                 let mut req=agent.post(url);
@@ -212,38 +212,38 @@ fn discover(root:&Path,server:&ServerConfig,flag:&AtomicBool,result:&mut ProbeRe
     let mut transport=Transport::open(root,server,flag)?;
     let init=transport.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"UltraGameStudio","version":env!("CARGO_PKG_VERSION")}}}),flag)?.unwrap();
-    let version=init["protocolVersion"].as_str().ok_or_else(||err("protocol-error","initialize 未返回 protocolVersion"))?;
+    let version=init["protocolVersion"].as_str().ok_or_else(||err("protocol-error","initialize did not return protocolVersion"))?;
     if init["serverInfo"]["name"].as_str().is_none() || init["serverInfo"]["version"].as_str().is_none() || init["capabilities"].as_object().is_none() {
-        return Err(err("protocol-error","initialize 缺少合法 serverInfo 或 capabilities"));
+        return Err(err("protocol-error","initialize is missing valid serverInfo or capabilities"));
     }
     if !["2025-11-25","2025-06-18","2025-03-26","2024-11-05"].contains(&version) {
-        return Err(err("unsupported-version",format!("MCP 协商版本不支持: {version}")));
+        return Err(err("unsupported-version",format!("Unsupported negotiated MCP version: {version}")));
     }
     result.protocol_version=Some(version.into());result.server_info=init.get("serverInfo").cloned();result.capabilities=init.get("capabilities").cloned();
     if let Transport::Http {version:current,..}=&mut transport {*current=Some(version.into());}
     transport.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}),flag)?;
     if init.pointer("/capabilities/tools").and_then(Value::as_object).is_none() {
-        return Err(err("tools-unsupported","服务器未声明 tools 能力；不能将未知目录当成 0 个工具"));
+        return Err(err("tools-unsupported","Server did not advertise tools capability; cannot treat unknown catalog as 0 tools"));
     }
     let mut cursor:Option<String>=None;let mut cursors=HashSet::new();let mut names=HashSet::new();let mut id=2;
     loop {
         let params=cursor.as_ref().map(|c|json!({"cursor":c})).unwrap_or(json!({}));
         let page=transport.send(&json!({"jsonrpc":"2.0","id":id,"method":"tools/list","params":params}),flag)?.unwrap();
-        let tools=page["tools"].as_array().ok_or_else(||err("invalid-tools","tools/list 缺少合法 tools 数组"))?;
+        let tools=page["tools"].as_array().ok_or_else(||err("invalid-tools","tools/list is missing a valid tools array"))?;
         for tool in tools {
-            let name=tool["name"].as_str().filter(|n|!n.is_empty()).ok_or_else(||err("invalid-tool","工具缺少名称"))?;
-            if tool["inputSchema"].as_object().is_none() {return Err(err("invalid-schema",format!("工具 {name} 缺少 inputSchema 对象")));}
-            if !names.insert(name.to_owned()) {return Err(err("duplicate-tool",format!("同一服务重复工具名称: {name}")));}
+            let name=tool["name"].as_str().filter(|n|!n.is_empty()).ok_or_else(||err("invalid-tool","Tool is missing name"))?;
+            if tool["inputSchema"].as_object().is_none() {return Err(err("invalid-schema",format!("Tool {name} is missing inputSchema object")));}
+            if !names.insert(name.to_owned()) {return Err(err("duplicate-tool",format!("Duplicate tool name on the same server: {name}")));}
             result.tools.push(tool.clone());
         }
         cursor=match page.get("nextCursor") {
             None|Some(Value::Null)=>None,
             Some(Value::String(c)) if c.is_empty()=>None,
             Some(Value::String(c))=>Some(c.clone()),
-            _=>return Err(err("invalid-cursor","nextCursor 不是字符串")),
+            _=>return Err(err("invalid-cursor","nextCursor is not a string")),
         };
         let Some(next)=&cursor else {break;};
-        if !cursors.insert(next.clone()) {return Err(err("cursor-loop","MCP 分页游标循环；保留已发现条目，不声明完整"));}
+        if !cursors.insert(next.clone()) {return Err(err("cursor-loop","MCP pagination cursor looped; keeping discovered items without claiming completeness"));}
         id+=1;
     }
     Ok(())

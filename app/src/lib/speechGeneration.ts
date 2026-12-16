@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -2019,4 +2020,118 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
       { once: true },
     );
   });
+}
+
+const SPEECH_PROVIDER_EN_LABELS: Partial<Record<BuiltInSpeechProviderId, string>> = {
+  'azure-tts': 'Azure Speech',
+  'minimax-tts': 'MiniMax Speech',
+  'dashscope-tts': 'Alibaba Bailian CosyVoice',
+  'volcengine-tts': 'Volcengine Speech',
+  'siliconflow-tts': 'SiliconFlow',
+  'replicate-tts': 'Replicate Speech',
+  'fal-tts': 'fal.ai Speech',
+  'huggingface-tts': 'Hugging Face Speech',
+  'local-kokoro': 'Local Kokoro TTS',
+  'local-gpt-sovits': 'Local GPT-SoVITS',
+  'local-fish-speech': 'Local Fish Speech',
+  'local-cosyvoice': 'Local CosyVoice',
+  'local-index-tts': 'Local IndexTTS',
+  'local-chatterbox': 'Local Chatterbox',
+  'local-f5-tts': 'Local F5-TTS',
+  'local-piper': 'Local Piper',
+  'local-openai-speech': 'Local OpenAI Speech / vLLM',
+  'local-speech-server': 'Local / Custom Speech HTTP',
+};
+
+const SPEECH_PROVIDER_EN_NOTES: Partial<Record<BuiltInSpeechProviderId, string>> = {
+  elevenlabs: 'Top-ranked expressive speech channel. Calls POST /text-to-speech/{voice_id} with multilingual, emotion, and v3 support; copy voice_id from the ElevenLabs voice library.',
+  'openai-tts': 'OpenAI-compatible /audio/speech endpoint. gpt-4o-mini-tts supports instructions for tone control; change Base URL to point to a compatible proxy.',
+  'google-gemini-tts': 'Native Gemini TTS using generateContent with AUDIO modality. Returns PCM base64 wrapped as WAV; supports multiple languages and tone control with preset voice names.',
+  'azure-tts': 'Microsoft Azure neural speech via SSML /cognitiveservices/v1. Enter Region (such as eastus) and keep Base URL aligned with that region.',
+  cartesia: 'Ultra-low-latency streaming speech via /tts/bytes. Sonic models fit conversational agents; enter voice id for Voice (outputs mp3 by default).',
+  'deepgram-aura': 'Deepgram Aura low-latency speech via /speak. Voice is determined by model (aura-2-*); leave Voice blank or match model for real-time English narration.',
+  'hume-octave': 'Hume Octave expressive speech model generating emotion-controlled voices from descriptions; uses the generic JSON audio/base64 parser.',
+  'rime-tts': 'Rime conversational speech for support and IVR flows. Uses generic JSON parsing returning base64 audio; enter speaker name in Voice.',
+  playht: 'PlayAI / Play.ht speech channel. Requires API Key and User ID (X-User-Id); uses generic JSON parsing with an official voice id.',
+  lmnt: 'LMNT real-time low-latency speech. Returns audio bytes or base64 via the generic interface for dialogue and streaming narration.',
+  resemble: 'Resemble AI voice cloning and synthesis. Uses generic JSON parsing returning audio_content or URL; enter project voice uuid in Voice.',
+  speechify: 'Speechify speech API parsing base64 audio_data for long-form narration and multilingual voices; enter an official voice id in Voice.',
+  'minimax-tts': 'MiniMax / Hailuo T2A v2 speech via /t2a_v2. Requires API Key and GroupId; decodes hex audio automatically (set Base URL to api.minimaxi.com for China mainland).',
+  'dashscope-tts': 'Alibaba DashScope CosyVoice synthesis via multimodal generation returning an audio URL; enter an official voice such as longxiaochun.',
+  'volcengine-tts': 'ByteDance Volcengine (Doubao) speech synthesis. Requires Access Token and AppId; uses generic JSON parsing for base64 data.',
+  'siliconflow-tts': 'SiliconFlow OpenAI-compatible /audio/speech hosting CosyVoice2, Fish-Speech, and GPT-SoVITS; enter an official or custom voice name.',
+  'replicate-tts': 'Replicate speech models (often with starter credits) covering Kokoro, XTTS-v2, Chatterbox, F5-TTS, and MiniMax; enter owner/model or owner/model:version.',
+  'fal-tts': 'fal.ai speech queue (often with trial credits) for Kokoro, Chatterbox, F5-TTS, MiniMax, and ElevenLabs.',
+  'huggingface-tts': 'Hugging Face Inference channel for free-tier or self-hosted endpoints returning audio bytes; some models require accepting license terms or a dedicated endpoint.',
+  'local-kokoro': 'Local Kokoro-FastAPI (OpenAI-compatible /audio/speech). Lightweight open-source multilingual speech with no API key required.',
+  'local-gpt-sovits': 'Local GPT-SoVITS few-shot voice cloning from short reference audio; wrap behind a POST JSON service returning audio bytes or URL.',
+  'local-fish-speech': 'Local Fish Speech / OpenAudio multilingual zero-shot voice cloning via HTTP POST JSON returning audio bytes or base64.',
+  'local-cosyvoice': 'Local Alibaba CosyVoice supporting streaming, zero-shot, and cross-lingual cloning; expose a POST JSON wrapper returning audio.',
+  'local-index-tts': 'Local IndexTTS zero-shot voice cloning with emotion and duration control via POST JSON returning audio bytes or URL.',
+  'local-chatterbox': 'Local Resemble Chatterbox open-source speech with emotion exaggeration and multilingual zero-shot cloning via POST JSON.',
+  'local-f5-tts': 'Local F5-TTS flow-matching zero-shot voice cloning from reference audio via POST JSON returning audio bytes or URL.',
+  'local-piper': 'Local Piper lightweight neural TTS running on CPU with very low latency for offline playback via POST JSON or form returning wav bytes.',
+  'local-openai-speech': 'Self-hosted OpenAI-compatible /v1/audio/speech via vLLM, Speaches, or openedai-speech with no API key required.',
+  'local-speech-server': 'Generic self-hosted speech endpoint. Any local/LAN service supporting POST JSON and returning audio bytes, audio_url, base64, or status_url/task_id works here.',
+};
+
+const SPEECH_PROVIDER_EN_KEY_LABELS: Partial<Record<BuiltInSpeechProviderId, string>> = {
+  'azure-tts': 'Subscription Key',
+};
+
+const SPEECH_PROVIDER_EN_ACCOUNT_ID_LABELS: Partial<Record<BuiltInSpeechProviderId, string>> = {
+  'azure-tts': 'Region',
+};
+
+const SPEECH_PROVIDER_EN_VOICE_PLACEHOLDERS: Partial<Record<BuiltInSpeechProviderId, string>> = {
+  'local-cosyvoice': 'voice id (e.g. speaker preset)',
+};
+
+export function speechProviderDisplayLabel(
+  provider: Pick<SpeechProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+  settings?: SpeechGenerationSettings,
+): string {
+  if (provider.custom || settings?.providerLabels?.[provider.id] || locale === 'zh-CN') {
+    return provider.label;
+  }
+  return SPEECH_PROVIDER_EN_LABELS[provider.id as BuiltInSpeechProviderId] ?? provider.label;
+}
+
+export function speechProviderDisplayNote(
+  provider: Pick<SpeechProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return SPEECH_PROVIDER_EN_NOTES[provider.id as BuiltInSpeechProviderId] ?? provider.note;
+}
+
+export function speechProviderDisplayKeyLabel(
+  provider: Pick<SpeechProviderDefinition, 'id' | 'keyLabel' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (provider.custom || locale === 'zh-CN') return provider.keyLabel;
+  return SPEECH_PROVIDER_EN_KEY_LABELS[provider.id as BuiltInSpeechProviderId] ?? provider.keyLabel;
+}
+
+export function speechProviderDisplayAccountIdLabel(
+  provider: Pick<SpeechProviderDefinition, 'id' | 'accountIdLabel' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (provider.custom || locale === 'zh-CN') return provider.accountIdLabel;
+  return (
+    SPEECH_PROVIDER_EN_ACCOUNT_ID_LABELS[provider.id as BuiltInSpeechProviderId] ??
+    provider.accountIdLabel
+  );
+}
+
+export function speechProviderDisplayDefaultVoicePlaceholder(
+  provider: Pick<SpeechProviderDefinition, 'id' | 'defaultVoice' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.defaultVoice || 'voice id';
+  return (
+    SPEECH_PROVIDER_EN_VOICE_PLACEHOLDERS[provider.id as BuiltInSpeechProviderId] ??
+    (provider.defaultVoice || 'voice id')
+  );
 }

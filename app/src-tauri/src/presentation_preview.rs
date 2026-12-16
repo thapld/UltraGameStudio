@@ -7,13 +7,13 @@ pub(crate) fn render(source: &Path) -> Result<PathBuf, String> {
     use std::fs;
     use std::hash::{Hash, Hasher};
 
-    let metadata = fs::metadata(source).map_err(|e| format!("读取演示文稿失败：{e}"))?;
+    let metadata = fs::metadata(source).map_err(|e| format!("Failed to read presentation: {e}"))?;
     if !metadata.is_file() {
-        return Err("目标不是演示文稿文件。".into());
+        return Err("Target is not a presentation file.".into());
     }
     let revision = metadata
         .modified()
-        .map_err(|e| format!("读取文件修改时间失败：{e}"))?;
+        .map_err(|e| format!("Failed to read file modified time: {e}"))?;
     let cache = storage_paths::global_tmp_artifact_dir("presentation-preview")?;
     let mut key = DefaultHasher::new();
     (source, metadata.len(), revision).hash(&mut key);
@@ -29,22 +29,22 @@ pub(crate) fn render(source: &Path) -> Result<PathBuf, String> {
 
     // PowerPoint can return an already-open presentation from Open. Render a
     // private snapshot so closing the export never closes the user's document.
-    fs::copy(source, snapshot.path()).map_err(|e| format!("创建演示文稿快照失败：{e}"))?;
-    let latest = fs::metadata(source).map_err(|e| format!("读取演示文稿失败：{e}"))?;
+    fs::copy(source, snapshot.path()).map_err(|e| format!("Failed to create presentation snapshot: {e}"))?;
+    let latest = fs::metadata(source).map_err(|e| format!("Failed to read presentation: {e}"))?;
     if latest.len() != metadata.len() || latest.modified().ok() != Some(revision) {
-        return Err("演示文稿正在修改，请刷新预览。".into());
+        return Err("Presentation is being modified; please refresh preview.".into());
     }
     export_with_powerpoint(snapshot.path(), output.path(), errors.path())?;
     if !is_pdf(output.path()) {
-        return Err("PowerPoint 未生成可用的预览文件。".into());
+        return Err("PowerPoint did not produce a usable preview file.".into());
     }
-    fs::rename(output.path(), &rendered).map_err(|e| format!("保存演示文稿预览失败：{e}"))?;
+    fs::rename(output.path(), &rendered).map_err(|e| format!("Failed to save presentation preview: {e}"))?;
     Ok(rendered)
 }
 
 #[cfg(not(windows))]
 pub(crate) fn render(_source: &Path) -> Result<PathBuf, String> {
-    Err("版式预览需要 Windows 版 Microsoft PowerPoint。".into())
+    Err("Layout preview requires Microsoft PowerPoint on Windows.".into())
 }
 
 #[cfg(windows)]
@@ -65,13 +65,13 @@ fn export_with_powerpoint(source: &Path, output: &Path, errors: &Path) -> Result
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let system_root = std::env::var_os("SystemRoot").ok_or("无法定位 Windows 系统目录。")?;
+    let system_root = std::env::var_os("SystemRoot").ok_or("Unable to locate Windows system directory.")?;
     let shell = PathBuf::from(system_root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let script: Vec<u8> = include_str!("presentation_preview.ps1")
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
-    let stderr = std::fs::File::create(errors).map_err(|e| format!("无法记录预览错误：{e}"))?;
+    let stderr = std::fs::File::create(errors).map_err(|e| format!("Unable to record preview errors: {e}"))?;
     let mut command = Command::new(shell);
     crate::hide_console(&mut command);
     let mut child = command
@@ -95,7 +95,7 @@ fn export_with_powerpoint(source: &Path, output: &Path, errors: &Path) -> Result
         .stdout(Stdio::null())
         .stderr(stderr)
         .spawn()
-        .map_err(|e| format!("启动 PowerPoint 预览失败：{e}"))?;
+        .map_err(|e| format!("Failed to start PowerPoint preview: {e}"))?;
 
     let deadline = Instant::now() + Duration::from_secs(180);
     let status = match crate::native_background::wait_child_until(&mut child, deadline) {
@@ -103,7 +103,7 @@ fn export_with_powerpoint(source: &Path, output: &Path, errors: &Path) -> Result
         Err(error) => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("PowerPoint 预览失败：{error}"));
+            return Err(format!("PowerPoint preview failed: {error}"));
         }
     };
     if status.success() {
@@ -114,8 +114,8 @@ fn export_with_powerpoint(source: &Path, output: &Path, errors: &Path) -> Result
         let _ = file.take(2048).read_to_string(&mut details);
     }
     Err(if details.trim().is_empty() {
-        format!("PowerPoint 导出失败（{status}）。")
+        format!("PowerPoint export failed ({status}).")
     } else {
-        format!("PowerPoint 导出失败：{}", details.trim())
+        format!("PowerPoint export failed: {}", details.trim())
     })
 }

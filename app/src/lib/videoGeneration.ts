@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -1313,7 +1314,7 @@ async function generateSeedanceVideo(
   signal?: AbortSignal,
 ): Promise<string[]> {
   const apiKey = videoProviderKey(providerId, settings);
-  if (!apiKey) throw new Error('火山方舟 API Key is missing.');
+  if (!apiKey) throw new Error('Volcano Ark API key is missing.');
   const baseUrl = videoProviderBaseUrl(providerId, settings);
   const headers = {
     Authorization: `Bearer ${apiKey}`,
@@ -2007,4 +2008,91 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
+}
+
+const VIDEO_PROVIDER_EN_LABELS: Partial<Record<BuiltInVideoProviderId, string>> = {
+  'kling-ai': 'Kling AI',
+  'minimax-hailuo': 'MiniMax Hailuo',
+  'dashscope-wan': 'Alibaba Bailian Wan',
+  'video-router': 'Video Aggregator / Compatible Proxy',
+  'bytedance-seedance': 'ByteDance Seedance (Volcengine Ark)',
+  'stepfun-video': 'StepFun Step-Video',
+  'replicate-video': 'Replicate Video',
+  'fal-video': 'fal.ai Video',
+  'huggingface-video': 'Hugging Face Video',
+  'local-comfyui-video': 'ComfyUI Video Workflow',
+  'local-wan-video': 'Local Wan Video',
+  'local-hunyuan-video': 'Local HunyuanVideo',
+  'local-video-server': 'Local / Custom Video HTTP',
+};
+
+const VIDEO_PROVIDER_EN_NOTES: Partial<Record<BuiltInVideoProviderId, string>> = {
+  'google-veo': 'Official Gemini API Veo video generation. Ideal for high-quality text-to-video; returns a long-running operation that resolves to video bytes or a URI.',
+  runway: 'Official Runway API. Calls text_to_video and polls task output; if your account only supports image-to-video, point Base URL to a compatible proxy.',
+  'luma-ray': 'Official Luma Dream Machine / Ray API. Great for cinematic clips and physically consistent shots; polls assets.video after creating a generation.',
+  'kling-ai': 'Official / compatible Kling API. Well-suited for character motion and image/text-to-video workflows; polls text2video tasks by default.',
+  'minimax-hailuo': 'Official MiniMax / Hailuo video generation. Calls /video_generation and polls tasks; for China mainland keys, set Base URL to api.minimaxi.com/v1.',
+  'dashscope-wan': 'Alibaba Cloud DashScope Wan video API. Submits an async task returning task_id, then polls /tasks/{task_id} for video_url.',
+  pika: 'Pika video generation channel for fast stylized clips and social media assets; uses the generic text-to-video task interface and works with compatible proxies.',
+  pixverse: 'PixVerse open / compatible API for character motion and short clips; uses generic async task polling.',
+  vidu: 'Vidu commercial video channel for long shots and rich prompts; uses the generic create/poll task protocol.',
+  'stability-video': 'Stability video channel. Official endpoints focus on image-to-video; for text-to-video, use a compatible proxy or Replicate/fal Stable Video / Wan models.',
+  'openai-sora': 'OpenAI-compatible Sora / video channel. Enter your API key and Base URL if your account or proxy exposes /videos or /video/generations.',
+  'video-router': 'Generic video aggregator for Midjourney Video, HappyHorse, Wanxiang, or Kling/Hailuo/Vidu/PixVerse proxies. Base URL can be a full generation endpoint.',
+  'bytedance-seedance': 'ByteDance Seedance official endpoint hosted on Volcengine ArkRuntime. Submits /contents/generations/tasks and polls for video_url.',
+  'lightricks-ltx': 'Official Lightricks LTX-2 API supporting video with audio tracks; uses the generic text-to-video task flow, or set Base URL to a custom endpoint.',
+  'stepfun-video': 'Official StepFun Step-Video API with OpenAI-style auth. Uses generic async task polling and returns video_url or task status.',
+  'replicate-video': 'Replicate video models (often with starter credits) covering Wan, Kling, HunyuanVideo, Mochi, LTX Video, and more; enter owner/model or owner/model:version.',
+  'fal-video': 'fal.ai video queue (often with trial credits) for quick access to Wan, Kling, MiniMax, Luma, Veo, PixVerse, and more.',
+  'huggingface-video': 'Hugging Face Inference / Endpoint channel for free-tier or self-hosted endpoints; some models require accepting license terms or using a dedicated endpoint.',
+  'local-comfyui-video': 'Local ComfyUI video wrapper. Wrap Wan, HunyuanVideo, LTX, or Mochi workflows behind a simple HTTP POST JSON endpoint returning video_url or base64.',
+  'local-wan-video': 'Local Wan Video endpoint for self-hosted GPU setups; accepts POST JSON and returns a video URL, base64, or task status.',
+  'local-hunyuan-video': 'Local Tencent HunyuanVideo wrapper for self-hosted aspect-ratio and camera-control experiments.',
+  'local-video-server': 'Generic self-hosted video endpoint. Any local/LAN service supporting POST JSON and returning video_url, videos, base64, status_url, or task_id works here.',
+};
+
+const VIDEO_PROVIDER_EN_KEY_LABELS: Partial<Record<BuiltInVideoProviderId, string>> = {
+  'bytedance-seedance': 'Volcengine Ark API Key',
+};
+
+const VIDEO_PROVIDER_EN_ENDPOINT_PLACEHOLDERS: Partial<Record<BuiltInVideoProviderId, string>> = {
+  'video-router': 'Paste video aggregator / compatible proxy endpoint',
+};
+
+export function videoProviderDisplayLabel(
+  provider: Pick<VideoProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+  settings?: VideoGenerationSettings,
+): string {
+  if (provider.custom || settings?.providerLabels?.[provider.id] || locale === 'zh-CN') {
+    return provider.label;
+  }
+  return VIDEO_PROVIDER_EN_LABELS[provider.id as BuiltInVideoProviderId] ?? provider.label;
+}
+
+export function videoProviderDisplayNote(
+  provider: Pick<VideoProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return VIDEO_PROVIDER_EN_NOTES[provider.id as BuiltInVideoProviderId] ?? provider.note;
+}
+
+export function videoProviderDisplayKeyLabel(
+  provider: Pick<VideoProviderDefinition, 'id' | 'keyLabel' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (provider.custom || locale === 'zh-CN') return provider.keyLabel;
+  return VIDEO_PROVIDER_EN_KEY_LABELS[provider.id as BuiltInVideoProviderId] ?? provider.keyLabel;
+}
+
+export function videoProviderDisplayEndpointPlaceholder(
+  provider: Pick<VideoProviderDefinition, 'id' | 'endpointPlaceholder' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.endpointPlaceholder;
+  return (
+    VIDEO_PROVIDER_EN_ENDPOINT_PLACEHOLDERS[provider.id as BuiltInVideoProviderId] ??
+    provider.endpointPlaceholder
+  );
 }

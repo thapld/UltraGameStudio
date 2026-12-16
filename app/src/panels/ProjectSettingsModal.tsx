@@ -78,6 +78,8 @@ import {
   fallbackLanguageScanForEngine,
   installCommandText,
   lspServerById,
+  lspServerDisplayDescription,
+  lspServerDisplayInstall,
   PROJECT_LANGUAGE_LABELS,
   rankLspServers,
   recommendedLspServerIds,
@@ -94,6 +96,10 @@ import {
   mcpCategoryLabel,
   loadOnlineMcpCatalogServers,
   mcpCommandText,
+  mcpEnvVarDisplayLabel,
+  mcpServerDisplayDescription,
+  mcpServerDisplayInstall,
+  mcpServerDisplayTitle,
   rankMcpServers,
   type McpServerDefinition,
   type RankedMcpServerDefinition,
@@ -273,6 +279,8 @@ const PROJECT_SETTINGS_EN: Record<string, string> = {
   '填写环境变量值': 'Enter environment variable value',
   '推荐 MCP 配置已应用': 'Recommended MCP configuration applied',
   '未创建': 'Not created',
+  '未检测': 'Not probed',
+  '未配置': 'Not configured',
   '未识别': 'Unrecognized',
   '未探测': 'Not probed',
   '未找到': 'Not found',
@@ -280,6 +288,7 @@ const PROJECT_SETTINGS_EN: Record<string, string> = {
   '未指定工作区': 'No workspace set',
   '未指定工作区路径。': 'No workspace path specified.',
   '无': 'None',
+  '检测': 'Probe',
   '显示 Key': 'Show key',
   '项目': 'Project',
   '卸载': 'Uninstall',
@@ -570,6 +579,11 @@ function joinSkillPath(root: string, skill: string): string {
   const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
   const trimmed = root.replace(/[\\/]+$/, '');
   return `${trimmed}${sep}${skill}`;
+}
+
+function projectSkillRootDisplayLabel(label: string, locale: Locale): string {
+  if (locale === 'zh-CN') return label;
+  return label.replace(/\s*项目\s*Skill\s*$/, ' Project Skills');
 }
 
 function projectSkillEmptyText(label: string, locale: Locale): string {
@@ -915,12 +929,12 @@ function McpRegistryView({
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate text-sm font-semibold text-fg">
-                        {server.title}
+                        {mcpServerDisplayTitle(server, locale)}
                       </span>
                       <McpTrustBadge trust={server.trust} />
                     </div>
                     <span className="mt-1 block max-h-12 overflow-hidden text-xs leading-snug text-fg-faint">
-                      {server.description}
+                      {mcpServerDisplayDescription(server, locale)}
                     </span>
                   </div>
                   <button
@@ -954,19 +968,22 @@ function McpRegistryView({
                       v{server.version}
                     </span>
                   ) : null}
-                  {requiredEnv(server).map((spec) => (
-                    <span
-                      key={spec.key}
-                      className="rounded border border-status-warning/40 bg-status-warning/10 px-1.5 py-0.5 text-[10px] text-status-warning"
-                      title={
-                        locale === 'zh-CN'
-                          ? `需要配置 ${spec.label}`
-                          : `Requires ${spec.label}`
-                      }
-                    >
-                      {locale === 'zh-CN' ? `需 ${spec.label}` : `Needs ${spec.label}`}
-                    </span>
-                  ))}
+                  {requiredEnv(server).map((spec) => {
+                    const envLabel = mcpEnvVarDisplayLabel(spec, locale);
+                    return (
+                      <span
+                        key={spec.key}
+                        className="rounded border border-status-warning/40 bg-status-warning/10 px-1.5 py-0.5 text-[10px] text-status-warning"
+                        title={
+                          locale === 'zh-CN'
+                            ? `需要配置 ${envLabel}`
+                            : `Requires ${envLabel}`
+                        }
+                      >
+                        {locale === 'zh-CN' ? `需 ${envLabel}` : `Needs ${envLabel}`}
+                      </span>
+                    );
+                  })}
                 </div>
 
                 <div className="mt-auto grid gap-2">
@@ -1012,7 +1029,9 @@ function McpRegistryView({
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] leading-snug text-fg-faint">{server.install}</div>
+                  <div className="text-[11px] leading-snug text-fg-faint">
+                    {mcpServerDisplayInstall(server, locale)}
+                  </div>
                 </div>
               </section>
             );
@@ -1044,7 +1063,9 @@ function GameMcpCommandSourceInfo({
   return (
     <div className="grid gap-2 text-[11px] text-fg-faint sm:grid-cols-2">
       <div className="rounded border border-border-soft bg-bg-alt px-3 py-2">
-        <span className="text-fg-dim">{tr('命令', locale)}：</span>
+        <span className="text-fg-dim">
+          {locale === 'zh-CN' ? '命令：' : 'Command: '}
+        </span>
         <code className="font-mono text-fg">{command}</code>
       </div>
       <div className="rounded border border-border-soft bg-bg-alt px-3 py-2">
@@ -3423,7 +3444,10 @@ function ProjectSettingsModalContent({
         ? locale === 'zh-CN'
           ? '云端项目'
           : 'Cloud project'
-        : (scan?.engine.label ?? projectEngineLabel(detectedEngine, locale));
+        : scan?.engine.label &&
+            (locale === 'zh-CN' || !/[\u4e00-\u9fff]/.test(scan.engine.label))
+          ? scan.engine.label
+          : projectEngineLabel(detectedEngine, locale);
       const folderEntries = uniqueWorkspaceHistory([
         workspacePath,
         ...settings.folders,
@@ -3727,7 +3751,7 @@ function ProjectSettingsModalContent({
               </div>
               <div>
                 {locale === 'zh-CN' ? '标记：' : 'Markers: '}
-                {scan?.engine.markers.join('、') || tr('无', locale)}
+                {scan?.engine.markers.join(locale === 'zh-CN' ? '、' : ', ') || tr('无', locale)}
               </div>
               <div>
                 {locale === 'zh-CN' ? '推荐 MCP：' : 'Recommended MCP: '}
@@ -3735,7 +3759,9 @@ function ProjectSettingsModalContent({
               </div>
               <div>
                 {locale === 'zh-CN' ? '检测语言：' : 'Detected languages: '}
-                {languageScan.languages.map((item) => item.label).join('、') ||
+                {languageScan.languages
+                  .map((item) => item.label)
+                  .join(locale === 'zh-CN' ? '、' : ', ') ||
                   tr('未识别', locale)}
               </div>
               <div>
@@ -3910,10 +3936,11 @@ function ProjectSettingsModalContent({
             {envReport ? (
               <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-fg-faint">
                 <span className="rounded border border-border-soft bg-bg-alt px-2 py-0.5">
-                  {locale === 'zh-CN' ? '远程系统' : 'Remote OS'}：{envReport.platform}
+                  {locale === 'zh-CN' ? '远程系统：' : 'Remote OS: '}
+                  {envReport.platform}
                 </span>
                 <span className="rounded border border-border-soft bg-bg-alt px-2 py-0.5">
-                  {locale === 'zh-CN' ? '包管理器' : 'Package manager'}：
+                  {locale === 'zh-CN' ? '包管理器：' : 'Package manager: '}
                   {envReport.packageManager ?? (locale === 'zh-CN' ? '未识别' : 'unknown')}
                 </span>
                 <span
@@ -4043,7 +4070,9 @@ function ProjectSettingsModalContent({
                         ) : (
                           <>
                             {`${locale === 'zh-CN' ? '安装失败' : 'Install failed'}${
-                              step.error ? `：${step.error}` : ''
+                              step.error
+                                ? `${locale === 'zh-CN' ? '：' : ': '}${step.error}`
+                                : ''
                             }`}
                             {step.log ? (
                               <details className="mt-1">
@@ -4143,7 +4172,10 @@ function ProjectSettingsModalContent({
                   {locale === 'zh-CN' ? '项目类型' : 'Project type'}
                 </div>
                 <div className="mt-1 text-sm font-semibold text-fg">
-                  {scan?.engine.label ?? projectEngineLabel(settings.engine, locale)}
+                  {scan?.engine.label &&
+                  (locale === 'zh-CN' || !/[\u4e00-\u9fff]/.test(scan.engine.label))
+                    ? scan.engine.label
+                    : projectEngineLabel(settings.engine, locale)}
                 </div>
               </div>
               <div className="rounded border border-border-soft bg-bg-alt p-3">
@@ -4501,7 +4533,10 @@ function ProjectSettingsModalContent({
                               className="h-4 w-4 shrink-0 accent-accent"
                             />
                             <span className="truncate text-sm font-semibold text-fg">
-                              {server.label}
+                              {mcpServerDisplayTitle(
+                                { id: server.id, title: server.label },
+                                locale,
+                              )}
                             </span>
                             {server.serverVersion ? (
                               <span
@@ -4544,7 +4579,12 @@ function ProjectSettingsModalContent({
                           </div>
                         </div>
                         {server.description ? (
-                          <div className="text-xs text-fg-faint">{server.description}</div>
+                          <div className="text-xs text-fg-faint">
+                            {mcpServerDisplayDescription(
+                              { id: server.id, description: server.description },
+                              locale,
+                            )}
+                          </div>
                         ) : null}
                         {isStdioServer ? (
                           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
@@ -4795,7 +4835,7 @@ function ProjectSettingsModalContent({
                 <span
                   key={language.id}
                   className="rounded border border-border-soft bg-bg-alt px-2 py-0.5 text-[11px] text-fg-dim"
-                  title={language.markers.join('、')}
+                  title={language.markers.join(locale === 'zh-CN' ? '、' : ', ')}
                 >
                   {language.label}
                   {language.fileCount ? ` · ${language.fileCount}` : ''}
@@ -4868,7 +4908,7 @@ function ProjectSettingsModalContent({
                                 ) : null}
                               </span>
                               <span className="mt-1 block max-h-10 overflow-hidden text-xs leading-snug text-fg-faint">
-                                {server.description}
+                                {lspServerDisplayDescription(server, locale)}
                               </span>
                             </span>
                           </label>
@@ -5035,7 +5075,7 @@ function ProjectSettingsModalContent({
                             ) : null}
                           </span>
                           <span className="mt-1 block max-h-10 overflow-hidden text-xs leading-snug text-fg-faint">
-                            {server.description}
+                            {lspServerDisplayDescription(server, locale)}
                           </span>
                         </span>
                       </label>
@@ -5086,11 +5126,15 @@ function ProjectSettingsModalContent({
                     <div className="mt-auto grid gap-2">
                       <div
                         className="truncate rounded border border-border-soft bg-bg-alt px-2 py-1 font-mono text-[11px] text-fg-dim"
-                        title={autoInstallCommand ? installCommandText(autoInstallCommand) : server.install}
+                        title={
+                          autoInstallCommand
+                            ? installCommandText(autoInstallCommand)
+                            : lspServerDisplayInstall(server, locale)
+                        }
                       >
                         {autoInstallCommand
                           ? installCommandText(autoInstallCommand)
-                          : server.install}
+                          : lspServerDisplayInstall(server, locale)}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
@@ -5303,7 +5347,7 @@ function ProjectSettingsModalContent({
                               className="h-4 w-4 accent-accent"
                             />
                             <span className="truncate text-sm font-semibold text-fg">
-                              {root.label}
+                              {projectSkillRootDisplayLabel(root.label, locale)}
                             </span>
                             <span className="rounded border border-status-info/40 bg-status-info/10 px-1.5 py-0.5 text-[10px] text-status-info">
                               {tr('项目', locale)}

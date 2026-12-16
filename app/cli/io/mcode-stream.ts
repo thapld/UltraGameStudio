@@ -2,6 +2,7 @@
  * MiniMax Code (`mcode exec --output-format stream-json`) argv and event parser.
  * Mirrors `src-tauri/src/mcode_stream.rs`. The prompt is JSON on stdin.
  */
+import { cliText } from '../lib/locale';
 
 export interface McodeStep {
   progress: string;
@@ -65,7 +66,10 @@ export class McodeParser {
     if (kind === 'turn.started') {
       if (this.requestingSent) return emptyStep();
       this.requestingSent = true;
-      return { ...emptyStep(), progress: '⏳ 正在请求模型…\n' };
+      return {
+        ...emptyStep(),
+        progress: cliText('⏳ Requesting model…\n', '⏳ 正在请求模型…\n'),
+      };
     }
     if (kind === 'item.started' || kind === 'item.updated' || kind === 'item.completed') {
       return this.onItem(kind, isRecord(event.item) ? event.item : {});
@@ -76,7 +80,10 @@ export class McodeParser {
     if (kind === 'turn.failed') {
       return {
         ...emptyStep(),
-        error: failureText(event.error, 'MiniMax Code 本轮失败'),
+        error: failureText(
+          event.error,
+          cliText('MiniMax Code turn failed', 'MiniMax Code 本轮失败'),
+        ),
         usage: usageJson(event.usage),
         finished: true,
       };
@@ -130,7 +137,16 @@ export class McodeParser {
     return {
       progress,
       output,
-      error: status === 'succeeded' ? undefined : failureText(result.error, `MiniMax Code 本轮未成功（${status}）`),
+      error:
+        status === 'succeeded'
+          ? undefined
+          : failureText(
+              result.error,
+              cliText(
+                `MiniMax Code turn did not succeed (${status})`,
+                `MiniMax Code 本轮未成功（${status}）`,
+              ),
+            ),
       usage: usageJson(result.usage),
       finished: true,
     };

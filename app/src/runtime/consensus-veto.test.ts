@@ -45,9 +45,10 @@ function callbacks(logs: string[] = []): RunCallbacks {
   };
 }
 
-function ctx(gateway: RunGateway): RunContext {
+function ctx(gateway: RunGateway, locale: 'en-US' | 'zh-CN' = 'zh-CN'): RunContext {
   return {
     selection: { adapter: 'codex', modelClass: 'sonnet' },
+    locale,
     concurrency: 4,
     maxRetries: 0,
     consensusSamples: 3,
@@ -97,6 +98,25 @@ describe('resolveConsensus machine-level veto', () => {
     // Rejecting verdicts' gaps are carried forward.
     expect(parsed.gaps.length).toBeGreaterThanOrEqual(2);
     expect(logs.some((l) => l.includes('机器级否决'))).toBe(true);
+  });
+
+  it('emits English machine veto logs with zero CJK when locale is omitted or en-US', async () => {
+    const gw = mockGateway(async () => verdict(true));
+    const logs: string[] = [];
+    const candidates = [verdict(false, 'No evidence'), verdict(false, 'Goal drift'), verdict(true)];
+    const out = await resolveConsensus(
+      { selection: { adapter: 'codex', modelClass: 'sonnet' }, concurrency: 4, maxRetries: 0, consensusSamples: 3, gateway: gw },
+      callbacks(logs),
+      NODE,
+      GRAPH,
+      candidates,
+      'adversarial',
+      2,
+      { adapter: 'codex', modelClass: 'sonnet' },
+    );
+    expect(JSON.parse(out).pass).toBe(false);
+    expect(logs.some((l) => l.includes('machine veto'))).toBe(true);
+    expect(logs.join('\n')).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
   it('allows synthesis to proceed when fail votes are below quorum', async () => {

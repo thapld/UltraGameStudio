@@ -63,9 +63,9 @@ pub fn read(scope: &Scope) -> Result<Option<Value>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
-    let mut value: Value = serde_json::from_slice(&raw).map_err(|e| format!("目录缓存损坏: {e}"))?;
+    let mut value: Value = serde_json::from_slice(&raw).map_err(|e| format!("Corrupted catalog cache: {e}"))?;
     if value["schemaVersion"] != 1 || value["scope"] != json!(scope) {
-        return Err("目录缓存作用域不一致".into());
+        return Err("Catalog cache scope mismatch".into());
     }
     // A persisted active flag is not proof the original process still exists.
     value["active"] = false.into();
@@ -93,12 +93,12 @@ impl Capture {
         let now = crate::now_ms();
         let snapshot = json!({"schemaVersion":1,"scope":scope,"runId":run_id,"startedAtMs":now,
             "updatedAtMs":now,"revision":0,"active":true,"tools":[],"coverage":[
-                {"source":"builtin","level":"unknown","reason":"当前通道未提供完整内置工具枚举"},
-                {"source":"mcp","level":"unknown","reason":"等待当前 Agent 的真实目录证据"}
+                {"source":"builtin","level":"unknown","reason":"Current channel did not provide a full built-in tool enumeration"},
+                {"source":"mcp","level":"unknown","reason":"Awaiting real catalog evidence from the active Agent"}
             ]});
         if let Ok(mut map) = memory().lock() {
             map.insert(scope.key(), snapshot.clone());
-            if let Err(e) = persist(&scope, &snapshot) { log::warn!("工具目录缓存写入失败: {e}"); }
+            if let Err(e) = persist(&scope, &snapshot) { log::warn!("Failed to write tool catalog cache: {e}"); }
         }
         Some(Self { scope, run_id: run_id.into(), seen_cursors: Arc::new(Mutex::new(HashSet::new())),
             codex_generation: Arc::new(AtomicU64::new(0)), codex_incomplete: Arc::new(AtomicBool::new(false)) })
@@ -110,7 +110,7 @@ impl Capture {
                 f(value);
                 value["updatedAtMs"] = crate::now_ms().into();
                 value["revision"] = (value["revision"].as_u64().unwrap_or(0) + 1).into();
-                if let Err(e) = persist(&self.scope, value) { log::warn!("工具目录缓存写入失败: {e}"); }
+                if let Err(e) = persist(&self.scope, value) { log::warn!("Failed to write tool catalog cache: {e}"); }
             }
         }
     }
@@ -126,10 +126,10 @@ impl Capture {
     pub fn claude_init(&self, event: &Value) {
         let Some(names) = event["tools"].as_array() else { return; };
         let tools: Vec<Value> = names.iter().filter_map(Value::as_str)
-            .map(|name| self.descriptor(name, None, "Claude system/init.tools（仅名称）")).collect();
+            .map(|name| self.descriptor(name, None, "Claude system/init.tools (names only)")).collect();
         self.update(|v| {
             v["tools"] = tools.into();
-            v["coverage"] = json!([{"source":"session","level":"names","reason":"会话启动工具名称；Schema、逐工具权限与延迟加载方式未提供"}]);
+            v["coverage"] = json!([{"source":"session","level":"names","reason":"Session startup tool names; schema, per-tool permissions, and lazy-loading details omitted"}]);
         });
     }
 
@@ -147,22 +147,22 @@ impl Capture {
 
     pub fn codex_page(&self, request_id: &str, result: &Value) -> Result<Option<(String,String)>, String> {
         let parts: Vec<&str> = request_id.split('-').collect();
-        let generation = parts.get(2).and_then(|v| v.parse::<u64>().ok()).ok_or("目录响应 ID 无效")?;
-        let page = parts.get(3).and_then(|v| v.parse::<u64>().ok()).ok_or("目录分页 ID 无效")?;
+        let generation = parts.get(2).and_then(|v| v.parse::<u64>().ok()).ok_or("Invalid catalog response ID")?;
+        let page = parts.get(3).and_then(|v| v.parse::<u64>().ok()).ok_or("Invalid catalog page ID")?;
         if generation != self.codex_generation.load(Ordering::Relaxed) { return Ok(None); }
-        let data = result["data"].as_array().ok_or("Codex MCP 状态缺少 data 数组")?;
+        let data = result["data"].as_array().ok_or("Codex MCP status missing data array")?;
         let mut additions = Vec::new();
         let mut coverage = Vec::new();
         let mut incomplete = false;
         for server in data {
-            let name = server["name"].as_str().ok_or("Codex MCP 服务缺少名称")?;
-            let entries = server["tools"].as_object().ok_or("Codex MCP tools 不是映射")?;
+            let name = server["name"].as_str().ok_or("Codex MCP server missing name")?;
+            let entries = server["tools"].as_object().ok_or("Codex MCP tools is not a map")?;
             let runtime = server["runtimeStatus"].as_str();
             let error = server["toolsError"].as_str();
             if error.is_some() || runtime.is_some_and(|s| s != "connected") { incomplete = true; }
             for (wire, raw) in entries {
                 let original = raw["name"].as_str().unwrap_or(wire);
-                let mut tool = self.descriptor(original, Some(name), "当前 Codex thread mcpServerStatus/list");
+                let mut tool = self.descriptor(original, Some(name), "Current Codex thread mcpServerStatus/list");
                 tool["wireName"] = wire.clone().into();
                 for field in ["description", "inputSchema", "outputSchema"] {
                     if let Some(value) = raw.get(field) { tool[field] = value.clone(); }
@@ -173,21 +173,21 @@ impl Capture {
                 additions.push(tool);
             }
             let reason=error.unwrap_or(match runtime {
-                Some("connected")=>"当前线程已连接；执行许可由 Agent 管理",
-                Some("starting")=>"当前线程正在连接；工具仅为上次发现",
-                Some("notStarted")=>"当前线程尚未启动连接",
-                Some("authenticationRequired")=>"当前线程需要认证",
-                Some("failed")=>"当前线程连接失败",
-                Some("cancelled")=>"当前线程连接已取消",
-                Some("disabled")=>"当前线程已禁用服务器",
-                _=>"连接状态未提供；仅工具元数据",
+                Some("connected")=>"Connected on current thread; execution permission is agent-managed",
+                Some("starting")=>"Connecting on current thread; tools reflect last discovery",
+                Some("notStarted")=>"Connection not started on current thread",
+                Some("authenticationRequired")=>"Authentication required on current thread",
+                Some("failed")=>"Connection failed on current thread",
+                Some("cancelled")=>"Connection cancelled on current thread",
+                Some("disabled")=>"Server disabled on current thread",
+                _=>"Connection status omitted; tool metadata only",
             });
             coverage.push(json!({"source":format!("mcp:{name}"),"level":if error.is_some(){"unknown"}else{"full"},"reason":reason}));
         }
         let cursor = result["nextCursor"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
         if let Some(cursor) = &cursor {
             if !self.seen_cursors.lock().map_err(|e| e.to_string())?.insert(cursor.clone()) {
-                return Err("Codex MCP 分页游标循环".into());
+                return Err("Codex MCP pagination cursor looped".into());
             }
         }
         if incomplete { self.codex_incomplete.store(true, Ordering::Relaxed); }
@@ -204,7 +204,7 @@ impl Capture {
             rows.retain(|c| c["source"] != "mcp");
             rows.extend(coverage);
             rows.push(json!({"source":"mcp","level":if cursor.is_none() && !incomplete {"full"}else{"unknown"},
-                "reason":if incomplete {"存在未连接或工具发现失败的服务"}else if cursor.is_none(){"当前线程 MCP 分页读取完成"}else{"MCP 分页读取中"}}));
+                "reason":if incomplete {"Some servers are disconnected or failed tool discovery"}else if cursor.is_none(){"Current thread MCP pagination complete"}else{"MCP pagination in progress"}}));
         });
         Ok(cursor.map(|cursor| (format!("ugs-catalog-{generation}-{}",page+1),cursor)))
     }
@@ -220,7 +220,7 @@ impl Capture {
     pub fn observe(&self, payload: &Value) {
         let name = payload["name"].as_str().or_else(|| payload["toolName"].as_str());
         let Some(name) = name else { return; };
-        let mut observed = self.descriptor(name, None, "本会话原生工具调用事件（不是完整目录）");
+        let mut observed = self.descriptor(name, None, "Native tool-call event in this session (not a full catalog)");
         observed["discovery"] = "observed".into();
         observed["lastCall"] = json!({"atMs":crate::now_ms(),"status":payload["phase"].as_str().unwrap_or("observed")});
         self.update(|v| {

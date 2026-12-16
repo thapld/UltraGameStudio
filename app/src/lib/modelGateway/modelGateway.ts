@@ -76,7 +76,7 @@ async function completeDirectWithUsage(
       },
     });
     if (!text.trim()) {
-      throw new Error('模型返回了空内容（可能原因：上游鉴权失败、模型不可用、响应被过滤或请求被拦截）。');
+      throw new Error('Model returned empty content (possible causes: upstream authentication failure, unavailable model, filtered response, or blocked request).');
     }
     const { report, ...options } = activity.completed(text);
     recordModelUsageForRoute(request.route, report, { ...options, context: request.usageContext });
@@ -191,7 +191,7 @@ export async function resolveCliGatewayRoute(
   const route = resolveGatewayRoute(selectionWorkflow(selection));
   const cli = await resolveCliForRoute(route);
   if (requireAvailable && cli.status !== 'ready') {
-    throw new Error('没有可用的编程命令行模型。');
+    throw new Error('No coding CLI model is available.');
   }
   return { ...route, cliCommand: cli.command };
 }
@@ -222,7 +222,7 @@ async function resolveCliForRoute(route: ResolvedGatewayRoute) {
 
   const cli = await resolveCliInvocation(route.adapter);
   if (cli.status === 'invalid') {
-    throw new Error(cli.error ?? 'CLI 路径不可用，请重新选择。');
+    throw new Error(cli.error ?? 'CLI path is unavailable; please select another.');
   }
   return cli;
 }

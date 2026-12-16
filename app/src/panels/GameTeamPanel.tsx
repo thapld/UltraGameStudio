@@ -73,6 +73,8 @@ import {
   findGameOrgNode,
   flattenGameOrgNodes,
   loadGameOrgDefinition,
+  localizedGameOrgRoleProfile,
+  localizedGameOrgSkillProtocol,
   resetGameOrgDefinition,
   saveGameOrgDefinition,
   type GameOrgNodeDefinition,
@@ -84,8 +86,14 @@ import {
   type ResolvedGameOrgNode,
   type ResolvedGameOrgSkill,
 } from "@/lib/gameOrg";
-import { normalizeGameAssetCapabilityIds } from "@/lib/gameAssetCapabilities";
-import { localizedGameExpertName } from "@/lib/gameExpertI18n";
+import {
+  gameAssetCapabilityDisplayLabel,
+  normalizeGameAssetCapabilityIds,
+} from "@/lib/gameAssetCapabilities";
+import {
+  localizedGameExpertName,
+  localizedGameExpertSummary,
+} from "@/lib/gameExpertI18n";
 import type { Locale } from "@/lib/i18n";
 import { useStore } from "@/store/useStore";
 
@@ -560,40 +568,61 @@ interface SkillDraft {
 function completeRoleProfile(
   definition: GameOrgNodeDefinition,
   resolved: ResolvedGameOrgNode,
+  locale: Locale,
 ): GameOrgRoleProfile {
+  const localizedResolved = localizedGameOrgRoleProfile(resolved, locale);
+  if (locale !== "zh-CN") {
+    return localizedGameOrgRoleProfile(
+      {
+        id: resolved.id,
+        label: resolved.label,
+        summary: resolved.summary,
+        role: resolved.role,
+        profile: definition.profile ?? localizedResolved,
+      },
+      locale,
+    );
+  }
   const profile = definition.profile;
   return {
-    position: profile?.position || resolved.profile.position,
+    position: profile?.position || localizedResolved.position,
     responsibilities:
       profile && profile.responsibilities.length > 0
         ? profile.responsibilities
-        : resolved.profile.responsibilities,
+        : localizedResolved.responsibilities,
     scenarios:
       profile && profile.scenarios.length > 0
         ? profile.scenarios
-        : resolved.profile.scenarios,
+        : localizedResolved.scenarios,
     deliverables:
       profile && profile.deliverables.length > 0
         ? profile.deliverables
-        : resolved.profile.deliverables,
+        : localizedResolved.deliverables,
     collaborators:
       profile && profile.collaborators.length > 0
         ? profile.collaborators
-        : resolved.profile.collaborators,
+        : localizedResolved.collaborators,
   };
 }
 
 function nodeDraftFromDefinition(
   definition: GameOrgNodeDefinition,
   resolved: ResolvedGameOrgNode,
+  locale: Locale,
 ): NodeDraft {
-  const profile = completeRoleProfile(definition, resolved);
+  const profile = completeRoleProfile(definition, resolved, locale);
   return {
     id: definition.id,
-    label: definition.label,
+    label: locale === "zh-CN" ? definition.label : resolved.label,
     icon: definition.icon ?? "team",
-    summary: definition.summary ?? "",
-    role: definition.role ?? "",
+    summary:
+      locale === "zh-CN"
+        ? (definition.summary ?? "")
+        : resolved.summary,
+    role:
+      locale === "zh-CN"
+        ? (definition.role ?? "")
+        : resolved.role,
     position: profile.position,
     responsibilities: textFromLines(profile.responsibilities),
     scenarios: textFromLines(profile.scenarios),
@@ -604,33 +633,21 @@ function nodeDraftFromDefinition(
 }
 
 function completeSkillProtocol(
-  skill: Pick<GameOrgSkillDefinition, "label" | "summary" | "prompt"> & {
+  nodeId: string,
+  skill: Pick<GameOrgSkillDefinition, "id" | "label" | "summary" | "prompt"> & {
     protocol?: GameOrgSkillProtocol;
   },
   locale: Locale,
 ): GameOrgSkillProtocol {
-  const fallback = createDefaultGameOrgSkillProtocol(skill, locale);
-  const protocol = skill.protocol;
-  if (!protocol) return fallback;
-  return {
-    triggerConditions: protocol.triggerConditions || fallback.triggerConditions,
-    inputs: protocol.inputs || fallback.inputs,
-    executionSteps:
-      protocol.executionSteps.length > 0
-        ? protocol.executionSteps
-        : fallback.executionSteps,
-    toolsAndResources: protocol.toolsAndResources || fallback.toolsAndResources,
-    outputs: protocol.outputs || fallback.outputs,
-    acceptanceCriteria:
-      protocol.acceptanceCriteria || fallback.acceptanceCriteria,
-  };
+  return localizedGameOrgSkillProtocol(nodeId, skill, locale);
 }
 
 function skillDraftFromDefinition(
+  nodeId: string,
   skill: GameOrgSkillDefinition,
   locale: Locale,
 ): SkillDraft {
-  const protocol = completeSkillProtocol(skill, locale);
+  const protocol = completeSkillProtocol(nodeId, skill, locale);
   return {
     id: skill.id,
     label: skill.label,
@@ -759,10 +776,12 @@ function SkillButton({
           )}
         </div>
       )}
-      {skill.capabilityLabels.length > 0 && (
+      {skill.allowedCapabilities.length > 0 && (
         <div className="flex flex-wrap gap-1 border-t border-border-soft/70 px-2.5 py-1.5">
-          {skill.capabilityLabels.map((label) => (
-            <Chip key={label}>{label}</Chip>
+          {skill.allowedCapabilities.map((capId) => (
+            <Chip key={capId}>
+              {gameAssetCapabilityDisplayLabel(capId, locale)}
+            </Chip>
           ))}
         </div>
       )}
@@ -835,7 +854,13 @@ function RoleBindingOverview({
     new Set(ownBindings.flatMap((binding) => binding.collaboratorLabels)),
   );
   const capabilityLabels = Array.from(
-    new Set(ownBindings.flatMap((binding) => binding.capabilityLabels)),
+    new Set(
+      ownBindings.flatMap((binding) =>
+        binding.allowedCapabilities.map((capId) =>
+          gameAssetCapabilityDisplayLabel(capId, locale),
+        ),
+      ),
+    ),
   );
 
   return (
@@ -2250,7 +2275,7 @@ export default function GameTeamPanel({
     setNodeEditor({
       mode: "edit",
       originalId: selectedDefinition.id,
-      draft: nodeDraftFromDefinition(selectedDefinition, selectedNode),
+      draft: nodeDraftFromDefinition(selectedDefinition, selectedNode, locale),
     });
   };
 
@@ -2388,6 +2413,7 @@ export default function GameTeamPanel({
       mode: "edit",
       originalId: skill.id,
       draft: skillDraftFromDefinition(
+        selectedNode.id,
         skillDefinitionFromResolved(skill),
         locale,
       ),
@@ -2579,19 +2605,25 @@ export default function GameTeamPanel({
                 )}
               </div>
               <p className="rounded-md border border-border-soft bg-bg/20 p-2 text-xs leading-relaxed text-fg-dim">
-                {[
-                  selectedNode.profile.position,
-                  selectedNode.profile.responsibilities.length > 0 &&
-                    `${gameTeamText(locale, "profileResponsibilities")}：${selectedNode.profile.responsibilities.join("；")}`,
-                  selectedNode.profile.scenarios.length > 0 &&
-                    `${gameTeamText(locale, "profileScenarios")}：${selectedNode.profile.scenarios.join("；")}`,
-                  selectedNode.profile.deliverables.length > 0 &&
-                    `${gameTeamText(locale, "profileDeliverables")}：${selectedNode.profile.deliverables.join("；")}`,
-                  selectedNode.profile.collaborators.length > 0 &&
-                    `${gameTeamText(locale, "profileCollaborators")}：${selectedNode.profile.collaborators.join("、")}`,
-                ]
-                  .filter((part): part is string => Boolean(part))
-                  .join(" · ")}
+                {(() => {
+                  const profile = localizedGameOrgRoleProfile(selectedNode, locale);
+                  const colon = locale === "zh-CN" ? "：" : ": ";
+                  const semi = locale === "zh-CN" ? "；" : "; ";
+                  const comma = locale === "zh-CN" ? "、" : ", ";
+                  return [
+                    profile.position,
+                    profile.responsibilities.length > 0 &&
+                      `${gameTeamText(locale, "profileResponsibilities")}${colon}${profile.responsibilities.join(semi)}`,
+                    profile.scenarios.length > 0 &&
+                      `${gameTeamText(locale, "profileScenarios")}${colon}${profile.scenarios.join(semi)}`,
+                    profile.deliverables.length > 0 &&
+                      `${gameTeamText(locale, "profileDeliverables")}${colon}${profile.deliverables.join(semi)}`,
+                    profile.collaborators.length > 0 &&
+                      `${gameTeamText(locale, "profileCollaborators")}${colon}${profile.collaborators.join(comma)}`,
+                  ]
+                    .filter((part): part is string => Boolean(part))
+                    .join(" · ");
+                })()}
               </p>
             </section>
 
@@ -2611,7 +2643,7 @@ export default function GameTeamPanel({
                         )
                       }
                       className="max-w-full rounded border border-border-soft bg-panel-2/70 px-1.5 py-1 text-[11px] text-fg-dim transition-colors hover:border-accent hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-                      title={expert.summary}
+                      title={localizedGameExpertSummary(expert, locale)}
                     >
                       <span className="block truncate">
                         {selectedExpertNames[index]}

@@ -16,6 +16,19 @@ describe('CLI skill review capability gate', () => {
     expect(listSupportedCliSkillReviewAdapters()).toEqual([]);
   });
 
+  it('honors UGS_LOCALE=zh-CN while defaulting to English', async () => {
+    const prev = process.env.UGS_LOCALE;
+    process.env.UGS_LOCALE = 'zh-CN';
+    try {
+      const { getCliSkillReviewCapability } = await implementation();
+      const capability = getCliSkillReviewCapability('claude-code');
+      expect(capability.reason).toMatch(/未.*验证/);
+    } finally {
+      if (prev === undefined) delete process.env.UGS_LOCALE;
+      else process.env.UGS_LOCALE = prev;
+    }
+  });
+
   it('reports an explicit completion-only HTTP support list separately from the empty CLI capsule list', async () => {
     const module = await import('./skill-review-model');
     const supported = (module as unknown as { listSupportedNodeSkillReviewHttpTransports?: () => unknown }).listSupportedNodeSkillReviewHttpTransports;

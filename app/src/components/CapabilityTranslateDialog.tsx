@@ -4,6 +4,8 @@ import { cn } from '@/lib/cn';
 import type { Locale } from '@/lib/i18n';
 import {
   buildTranslationPlan,
+  capabilityAgentDisplayLabel,
+  capabilityAgentDisplayReason,
   supportedTranslateAgentIds,
   type CapabilityTranslateKind,
 } from '@/lib/capabilityTranslate';
@@ -154,11 +156,12 @@ export default function CapabilityTranslateDialog({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-fg">
-                          {agent.label}
+                          {capabilityAgentDisplayLabel(agent, locale)}
                         </span>
                         {agent.supported ? null : (
                           <span className="mt-0.5 block text-[11px] text-status-warning">
-                            {agent.reason ?? (zh ? '待接入' : 'Not supported')}
+                            {capabilityAgentDisplayReason(agent, locale) ??
+                              (zh ? '待接入' : 'Not supported')}
                           </span>
                         )}
                       </span>
@@ -205,7 +208,12 @@ export default function CapabilityTranslateDialog({
                         ) : (
                           <ChevronRight size={13} className="shrink-0 text-status-warning" />
                         )}
-                        <span className="font-semibold text-fg">{item.label}</span>
+                        <span className="font-semibold text-fg">
+                          {capabilityAgentDisplayLabel(
+                            { id: item.agent, label: item.label },
+                            locale,
+                          )}
+                        </span>
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-fg-dim">
                         {item.message}

@@ -46,6 +46,7 @@ import {
 import { buildNodeGateway, runBlueprint, type RunEvent } from '../runtime-host';
 import { CliError, errMsg } from '../utils/fs';
 import { c, type GlobalOptions } from '../utils/format';
+import { cliText } from '../lib/locale';
 import { buildRunSummary } from './studioSummary';
 import { runObjectiveChecks, type ObjectiveChecksReport } from './objectiveChecks';
 import { createNodeSkillWorkflow, type NodeSkillWorkflowOptions, type NodeSkillWorkflowOutcome } from '../io/skill-workflow';
@@ -113,8 +114,12 @@ function warnIfStaleBuild(quiet: boolean): void {
     const ageMin = Math.round((newestSrc - builtAt) / 60000);
     process.stderr.write(
       c.warn(
-        `⚠ CLI dist 可能已过期：构建于 ${UGS_BUILD_TIME}，但源码有更新（最新改动比构建晚约 ${ageMin} 分钟）。\n` +
-          `  本次运行用的是旧的 ugs.mjs，最近的源码改动可能未生效。请先重建：cd app && node cli/build.mjs\n`,
+        cliText(
+          `⚠ CLI dist may be stale: built at ${UGS_BUILD_TIME}, but source has newer changes (~${ageMin} min newer).\n` +
+            `  This run is using an older ugs.mjs, so recent source changes may not be active. Rebuild with: cd app && node cli/build.mjs\n`,
+          `⚠ CLI dist 可能已过期：构建于 ${UGS_BUILD_TIME}，但源码有更新（最新改动比构建晚约 ${ageMin} 分钟）。\n` +
+            `  本次运行用的是旧的 ugs.mjs，最近的源码改动可能未生效。请先重建：cd app && node cli/build.mjs\n`,
+        ),
       ),
     );
   }
@@ -246,7 +251,7 @@ export async function runStudio(
 ): Promise<number> {
   const task = request.trim();
   if (!task) {
-    throw new CliError('请提供任务：ugs studio "<任务>"', 1);
+    throw new CliError(cliText('Please provide a task: ugs studio "<task>"', '请提供任务：ugs studio "<任务>"'), 1);
   }
 
   const cwd = opts.cwd ? resolve(process.cwd(), opts.cwd) : process.cwd();
@@ -329,17 +334,33 @@ export async function runStudio(
       // tolerated (missing fields fall back to safe defaults).
       const raw = readTextFile(resolve(process.cwd(), opts.fromHarness));
       if (raw === null) {
-        throw new CliError(`无法读取 harness 规格文件：${opts.fromHarness}`, 1);
+        throw new CliError(
+          cliText(
+            `Unable to read harness spec file: ${opts.fromHarness}`,
+            `无法读取 harness 规格文件：${opts.fromHarness}`,
+          ),
+          1,
+        );
       }
       const loaded = parseDynamicHarnessSpecResult(raw, task);
       if (loaded.usedFallback) {
         throw new CliError(
-          `harness 规格文件不是合法 JSON：${opts.fromHarness}`,
+          cliText(
+            `Harness spec file is not valid JSON: ${opts.fromHarness}`,
+            `harness 规格文件不是合法 JSON：${opts.fromHarness}`,
+          ),
           1,
         );
       }
       if (!opts.quiet) {
-        process.stderr.write(c.dim(`复用 harness 规格：${opts.fromHarness}（跳过规划）\n`));
+        process.stderr.write(
+          c.dim(
+            cliText(
+              `Reusing harness spec: ${opts.fromHarness} (skipping planning)\n`,
+              `复用 harness 规格：${opts.fromHarness}（跳过规划）\n`,
+            ),
+          ),
+        );
       }
       appendEvent(runDir, {
         ts: Date.now(),
@@ -396,7 +417,12 @@ export async function runStudio(
           });
           if (!opts.quiet && resolved.critique && resolved.critique.issues.length > 0) {
             process.stderr.write(
-              c.dim(`规格复审修正了 ${resolved.critique.issues.length} 处问题。\n`),
+              c.dim(
+                cliText(
+                  `Spec critique fixed ${resolved.critique.issues.length} issue(s).\n`,
+                  `规格复审修正了 ${resolved.critique.issues.length} 处问题。\n`,
+                ),
+              ),
             );
           }
         }
@@ -407,8 +433,11 @@ export async function runStudio(
       plannerFallback = usedFallback;
       if (usedFallback) {
         const reason = plannerResult.success
-          ? 'planner 未产出可解析的 harness 规格'
-          : 'planner 节点执行失败';
+          ? cliText(
+              'planner did not produce a parseable harness spec',
+              'planner 未产出可解析的 harness 规格',
+            )
+          : cliText('planner node execution failed', 'planner 节点执行失败');
         appendEvent(runDir, {
           ts: Date.now(),
           phase: 'planning',
@@ -417,7 +446,12 @@ export async function runStudio(
         });
         if (!opts.quiet) {
           process.stderr.write(
-            c.warn(`降级规划：${reason}，已回退到基于关键词推断的默认 harness。\n`),
+            c.warn(
+              cliText(
+                `Fallback planning: ${reason}; fell back to keyword-inferred default harness.\n`,
+                `降级规划：${reason}，已回退到基于关键词推断的默认 harness。\n`,
+              ),
+            ),
           );
         }
       }
@@ -825,7 +859,12 @@ async function runClosingPass(args: ClosingPassArgs): Promise<RunResult> {
   });
   if (!opts.quiet) {
     process.stderr.write(
-      c.warn(`工作预算已用尽，使用预留额度执行收尾验收/报告（从 ${resumeFromNodeId} 续跑）。\n`),
+      c.warn(
+        cliText(
+          `Work budget exhausted; using reserved budget for closing gate/report (resuming from ${resumeFromNodeId}).\n`,
+          `工作预算已用尽，使用预留额度执行收尾验收/报告（从 ${resumeFromNodeId} 续跑）。\n`,
+        ),
+      ),
     );
   }
 
@@ -1083,7 +1122,7 @@ function withBudgetExhaustionArtifacts(
       acceptedArtifact: artifacts.verdict?.acceptedArtifact ?? '',
       evidence: [
         ...(artifacts.verdict?.evidence ?? []),
-        `预算软停止：${reason}`,
+        cliText(`Budget soft-stop: ${reason}`, `预算软停止：${reason}`),
       ],
       criteriaCoverage: artifacts.verdict?.criteriaCoverage ?? [],
       gaps: [
@@ -1092,7 +1131,10 @@ function withBudgetExhaustionArtifacts(
           taskId: 'budget',
           severity: 'P1',
           reason,
-          nextAction: '基于 result.json 中已有 outputs 继续，或提高预算后使用 --resume 续跑 /studio。',
+          nextAction: cliText(
+            'Continue from existing outputs in result.json, or increase budget and run /studio with --resume.',
+            '基于 result.json 中已有 outputs 继续，或提高预算后使用 --resume 续跑 /studio。',
+          ),
         },
       ],
     },
@@ -1102,11 +1144,17 @@ function withBudgetExhaustionArtifacts(
 
 function budgetExhaustedReport(reason: string, existingReport: string): string {
   const prefix = [
-    '最终结论：未通过。',
+    cliText('Final verdict: Fail.', '最终结论：未通过。'),
     '',
-    `预算已耗尽：${reason}`,
-    '已完成节点的产物已保留在 result.json、events.jsonl 和 status.json 中。',
-    '下一步：提高 maxAgentCalls 或缩小任务范围后用 --resume 继续执行。',
+    cliText(`Budget exhausted: ${reason}`, `预算已耗尽：${reason}`),
+    cliText(
+      'Outputs from completed nodes have been preserved in result.json, events.jsonl, and status.json.',
+      '已完成节点的产物已保留在 result.json、events.jsonl 和 status.json 中。',
+    ),
+    cliText(
+      'Next step: increase maxAgentCalls or narrow the task scope, then continue with --resume.',
+      '下一步：提高 maxAgentCalls 或缩小任务范围后用 --resume 继续执行。',
+    ),
   ].join('\n');
   return existingReport.trim() ? `${existingReport.trim()}\n\n${prefix}` : prefix;
 }
@@ -1175,7 +1223,13 @@ async function maybeRunObjectiveChecks(
   });
   if (!opts.quiet) {
     process.stderr.write(
-      c.dim(`objective checks: ${checks.length}${allowCommands ? '（含命令检查）' : '（仅只读文件检查）'}\n`),
+      c.dim(
+        `objective checks: ${checks.length}${
+          allowCommands
+            ? cliText(' (including command checks)', '（含命令检查）')
+            : cliText(' (read-only file checks only)', '（仅只读文件检查）')
+        }\n`,
+      ),
     );
   }
   const report = await runObjectiveChecks(checks, cwd, { allowCommands });
@@ -1219,8 +1273,16 @@ function withObjectiveCheckArtifacts(
   report: ObjectiveChecksReport,
 ): DynamicHarnessArtifacts {
   const lines = report.results.map((r) => {
-    const status = r.status === 'pass' ? '通过' : r.status === 'fail' ? '未通过' : '已跳过';
-    return `客观检查[${r.kind}] ${r.target}：${status}（${r.detail}）`;
+    const status =
+      r.status === 'pass'
+        ? cliText('pass', '通过')
+        : r.status === 'fail'
+          ? cliText('fail', '未通过')
+          : cliText('skipped', '已跳过');
+    return cliText(
+      `Objective check [${r.kind}] ${r.target}: ${status} (${r.detail})`,
+      `客观检查[${r.kind}] ${r.target}：${status}（${r.detail}）`,
+    );
   });
   const failed = report.results.filter((r) => r.status === 'fail');
   const skippedCommands = report.results.filter((r) => r.status === 'skipped' && r.kind === 'command');
@@ -1230,20 +1292,32 @@ function withObjectiveCheckArtifacts(
     ...failed.map((r) => ({
       taskId: 'objective-check',
       severity: 'P0',
-      reason: `客观检查未通过：[${r.kind}] ${r.target} — ${r.detail}`,
-      nextAction: '修复产物使客观检查通过，或修正 harness 规格中的检查后用同一 runId 续跑。',
+      reason: cliText(
+        `Objective check failed: [${r.kind}] ${r.target} — ${r.detail}`,
+        `客观检查未通过：[${r.kind}] ${r.target} — ${r.detail}`,
+      ),
+      nextAction: cliText(
+        'Fix the artifact so the objective check passes, or adjust the check in the harness spec and resume with the same runId.',
+        '修复产物使客观检查通过，或修正 harness 规格中的检查后用同一 runId 续跑。',
+      ),
     })),
     ...skippedCommands.map((r) => ({
       taskId: 'objective-check',
       severity: 'P2',
-      reason: `命令类客观检查未执行：[${r.kind}] ${r.target} — ${r.detail}`,
-      nextAction: '需要强客观验收时，用 --auto-verify 续跑或手动执行该命令并记录结果。',
+      reason: cliText(
+        `Command objective check not run: [${r.kind}] ${r.target} — ${r.detail}`,
+        `命令类客观检查未执行：[${r.kind}] ${r.target} — ${r.detail}`,
+      ),
+      nextAction: cliText(
+        'For strict objective verification, resume with --auto-verify or run this command manually and record the result.',
+        '需要强客观验收时，用 --auto-verify 续跑或手动执行该命令并记录结果。',
+      ),
     })),
   ];
   const report_ = [
     artifacts.report.trim(),
     '',
-    '客观检查：',
+    cliText('Objective checks:', '客观检查：'),
     ...lines.map((line) => `- ${line}`),
   ]
     .filter(Boolean)
@@ -1301,9 +1375,9 @@ function withVerificationArtifacts(
   verification: StudioVerificationResult,
 ): DynamicHarnessArtifacts {
   const line =
-    `验证命令：${verification.command} ` +
+    cliText(`Verify command: ${verification.command} `, `验证命令：${verification.command} `) +
     `exitCode=${verification.exitCode ?? 'spawn-error'} ` +
-    `耗时=${formatDuration(verification.durationMs)}`;
+    cliText(`duration=${formatDuration(verification.durationMs)}`, `耗时=${formatDuration(verification.durationMs)}`);
   const evidence = [
     ...(artifacts.verdict?.evidence ?? []),
     line,
@@ -1324,15 +1398,21 @@ function withVerificationArtifacts(
             severity: 'P0',
             reason:
               verification.error ??
-              `验证命令未通过：${verification.command} exitCode=${verification.exitCode ?? 'unknown'}`,
-            nextAction: '修复命令失败原因后使用同一 runId 续跑，或调整 --verify-command 后重新执行。',
+              cliText(
+                `Verify command failed: ${verification.command} exitCode=${verification.exitCode ?? 'unknown'}`,
+                `验证命令未通过：${verification.command} exitCode=${verification.exitCode ?? 'unknown'}`,
+              ),
+            nextAction: cliText(
+              'Fix the command failure and resume with the same runId, or adjust --verify-command and re-run.',
+              '修复命令失败原因后使用同一 runId 续跑，或调整 --verify-command 后重新执行。',
+            ),
           },
         ]),
   ];
   const report = [
     artifacts.report.trim(),
     '',
-    '验证命令：',
+    cliText('Verify command:', '验证命令：'),
     `- ${line}`,
     verification.stdout.trim() ? `- stdout: ${oneLine(verification.stdout, 500)}` : '',
     verification.stderr.trim() ? `- stderr: ${oneLine(verification.stderr, 500)}` : '',
@@ -1470,24 +1550,30 @@ function buildEvidenceIndex(args: {
     {
       id: 'run-result',
       kind: 'trace',
-      title: '运行结果快照',
+      title: cliText('Run result snapshot', '运行结果快照'),
       status: success ? 'pass' : 'fail',
-      summary: `runId=${runId}，节点 ${Object.keys(result.nodeResults).length} 个，耗时 ${formatDuration(result.durationMs)}`,
+      summary: cliText(
+        `runId=${runId}, ${Object.keys(result.nodeResults).length} nodes, duration ${formatDuration(result.durationMs)}`,
+        `runId=${runId}，节点 ${Object.keys(result.nodeResults).length} 个，耗时 ${formatDuration(result.durationMs)}`,
+      ),
       path: join(runDir, 'result.json'),
       source: 'result.json',
     },
     {
       id: 'events',
       kind: 'log',
-      title: '事件日志',
-      summary: '节点状态、日志、重试和可选流式输出事件。',
+      title: cliText('Event log', '事件日志'),
+      summary: cliText(
+        'Node status, logs, retries, and optional streaming output events.',
+        '节点状态、日志、重试和可选流式输出事件。',
+      ),
       path: join(runDir, 'events.jsonl'),
       source: 'events.jsonl',
     },
     {
       id: 'harness',
       kind: 'file',
-      title: 'Harness 规格',
+      title: cliText('Harness spec', 'Harness 规格'),
       summary: clipEvidence(spec.objective, 180),
       path: join(runDir, 'harness.json'),
       source: 'harness.json',
@@ -1499,8 +1585,8 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'workflow',
       kind: 'file',
-      title: '执行图快照',
-      summary: '本次运行实际执行的 workflow。',
+      title: cliText('Execution graph snapshot', '执行图快照'),
+      summary: cliText('Actual workflow executed for this run.', '本次运行实际执行的 workflow。'),
       path: workflowPath,
       source: 'workflow.ugs.json',
     });
@@ -1510,9 +1596,12 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'ledger',
       kind: 'model-output',
-      title: '任务账本',
+      title: cliText('Task ledger', '任务账本'),
       status: 'success',
-      summary: `记录 ${artifacts.ledger.tasks?.length ?? 0} 个子任务的状态、产物和缺口。`,
+      summary: cliText(
+        `Tracks status, artifacts, and gaps for ${artifacts.ledger.tasks?.length ?? 0} subtask(s).`,
+        `记录 ${artifacts.ledger.tasks?.length ?? 0} 个子任务的状态、产物和缺口。`,
+      ),
       nodeId: LEDGER_NODE_ID,
       source: LEDGER_NODE_ID,
       snippet: clipEvidence(result.outputs[LEDGER_NODE_ID] ?? '', 600),
@@ -1523,11 +1612,14 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'acceptance-verdict',
       kind: 'verdict',
-      title: '验收门判定',
+      title: cliText('Acceptance gate verdict', '验收门判定'),
       status: artifacts.verdict.pass ? 'pass' : 'fail',
-      summary:
+      summary: cliText(
+        `model self-verdict=${fmtEvidenceTri(modelVerdictPass)}, ground truth=${fmtEvidenceTri(groundTruthPass)}, ` +
+          `met ${artifacts.verdict.criteriaCoverage.filter((row) => row.met).length}/${artifacts.verdict.criteriaCoverage.length} criteria.`,
         `模型自评=${fmtEvidenceTri(modelVerdictPass)}，客观真值=${fmtEvidenceTri(groundTruthPass)}，` +
-        `覆盖 ${artifacts.verdict.criteriaCoverage.filter((row) => row.met).length}/${artifacts.verdict.criteriaCoverage.length} 条标准。`,
+          `覆盖 ${artifacts.verdict.criteriaCoverage.filter((row) => row.met).length}/${artifacts.verdict.criteriaCoverage.length} 条标准。`,
+      ),
       nodeId: GATE_NODE_ID,
       source: GATE_NODE_ID,
       snippet: clipEvidence(
@@ -1546,7 +1638,7 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'acceptance-report',
       kind: 'model-output',
-      title: '验收报告',
+      title: cliText('Acceptance report', '验收报告'),
       status: success ? 'pass' : 'fail',
       nodeId: REPORT_NODE_ID,
       source: REPORT_NODE_ID,
@@ -1558,14 +1650,17 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'verify-command',
       kind: 'command',
-      title: '验证命令',
+      title: cliText('Verify command', '验证命令'),
       status: verification.passed ? 'pass' : 'fail',
       command: verification.command,
       exitCode: verification.exitCode,
       durationMs: verification.durationMs,
       path: join(runDir, 'verification.json'),
       source: 'verification.json',
-      summary: `exitCode=${verification.exitCode ?? 'spawn-error'}，耗时 ${formatDuration(verification.durationMs)}`,
+      summary: cliText(
+        `exitCode=${verification.exitCode ?? 'spawn-error'}, duration ${formatDuration(verification.durationMs)}`,
+        `exitCode=${verification.exitCode ?? 'spawn-error'}，耗时 ${formatDuration(verification.durationMs)}`,
+      ),
       snippet: clipEvidence(
         [
           verification.stdout.trim() ? `stdout: ${verification.stdout.trim()}` : '',
@@ -1583,9 +1678,12 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'objective-checks',
       kind: 'check',
-      title: '客观检查',
+      title: cliText('Objective checks', '客观检查'),
       status: groundTruthPass === false ? 'fail' : groundTruthPass === true ? 'pass' : 'unknown',
-      summary: 'planner 生成的文件/命令检查结果。',
+      summary: cliText(
+        'Results of planner-generated file/command checks.',
+        'planner 生成的文件/命令检查结果。',
+      ),
       path: join(runDir, 'objective-checks.json'),
       source: 'objective-checks.json',
     });
@@ -1595,9 +1693,12 @@ function buildEvidenceIndex(args: {
     evidence.push({
       id: 'budget',
       kind: 'trace',
-      title: '预算判定',
+      title: cliText('Budget verdict', '预算判定'),
       status: budget.exhausted ? 'fail' : 'success',
-      summary: `agent 调用 ${budget.spentAgentCalls}/${budget.maxAgentCalls}${budget.exhausted ? '，预算耗尽' : ''}`,
+      summary: cliText(
+        `agent calls ${budget.spentAgentCalls}/${budget.maxAgentCalls}${budget.exhausted ? ', budget exhausted' : ''}`,
+        `agent 调用 ${budget.spentAgentCalls}/${budget.maxAgentCalls}${budget.exhausted ? '，预算耗尽' : ''}`,
+      ),
       source: 'budget',
     });
   }
@@ -1642,9 +1743,12 @@ function buildNextSteps(args: {
   if (verification && !verification.passed) {
     steps.push({
       id: 'rerun-verify-command',
-      title: '修复后重跑验证命令',
+      title: cliText('Fix and re-run verify command', '修复后重跑验证命令'),
       severity: 'error',
-      reason: `verify-command 未通过：exitCode=${verification.exitCode ?? 'spawn-error'}。`,
+      reason: cliText(
+        `verify-command failed: exitCode=${verification.exitCode ?? 'spawn-error'}.`,
+        `verify-command 未通过：exitCode=${verification.exitCode ?? 'spawn-error'}。`,
+      ),
       command: studioCommand({
         objective: spec.objective,
         cwd,
@@ -1662,12 +1766,12 @@ function buildNextSteps(args: {
   if (failedChecks.length > 0) {
     steps.push({
       id: 'rerun-objective-checks',
-      title: '修复后重跑客观检查',
+      title: cliText('Fix and re-run objective checks', '修复后重跑客观检查'),
       severity: 'error',
       reason: failedChecks
         .slice(0, 3)
-        .map((r) => `[${r.kind}] ${r.target}：${r.detail}`)
-        .join('；'),
+        .map((r) => cliText(`[${r.kind}] ${r.target}: ${r.detail}`, `[${r.kind}] ${r.target}：${r.detail}`))
+        .join(cliText('; ', '；')),
       command: studioCommand({
         objective: spec.objective,
         cwd,
@@ -1687,9 +1791,12 @@ function buildNextSteps(args: {
   if (skippedCommands.length > 0) {
     steps.push({
       id: 'run-skipped-command-checks',
-      title: '启用命令类客观检查',
+      title: cliText('Enable command objective checks', '启用命令类客观检查'),
       severity: 'warn',
-      reason: `有 ${skippedCommands.length} 个 planner 生成的命令检查尚未执行。`,
+      reason: cliText(
+        `${skippedCommands.length} planner-generated command check(s) have not been run yet.`,
+        `有 ${skippedCommands.length} 个 planner 生成的命令检查尚未执行。`,
+      ),
       command: studioCommand({
         objective: spec.objective,
         cwd,
@@ -1706,9 +1813,12 @@ function buildNextSteps(args: {
   if (budget?.exhausted) {
     steps.push({
       id: 'resume-with-more-budget',
-      title: '提高预算后续跑',
+      title: cliText('Increase budget and resume', '提高预算后续跑'),
       severity: 'error',
-      reason: `agent 调用预算耗尽：${budget.spentAgentCalls}/${budget.maxAgentCalls}。`,
+      reason: cliText(
+        `Agent call budget exhausted: ${budget.spentAgentCalls}/${budget.maxAgentCalls}.`,
+        `agent 调用预算耗尽：${budget.spentAgentCalls}/${budget.maxAgentCalls}。`,
+      ),
       command: studioCommand({
         objective: spec.objective,
         cwd,
@@ -1725,9 +1835,12 @@ function buildNextSteps(args: {
   } else if (failedNodeId || result.failedNodeId) {
     steps.push({
       id: 'resume-from-failed-node',
-      title: '从失败节点续跑',
+      title: cliText('Resume from failed node', '从失败节点续跑'),
       severity: 'error',
-      reason: `失败节点：${failedNodeId ?? result.failedNodeId}。`,
+      reason: cliText(
+        `Failed node: ${failedNodeId ?? result.failedNodeId}.`,
+        `失败节点：${failedNodeId ?? result.failedNodeId}。`,
+      ),
       command: studioCommand({
         objective: spec.objective,
         cwd,
@@ -1746,7 +1859,10 @@ function buildNextSteps(args: {
     if (!gap.nextAction || steps.length >= 6) continue;
     steps.push({
       id: `gap-${safeStepId(gap.taskId || gap.severity || String(steps.length + 1))}`,
-      title: `处理验收 gap：${gap.taskId || gap.severity || '未命名'}`,
+      title: cliText(
+        `Resolve acceptance gap: ${gap.taskId || gap.severity || 'unnamed'}`,
+        `处理验收 gap：${gap.taskId || gap.severity || '未命名'}`,
+      ),
       severity: gap.severity === 'P0' || gap.severity === 'P1' ? 'error' : 'warn',
       reason: gap.nextAction,
       nodeId: GATE_NODE_ID,
@@ -1756,9 +1872,12 @@ function buildNextSteps(args: {
 
   steps.push({
     id: 'rerun-from-harness',
-    title: '用同一 harness 新开运行',
+    title: cliText('Start a fresh run from the same harness', '用同一 harness 新开运行'),
     severity: 'info',
-    reason: '需要放弃当前节点缓存、完整复跑同一规格时使用。',
+    reason: cliText(
+      'Use when you want to discard current node cache and re-run the same spec cleanly.',
+      '需要放弃当前节点缓存、完整复跑同一规格时使用。',
+    ),
     command: studioCommand({
       objective: spec.objective,
       cwd,
@@ -1783,7 +1902,13 @@ function studioCommand(args: {
   autoVerify?: boolean;
   maxAgentCalls?: number;
 }): string {
-  const parts = ['ugs', 'studio', quoteCliArg(args.objective || '继续这次 studio 任务')];
+  const parts = [
+    'ugs',
+    'studio',
+    quoteCliArg(
+      args.objective || cliText('Continue this studio task', '继续这次 studio 任务'),
+    ),
+  ];
   parts.push('--cwd', quoteCliArg(args.cwd));
   if (args.runId) parts.push('--run-id', quoteCliArg(args.runId));
   if (args.resume) parts.push('--resume');
@@ -1845,12 +1970,15 @@ function emitResult(json: StudioJsonResult, opts: StudioOptions): void {
     const unmet = verdict.criteriaCoverage.filter((row) => !row.met);
     if (unmet.length > 0) {
       process.stdout.write(
-        `未满足成功标准: ${unmet.map((row) => row.criterion || '?').join('；')}\n`,
+        cliText(
+          `Unmet success criteria: ${unmet.map((row) => row.criterion || '?').join('; ')}\n`,
+          `未满足成功标准: ${unmet.map((row) => row.criterion || '?').join('；')}\n`,
+        ),
       );
     }
     if (verdict.gaps.length > 0) {
       process.stdout.write(
-        `gaps: ${verdict.gaps.map((gap) => `${gap.taskId || '?'} ${gap.severity}: ${gap.reason}`).join('；')}\n`,
+        `gaps: ${verdict.gaps.map((gap) => `${gap.taskId || '?'} ${gap.severity}: ${gap.reason}`).join(cliText('; ', '；'))}\n`,
       );
     }
   }

@@ -8,6 +8,8 @@ import {
 } from "./gameExperts";
 import {
   localizedGameExpertName,
+  localizedGameExpertRole,
+  localizedGameExpertSummary,
   localizedGameGroupLabel,
 } from "./gameExpertI18n";
 import {
@@ -740,6 +742,131 @@ function buildCommandText(
   return `${expert ? gameExpertSlashCommand(expert) : "/游戏专家"} ${prompt}`.trim();
 }
 
+const UE_ARCHITECTURE_REVIEW_PROTOCOL_ZH: GameOrgSkillProtocol = {
+  triggerConditions:
+    "需要对 UE/UE5 技术架构、模块拆分、玩法框架、GAS、复制、性能或长期可维护性做严格审核时。",
+  inputs:
+    "当前需求或技术方案、相关 C++/Blueprint/插件/模块/配置/网络/存档/性能上下文；若缺失，直接列为审核阻塞项。",
+  executionSteps: [
+    "先判定是否符合 Unreal Gameplay Framework 归属，不允许把全局状态、玩家状态、规则、表现和编辑器逻辑混在同一层。",
+    "检查模块和插件边界：Runtime/Editor 分离，Public/Private 依赖最小化，Build.cs 依赖合理，不引入跨模块循环或隐式全局单例。",
+    "检查 C++/Blueprint 分工：核心规则、复制、性能关键路径优先 C++；Blueprint 只暴露设计师需要的稳定参数和编排面。",
+    "检查 UE 反射、生命周期和内存：UPROPERTY 持有关系清楚，软/硬引用选择合理，异步加载、GC、World teardown 和对象创建时机可解释。",
+    "检查联网和 GAS：服务器权威、RPC、OnRep、预测/回滚、Gameplay Tags、Attribute、Effect、Ability 边界明确；不得绕开 GAS 做平行技能系统。",
+    "检查性能、测试和迁移：给 CPU/GPU/内存/加载预算，要求 Unreal Insights/stat 数据入口，列出自动化测试、功能测试、存档迁移和回归门禁。",
+  ],
+  toolsAndResources:
+    "UE 官方架构习惯、项目源码、.uproject/.uplugin、Build.cs、C++/Blueprint 资产、网络复制配置、性能采样、自动化测试入口。",
+  outputs:
+    "go/no-go 结论、阻塞项、must-fix/should-fix/nice-to-have 分级、风险解释、可接受取舍、最小改造路线和验证清单。",
+  acceptanceCriteria:
+    "严审结果不能只给泛泛建议；必须能指出 UE 层级归属、模块依赖、复制/GAS、生命周期、性能和测试证据。存在服务器权威不清、核心循环强 Tick、模块循环、Blueprint 过度承载核心逻辑、无性能/测试入口时，默认不能通过。",
+};
+
+const UE_ARCHITECTURE_REVIEW_PROTOCOL_EN: GameOrgSkillProtocol = {
+  triggerConditions:
+    "When strict review is needed for UE/UE5 technical architecture, module boundaries, Unreal Gameplay Framework ownership, GAS, replication, performance, or long-term maintainability.",
+  inputs:
+    "Current requirements or technical proposal, plus relevant C++/Blueprint/plugin/module/config/network/save/performance context; if missing, list them directly as review blockers.",
+  executionSteps: [
+    "Verify Unreal Gameplay Framework ownership first; do not mix global state, player state, gameplay rules, presentation, and editor logic in the same layer.",
+    "Check module and plugin boundaries: Runtime/Editor separation, minimal Public/Private dependencies, clean Build.cs dependencies, and no cross-module cycles or implicit global singletons.",
+    "Audit C++/Blueprint split: keep core rules, replication, and performance-critical paths in C++; expose only stable designer parameters and orchestration hooks to Blueprint.",
+    "Audit UE reflection, lifecycle, and memory: clear UPROPERTY ownership, proper soft/hard references, async loading, GC safety, World teardown, and object lifetime.",
+    "Audit multiplayer and GAS: enforce server authority, RPCs, OnRep, prediction/rollback, and clear Gameplay Tags/Attribute/Effect/Ability boundaries without bypassing GAS.",
+    "Audit performance, tests, and migration: set CPU/GPU/memory/loading budgets, require Unreal Insights/stat hooks, and list automated tests, functional tests, save migration, and regression gates.",
+  ],
+  toolsAndResources:
+    "Official UE architecture conventions, project source, .uproject/.uplugin, Build.cs, C++/Blueprint assets, replication configs, profiling traces, and automated test entry points.",
+  outputs:
+    "go/no-go verdict, blockers, must-fix/should-fix/nice-to-have severity breakdown, risk explanations, acceptable trade-offs, minimal refactor path, and verification checklist.",
+  acceptanceCriteria:
+    "Review output must cite concrete UE layer ownership, module dependencies, replication/GAS, lifecycle, performance, and verification blockers rather than generic advice; default verdict is no-go unless proven clean.",
+};
+
+function matchesProtocol(
+  a: GameOrgSkillProtocol | undefined,
+  b: GameOrgSkillProtocol,
+): boolean {
+  if (!a) return false;
+  return (
+    a.triggerConditions === b.triggerConditions &&
+    a.acceptanceCriteria === b.acceptanceCriteria
+  );
+}
+
+export function localizedGameOrgRoleProfile(
+  node: Pick<ResolvedGameOrgNode, "id" | "label" | "summary" | "role" | "profile">,
+  locale: Locale = DEFAULT_LOCALE,
+): GameOrgRoleProfile {
+  if (locale === "zh-CN") return node.profile;
+  const cjk = /[\u4e00-\u9fff]/;
+  const hasCjk =
+    cjk.test(node.profile.position) ||
+    node.profile.responsibilities.some((item) => cjk.test(item)) ||
+    node.profile.scenarios.some((item) => cjk.test(item)) ||
+    node.profile.deliverables.some((item) => cjk.test(item)) ||
+    node.profile.collaborators.some((item) => cjk.test(item));
+  if (!hasCjk) return node.profile;
+
+  const fallback = createDefaultGameOrgRoleProfile(
+    {
+      label: node.label,
+      summary: node.summary,
+      role: node.role,
+      collaboratorLabels: node.profile.collaborators.filter(
+        (item) => !cjk.test(item),
+      ),
+    },
+    locale,
+  );
+  return {
+    position: cjk.test(node.profile.position)
+      ? fallback.position
+      : node.profile.position,
+    responsibilities: node.profile.responsibilities.some((item) => cjk.test(item))
+      ? fallback.responsibilities
+      : node.profile.responsibilities,
+    scenarios: node.profile.scenarios.some((item) => cjk.test(item))
+      ? fallback.scenarios
+      : node.profile.scenarios,
+    deliverables: node.profile.deliverables.some((item) => cjk.test(item))
+      ? fallback.deliverables
+      : node.profile.deliverables,
+    collaborators: node.profile.collaborators.some((item) => cjk.test(item))
+      ? fallback.collaborators
+      : node.profile.collaborators,
+  };
+}
+
+export function localizedGameOrgSkillProtocol(
+  nodeId: string,
+  skill: Pick<
+    GameOrgSkillDefinition,
+    "id" | "label" | "summary" | "prompt"
+  > & { protocol?: GameOrgSkillProtocol },
+  locale: Locale = DEFAULT_LOCALE,
+): GameOrgSkillProtocol {
+  const fallback =
+    locale !== "zh-CN" &&
+    nodeId === "technical-director" &&
+    skill.id === "ue-architecture-review"
+      ? UE_ARCHITECTURE_REVIEW_PROTOCOL_EN
+      : createDefaultGameOrgSkillProtocol(skill, locale);
+  if (locale === "zh-CN") {
+    return mergeGameOrgSkillProtocol(skill.protocol, fallback);
+  }
+  if (
+    nodeId === "technical-director" &&
+    skill.id === "ue-architecture-review" &&
+    (!skill.protocol ||
+      matchesProtocol(skill.protocol, UE_ARCHITECTURE_REVIEW_PROTOCOL_ZH))
+  ) {
+    return UE_ARCHITECTURE_REVIEW_PROTOCOL_EN;
+  }
+  return mergeGameOrgSkillProtocol(skill.protocol, fallback);
+}
+
 function resolveSkill(
   skill: GameOrgSkillDefinition,
   nodeId: string,
@@ -754,16 +881,16 @@ function resolveSkill(
     skill.allowedCapabilities ?? [],
   );
   const capabilities = allowedCapabilities.map(gameAssetCapabilityById);
-  const protocol = mergeGameOrgSkillProtocol(
-    skill.protocol,
-    createDefaultGameOrgSkillProtocol(
-      {
-        label: localized.label ?? skill.label,
-        summary: localized.summary ?? skill.summary,
-        prompt: localized.prompt ?? skill.prompt,
-      },
-      locale,
-    ),
+  const protocol = localizedGameOrgSkillProtocol(
+    nodeId,
+    {
+      id: skill.id,
+      label: localized.label ?? skill.label,
+      summary: localized.summary ?? skill.summary,
+      prompt: localized.prompt ?? skill.prompt,
+      protocol: skill.protocol,
+    },
+    locale,
   );
   const collaboratorLabels = uniqueStrings(
     (skill.collaboratorExpertIds ?? [])
@@ -824,13 +951,13 @@ function resolveNode(
   const path = [...parentPath, label];
   const summary =
     localizedDefinition.summary ??
-    primaryExpert?.summary ??
+    (primaryExpert ? localizedGameExpertSummary(primaryExpert, locale) : undefined) ??
     (locale === "zh-CN"
       ? `${label} 的项目职责。`
       : `${label} project responsibilities.`);
   const role =
     localizedDefinition.role ??
-    (locale === "zh-CN" ? primaryExpert?.role : undefined) ??
+    (primaryExpert ? localizedGameExpertRole(primaryExpert, locale) : undefined) ??
     summary;
   const groupLabels = uniqueStrings(
     experts.map((expert) => localizedGameGroupLabel(expert.group, locale)),

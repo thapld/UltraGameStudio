@@ -1,4 +1,5 @@
 import type { RuntimeAdapterId } from '@/lib/adapters';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { SlashSuggestion } from '@/lib/slashCommands';
 
 const MAX_FILTERED_SLASH_SUGGESTIONS = 10;
@@ -124,6 +125,7 @@ function findSlashSuggestionForText(
 export function expandSlashRequest(
   text: string,
   suggestions: SlashSuggestion[],
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
   const found = findSlashSuggestionForText(text, suggestions);
   if (!found) return text;
@@ -133,5 +135,7 @@ export function expandSlashRequest(
     suggestion.detail.trim() ||
     `Use ${suggestion.name} for this request.`;
   if (!request) return instruction;
-  return `${instruction}\n\n请求：\n${request}`;
+  return locale === 'zh-CN'
+    ? `${instruction}\n\n请求：\n${request}`
+    : `${instruction}\n\nRequest:\n${request}`;
 }

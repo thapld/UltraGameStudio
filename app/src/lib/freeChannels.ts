@@ -1,4 +1,5 @@
 import type { GatewaySelection } from '@/core/ir';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { GatewayProvider } from '@/lib/modelGateway/types';
 import { freeChannelAutoKeys, freeProxyEnsure, isTauri } from '@/lib/tauri';
 import {
@@ -1041,4 +1042,28 @@ export async function ensureFreeProxy(
     console.warn('[freeChannels] ensureFreeProxy failed; using cached port', err);
   }
   return getCachedFreeProxyPort();
+}
+
+const FREE_CHANNEL_EN_LABELS: Record<string, string> = {
+  volcengine: 'Volcengine Ark',
+};
+
+const FREE_CHANNEL_EN_NOTES: Record<string, string> = {
+  agnes: 'Agnes AI indefinitely free multimodal text model via OpenAI-compatible API. agnes-2.0-flash is suited for coding and agent workflows (rolling out 1M context).',
+};
+
+export function freeChannelDisplayLabel(
+  channel: Pick<FreeChannel, 'id' | 'label'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return channel.label;
+  return FREE_CHANNEL_EN_LABELS[channel.id] ?? channel.label;
+}
+
+export function freeChannelDisplayNote(
+  channel: Pick<FreeChannel, 'id' | 'note'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (locale === 'zh-CN') return channel.note;
+  return FREE_CHANNEL_EN_NOTES[channel.id] ?? channel.note;
 }

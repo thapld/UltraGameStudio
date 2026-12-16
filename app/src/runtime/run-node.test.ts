@@ -167,6 +167,43 @@ describe('runSingleNode localization', () => {
     }
   });
 
+  it('emits English parseRunFailure message with 0 CJK for NO_BACKEND under en-US and omitted locale', async () => {
+    for (const locale of [undefined, 'en-US']) {
+      const logs: string[] = [];
+      const context: RunContext = {
+        selection: { adapter: 'claude-code', modelClass: 'sonnet' },
+        ...(locale ? { locale } : {}),
+        concurrency: 1,
+        maxRetries: 0,
+        consensusSamples: 1,
+        gateway: makeGateway(async () => {
+          throw new Error('NO_BACKEND');
+        }),
+      };
+
+      const outcome = await runSingleNode(
+        context,
+        makeCallbacks(logs),
+        sampleNode,
+        makeWorkflow(),
+        new Map(),
+        {},
+      );
+
+      expect(outcome.kind).toBe('failed');
+      if (outcome.kind === 'failed') {
+        expect(outcome.failure.code).toBe('backend');
+        expect(outcome.failure.message).toBe(
+          'Not running inside the Tauri desktop shell; local CLI cannot be invoked.',
+        );
+        expect(outcome.failure.message).not.toMatch(CJK_RE);
+      }
+      for (const line of logs) {
+        expect(line).not.toMatch(CJK_RE);
+      }
+    }
+  });
+
   it('preserves Chinese start, retry, finish, and failure logs in zh-CN', async () => {
     vi.useFakeTimers();
     let calls = 0;

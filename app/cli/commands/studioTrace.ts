@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { formatDuration } from '../../src/runtime/format';
 import { CliError } from '../utils/fs';
 import { c, type GlobalOptions } from '../utils/format';
+import { cliText } from '../lib/locale';
 import type { StudioJsonResult } from './studio';
 import {
   buildRunSummary,
@@ -30,16 +31,33 @@ export async function runStudioTrace(
   opts: StudioTraceOptions,
 ): Promise<number> {
   const id = runId.trim();
-  if (!id) throw new CliError('请提供 run id：ugs studio-trace <run-id>', 1);
+  if (!id) {
+    throw new CliError(
+      cliText(
+        'Please provide a run id: ugs studio-trace <run-id>',
+        '请提供 run id：ugs studio-trace <run-id>',
+      ),
+      1,
+    );
+  }
   const cwd = opts.cwd ? resolve(process.cwd(), opts.cwd) : process.cwd();
   const runDir = join(cwd, '.ugs-run', id);
   if (!existsSync(runDir)) {
-    throw new CliError(`找不到 run 目录：${runDir}`, 1);
+    throw new CliError(
+      cliText(`Run directory not found: ${runDir}`, `找不到 run 目录：${runDir}`),
+      1,
+    );
   }
 
   const summary = loadOrComputeSummary(runDir);
   if (!summary) {
-    throw new CliError(`无法读取 run 摘要（缺少 run-summary.json 与 result.json）：${runDir}`, 1);
+    throw new CliError(
+      cliText(
+        `Unable to read run summary (missing run-summary.json and result.json): ${runDir}`,
+        `无法读取 run 摘要（缺少 run-summary.json 与 result.json）：${runDir}`,
+      ),
+      1,
+    );
   }
 
   if (opts.json) {
@@ -70,33 +88,56 @@ function loadOrComputeSummary(runDir: string): RunSummary | null {
   }
 }
 
-const OUTCOME_LABEL: Record<RunSummary['outcome'], string> = {
-  pass: 'pass',
-  fail: 'fail',
-  'budget-exhausted': '预算耗尽',
-  error: '错误',
-};
+function outcomeLabel(outcome: RunSummary['outcome']): string {
+  switch (outcome) {
+    case 'pass':
+      return 'pass';
+    case 'fail':
+      return 'fail';
+    case 'budget-exhausted':
+      return cliText('budget exhausted', '预算耗尽');
+    case 'error':
+      return cliText('error', '错误');
+  }
+}
 
 function renderSummary(s: RunSummary): void {
   const w = (line = '') => process.stdout.write(`${line}\n`);
-  const outcomeText =
-    s.outcome === 'pass' ? c.ok(OUTCOME_LABEL[s.outcome]) : c.err(OUTCOME_LABEL[s.outcome]);
+  const label = outcomeLabel(s.outcome);
+  const outcomeText = s.outcome === 'pass' ? c.ok(label) : c.err(label);
 
   w(c.bold(`Studio trace · ${s.runId}`));
-  w(`目标: ${s.objective || '(未记录)'}`);
   w(
-    `结果: ${outcomeText} · 耗时 ${formatDuration(s.durationMs)} · ` +
-      `agent 调用 ${s.agentCalls.spent}/${s.agentCalls.max}` +
-      (s.agentCalls.exhausted ? c.warn(' (预算耗尽)') : ''),
+    cliText(
+      `Objective: ${s.objective || '(not recorded)'}`,
+      `目标: ${s.objective || '(未记录)'}`,
+    ),
+  );
+  w(
+    cliText(
+      `Outcome: ${outcomeText} · duration ${formatDuration(s.durationMs)} · ` +
+        `agent calls ${s.agentCalls.spent}/${s.agentCalls.max}` +
+        (s.agentCalls.exhausted ? c.warn(' (budget exhausted)') : ''),
+      `结果: ${outcomeText} · 耗时 ${formatDuration(s.durationMs)} · ` +
+        `agent 调用 ${s.agentCalls.spent}/${s.agentCalls.max}` +
+        (s.agentCalls.exhausted ? c.warn(' (预算耗尽)') : ''),
+    ),
   );
   const flags: string[] = [];
-  if (s.planner.usedFallback) flags.push(c.warn('规划降级'));
-  if (s.closingPass) flags.push(c.warn('预算收尾'));
-  if (s.rework.rounds > 1) flags.push(`返工 ${s.rework.rounds} 轮 (${s.rework.reworkNodeCount} 节点)`);
-  if (flags.length) w(`标志: ${flags.join(' · ')}`);
+  if (s.planner.usedFallback) flags.push(c.warn(cliText('planner fallback', '规划降级')));
+  if (s.closingPass) flags.push(c.warn(cliText('closing pass', '预算收尾')));
+  if (s.rework.rounds > 1) {
+    flags.push(
+      cliText(
+        `rework ${s.rework.rounds} rounds (${s.rework.reworkNodeCount} nodes)`,
+        `返工 ${s.rework.rounds} 轮 (${s.rework.reworkNodeCount} 节点)`,
+      ),
+    );
+  }
+  if (flags.length) w(cliText(`Flags: ${flags.join(' · ')}`, `标志: ${flags.join(' · ')}`));
 
   w();
-  w(c.bold('节点'));
+  w(c.bold(cliText('Nodes', '节点')));
   for (const n of s.nodes) {
     const mark = n.status === 'success' ? c.ok('✓') : n.status === 'error' ? c.err('✗') : c.dim('·');
     const retry = n.retryCount > 0 ? c.warn(` ↻${n.retryCount}`) : '';
@@ -104,18 +145,29 @@ function renderSummary(s: RunSummary): void {
   }
 
   w();
-  w(c.bold('验收门校准 (模型自评 × 客观真值)'));
+  w(
+    c.bold(
+      cliText(
+        'Acceptance gate calibration (model self-verdict × objective ground truth)',
+        '验收门校准 (模型自评 × 客观真值)',
+      ),
+    ),
+  );
   w(`  ${gateLine(s.gate.classification)}`);
   w(
     c.dim(
-      `  模型自评 pass=${fmtTri(s.gate.modelVerdictPass)} · ` +
-        `真值(verify-command) pass=${fmtTri(s.gate.groundTruthPass)}`,
+      cliText(
+        `  model self-verdict pass=${fmtTri(s.gate.modelVerdictPass)} · ` +
+          `ground truth (verify-command) pass=${fmtTri(s.gate.groundTruthPass)}`,
+        `  模型自评 pass=${fmtTri(s.gate.modelVerdictPass)} · ` +
+          `真值(verify-command) pass=${fmtTri(s.gate.groundTruthPass)}`,
+      ),
     ),
   );
 
   if (s.evidence?.length) {
     w();
-    w(c.bold('证据索引'));
+    w(c.bold(cliText('Evidence index', '证据索引')));
     for (const item of s.evidence.slice(0, 8)) {
       const status = item.status ? ` ${statusLabel(item.status)}` : '';
       const target = item.path ?? item.command ?? item.source ?? '';
@@ -126,7 +178,7 @@ function renderSummary(s: RunSummary): void {
 
   if (s.nextSteps?.length) {
     w();
-    w(c.bold('下一步'));
+    w(c.bold(cliText('Next steps', '下一步')));
     for (const step of s.nextSteps.slice(0, 5)) {
       w(`  - ${nextStepMark(step.severity)} ${step.title} — ${clip(step.reason, 120)}`);
       if (step.nodeId) w(c.dim(`    nodeId: ${step.nodeId}`));
@@ -161,14 +213,34 @@ function nextStepMark(severity: string | undefined): string {
 function gateLine(cls: GateClassification): string {
   switch (cls) {
     case 'confirmed':
-      return c.ok('✓ confirmed — 门通过且真值通过');
+      return c.ok(cliText('✓ confirmed — gate passed and ground truth passed', '✓ confirmed — 门通过且真值通过'));
     case 'false-accept':
-      return c.err('⚠ false-accept — 门通过但真值失败（假阳性，验收门漏报！）');
+      return c.err(
+        cliText(
+          '⚠ false-accept — gate passed BUT ground truth failed (false positive!)',
+          '⚠ false-accept — 门通过但真值失败（假阳性，验收门漏报！）',
+        ),
+      );
     case 'over-reject':
-      return c.warn('● over-reject — 门拒绝但真值通过（验收门过严）');
+      return c.warn(
+        cliText(
+          '● over-reject — gate rejected BUT ground truth passed (gate too strict)',
+          '● over-reject — 门拒绝但真值通过（验收门过严）',
+        ),
+      );
     case 'confirmed-fail':
-      return c.ok('✓ confirmed-fail — 门拒绝且真值失败（正确拒绝）');
+      return c.ok(
+        cliText(
+          '✓ confirmed-fail — gate rejected and ground truth failed (correct rejection)',
+          '✓ confirmed-fail — 门拒绝且真值失败（正确拒绝）',
+        ),
+      );
     default:
-      return c.dim('· unverified — 缺验收门或缺 verify-command，无法校准');
+      return c.dim(
+        cliText(
+          '· unverified — missing acceptance gate or verify-command, cannot calibrate',
+          '· unverified — 缺验收门或缺 verify-command，无法校准',
+        ),
+      );
   }
 }

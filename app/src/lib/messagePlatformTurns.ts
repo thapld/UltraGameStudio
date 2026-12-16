@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE } from '@/lib/i18n';
 import { sessionLiveStatus, useStore } from '@/store/useStore';
 import { getAiEditViewSource } from '@/store/channelRegistry';
 import { historyStore } from '@/store/history/store';
@@ -20,21 +21,30 @@ export function platformReplyText(messages: Message[], previousIds: Set<string>)
   }).filter(Boolean).join('\n\n');
 }
 export async function runMessagePlatformTurn(config: MessagePlatformConfig, message: PlatformMessage): Promise<string> {
-  if (!config.enabled || (!config.allowAllUsers && !config.allowedUsers.includes(message.senderId))) throw new Error('此用户未获准调用 UGS。');
   const state = useStore.getState();
-  if (!state.historyReady || !state.workspaces.some((w) => w.id === config.workspaceId)) throw new Error('消息使用的项目尚未就绪。');
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
+  if (!config.enabled || (!config.allowAllUsers && !config.allowedUsers.includes(message.senderId))) {
+    throw new Error(isZh ? '此用户未获准调用 UGS。' : 'This user is not authorized to invoke UGS.');
+  }
+  if (!state.historyReady || !state.workspaces.some((w) => w.id === config.workspaceId)) {
+    throw new Error(isZh ? '消息使用的项目尚未就绪。' : 'The project configured for messages is not ready yet.');
+  }
   const sessionId = await messagePlatformSessionId(message, config.workspaceId);
   const key = { workspaceId: config.workspaceId, sessionId };
   let record = await historyStore.getSession(config.workspaceId, sessionId);
   if (!record) {
-    record = await historyStore.createSession({ workspaceId: config.workspaceId, id: sessionId, title: `${config.id === 'feishu' ? '飞书' : '微信'} · ${message.senderId}`, isWorkflow: false, messages: [] });
+    const platformLabel = config.id === 'feishu' ? (isZh ? '飞书' : 'Feishu') : (isZh ? '微信' : 'WeCom');
+    record = await historyStore.createSession({ workspaceId: config.workspaceId, id: sessionId, title: `${platformLabel} · ${message.senderId}`, isWorkflow: false, messages: [] });
     const session = { id: record.id, workspaceId: config.workspaceId, title: record.title, createdAt: record.createdAt, updatedAt: record.updatedAt, isWorkflow: false, messageCount: 0 };
     useStore.setState((s) => ({ sessions: s.activeWorkspaceId === config.workspaceId ? [session, ...s.sessions] : s.sessions,
       sessionTree: { ...s.sessionTree, [config.workspaceId]: [session, ...(s.sessionTree[config.workspaceId] ?? [])] } }));
   }
   const base = getAiEditViewSource(key.workspaceId, key.sessionId)?.messages ?? record.messages;
   const previousIds = new Set(base.map((m) => m.id));
-  if (!useStore.getState().sendPrompt(message.text, { locale: 'zh-CN', externalSession: { ...key, messages: base } })) throw new Error('模型未接受消息，请检查项目模型配置。');
+  if (!useStore.getState().sendPrompt(message.text, { locale, externalSession: { ...key, messages: base } })) {
+    throw new Error(isZh ? '模型未接受消息，请检查项目模型配置。' : 'Model did not accept the message; check the project model configuration.');
+  }
   // Wait for this conversation only. A clarification is relayed and the next message can answer it.
   let status = sessionLiveStatus(key, useStore.getState());
   while (status && status !== 'waiting') {
@@ -43,5 +53,5 @@ export async function runMessagePlatformTurn(config: MessagePlatformConfig, mess
   }
   const source = getAiEditViewSource(key.workspaceId, key.sessionId);
   const messages = source?.messages ?? (await historyStore.getSession(key.workspaceId, key.sessionId))?.messages ?? [];
-  return platformReplyText(messages, previousIds) || '本轮处理结束，未产生文字回复。请在 UGS 中查看会话。';
+  return platformReplyText(messages, previousIds) || (isZh ? '本轮处理结束，未产生文字回复。请在 UGS 中查看会话。' : 'Turn finished with no text reply. Check the session in UGS.');
 }

@@ -39,7 +39,15 @@ describe('消息平台真实协议适配', () => {
     const qr = await gateway.qr(); expect(qr.image).toMatch(/^data:image\/png;base64,/);
     expect(await gateway.checkQr(qr.qrcode)).toEqual({ status: 'scaned' });
     expect(await gateway.checkQr(qr.qrcode)).toMatchObject({ status: 'confirmed', secret: 'bot-secret', accountId: 'account', userId: 'owner' });
-    await expect(gateway.checkQr('token')).rejects.toThrow('已失效');
+    await expect(gateway.checkQr('token')).rejects.toThrow('expired');
+    const prevLocale = process.env.UGS_LOCALE;
+    process.env.UGS_LOCALE = 'zh-CN';
+    try {
+      await expect(gateway.checkQr('token')).rejects.toThrow('已失效');
+    } finally {
+      if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+      else process.env.UGS_LOCALE = prevLocale;
+    }
   });
   it('长轮询去重、回传 context_token、停止后取消请求', async () => {
     const events: GatewayEvent[] = [];

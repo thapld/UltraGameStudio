@@ -98,7 +98,7 @@ export default function SkillLearningSettings({ config, onChange, locale = DEFAU
       {capability && !capability.available && (
         <p role="status" className="rounded-md border border-status-warning/40 bg-status-warning/5 p-2 text-xs text-fg">
           {zh ? '当前通道不支持安全学习' : 'The current channel does not support safe learning'}
-          {capability.reason && <>：{capability.reason}</>}
+          {capability.reason && <>{zh ? '：' : ': '}{capability.reason}</>}
         </p>
       )}
       <label className="flex min-h-11 items-center gap-2 text-xs text-fg">

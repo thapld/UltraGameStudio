@@ -18,6 +18,11 @@
  */
 
 import { CLOUD_PROJECTS_ENABLED, assertCloudProjectsEnabled } from '@/lib/cloudProjects';
+import { loadLocale } from '@/lib/composerStorage';
+
+function remoteWorkspaceErr(zh: string, en: string): Error {
+  return new Error(loadLocale() === 'zh-CN' ? zh : en);
+}
 
 import {
   listProviders,
@@ -887,7 +892,10 @@ export async function ensureRemoteWorkspaceProject(
     return bindRemoteWorkspaceProject(config, project);
   }
 
-  throw new Error('云端项目未绑定后端 projectId。请在云端项目设置中重新保存。');
+  throw remoteWorkspaceErr(
+    '云端项目未绑定后端 projectId。请在云端项目设置中重新保存。',
+    'Cloud project is not bound to a backend projectId. Please save it again in Cloud Project Settings.',
+  );
 }
 
 export async function listRemoteWorkspaceDirectory(
@@ -897,9 +905,16 @@ export async function listRemoteWorkspaceDirectory(
 ): Promise<WorkspaceDirectoryListing> {
   const workspaceId = remoteWorkspaceIdFromPath(rootPath);
   let config = getRemoteWorkspace(workspaceId);
-  if (!config) throw new Error('云端项目不存在。');
+  if (!config) {
+    throw remoteWorkspaceErr('云端项目不存在。', 'Cloud project does not exist.');
+  }
   const connection = await resolveRemoteRunnerConnectionAsync(config);
-  if (!connection) throw new Error('云端服务未配置。请先配置服务器地址和访问 Token。');
+  if (!connection) {
+    throw remoteWorkspaceErr(
+      '云端服务未配置。请先配置服务器地址和访问 Token。',
+      'Cloud service is not configured. Please configure the server URL and access token first.',
+    );
+  }
   const client = new RunnerClient(connection.serverUrl, connection.token);
   let listing: WorkspaceDirectoryListing;
 
@@ -910,13 +925,21 @@ export async function listRemoteWorkspaceDirectory(
       if (!isRemoteProjectNotFoundError(err)) throw err;
       config = await ensureRemoteWorkspaceProject(config, client);
       if (!config.projectId) {
-        throw new Error('云端项目在后端不存在或已被删除。请在云端项目设置中重新保存。');
+        throw remoteWorkspaceErr(
+          '云端项目在后端不存在或已被删除。请在云端项目设置中重新保存。',
+          'Cloud project does not exist or was deleted on the backend. Please save it again in Cloud Project Settings.',
+        );
       }
       listing = await client.listProjectDirectory(config.projectId, relativePath, opts);
     }
   } else {
     config = await ensureRemoteWorkspaceProject(config, client);
-    if (!config.projectId) throw new Error('云端项目未绑定后端 projectId。请在云端项目设置中重新保存。');
+    if (!config.projectId) {
+      throw remoteWorkspaceErr(
+        '云端项目未绑定后端 projectId。请在云端项目设置中重新保存。',
+        'Cloud project is not bound to a backend projectId. Please save it again in Cloud Project Settings.',
+      );
+    }
     listing = await client.listProjectDirectory(config.projectId, relativePath, opts);
   }
 
@@ -938,15 +961,27 @@ export async function uploadRemoteWorkspaceFile(
 ): Promise<RemoteRunnerFileUpload> {
   const workspaceId = remoteWorkspaceIdFromPath(rootPath);
   let config = getRemoteWorkspace(workspaceId);
-  if (!config) throw new Error('云端项目不存在。');
+  if (!config) {
+    throw remoteWorkspaceErr('云端项目不存在。', 'Cloud project does not exist.');
+  }
   const connection = await resolveRemoteRunnerConnectionAsync(config);
-  if (!connection) throw new Error('云端服务未配置。请先配置服务器地址和访问 Token。');
+  if (!connection) {
+    throw remoteWorkspaceErr(
+      '云端服务未配置。请先配置服务器地址和访问 Token。',
+      'Cloud service is not configured. Please configure the server URL and access token first.',
+    );
+  }
   const client = new RunnerClient(connection.serverUrl, connection.token);
 
   if (!config.projectId) {
     config = await ensureRemoteWorkspaceProject(config, client);
   }
-  if (!config.projectId) throw new Error('云端项目未绑定后端 projectId。请在云端项目设置中重新保存。');
+  if (!config.projectId) {
+    throw remoteWorkspaceErr(
+      '云端项目未绑定后端 projectId。请在云端项目设置中重新保存。',
+      'Cloud project is not bound to a backend projectId. Please save it again in Cloud Project Settings.',
+    );
+  }
 
   let uploaded: RemoteRunnerFileUpload;
   try {
@@ -955,7 +990,10 @@ export async function uploadRemoteWorkspaceFile(
     if (!isRemoteProjectNotFoundError(err)) throw err;
     config = await ensureRemoteWorkspaceProject(config, client);
     if (!config.projectId) {
-      throw new Error('云端项目在后端不存在或已被删除。请在云端项目设置中重新保存。');
+      throw remoteWorkspaceErr(
+        '云端项目在后端不存在或已被删除。请在云端项目设置中重新保存。',
+        'Cloud project does not exist or was deleted on the backend. Please save it again in Cloud Project Settings.',
+      );
     }
     uploaded = await client.uploadProjectFile(config.projectId, input);
   }
@@ -971,15 +1009,27 @@ export async function previewRemoteWorkspaceFile(
 ): Promise<RemoteRunnerFilePreview> {
   const workspaceId = remoteWorkspaceIdFromPath(rootPath);
   let config = getRemoteWorkspace(workspaceId);
-  if (!config) throw new Error('云端项目不存在。');
+  if (!config) {
+    throw remoteWorkspaceErr('云端项目不存在。', 'Cloud project does not exist.');
+  }
   const connection = await resolveRemoteRunnerConnectionAsync(config);
-  if (!connection) throw new Error('云端服务未配置。请先配置服务器地址和访问 Token。');
+  if (!connection) {
+    throw remoteWorkspaceErr(
+      '云端服务未配置。请先配置服务器地址和访问 Token。',
+      'Cloud service is not configured. Please configure the server URL and access token first.',
+    );
+  }
   const client = new RunnerClient(connection.serverUrl, connection.token);
 
   if (!config.projectId) {
     config = await ensureRemoteWorkspaceProject(config, client);
   }
-  if (!config.projectId) throw new Error('云端项目未绑定后端 projectId。请在云端项目设置中重新保存。');
+  if (!config.projectId) {
+    throw remoteWorkspaceErr(
+      '云端项目未绑定后端 projectId。请在云端项目设置中重新保存。',
+      'Cloud project is not bound to a backend projectId. Please save it again in Cloud Project Settings.',
+    );
+  }
 
   const relativePath = remoteWorkspaceRelativePath(rootPath, path);
   let file: RemoteRunnerFilePreview;
@@ -989,7 +1039,10 @@ export async function previewRemoteWorkspaceFile(
     if (!isRemoteProjectNotFoundError(err)) throw err;
     config = await ensureRemoteWorkspaceProject(config, client);
     if (!config.projectId) {
-      throw new Error('云端项目在后端不存在或已被删除。请在云端项目设置中重新保存。');
+      throw remoteWorkspaceErr(
+        '云端项目在后端不存在或已被删除。请在云端项目设置中重新保存。',
+        'Cloud project does not exist or was deleted on the backend. Please save it again in Cloud Project Settings.',
+      );
     }
     file = await client.previewProjectFile(config.projectId, relativePath);
   }
@@ -1009,15 +1062,25 @@ async function resolveRemoteProjectClient(
 ): Promise<{ client: RunnerClient; projectId: string }> {
   const workspaceId = remoteWorkspaceIdFromPath(rootPath);
   let config = getRemoteWorkspace(workspaceId);
-  if (!config) throw new Error('云端项目不存在。');
+  if (!config) {
+    throw remoteWorkspaceErr('云端项目不存在。', 'Cloud project does not exist.');
+  }
   const connection = await resolveRemoteRunnerConnectionAsync(config);
-  if (!connection) throw new Error('云端服务未配置。请先配置服务器地址和访问 Token。');
+  if (!connection) {
+    throw remoteWorkspaceErr(
+      '云端服务未配置。请先配置服务器地址和访问 Token。',
+      'Cloud service is not configured. Please configure the server URL and access token first.',
+    );
+  }
   const client = new RunnerClient(connection.serverUrl, connection.token);
   if (!config.projectId) {
     config = await ensureRemoteWorkspaceProject(config, client);
   }
   if (!config.projectId) {
-    throw new Error('云端项目未绑定后端 projectId。请在云端项目设置中重新保存。');
+    throw remoteWorkspaceErr(
+      '云端项目未绑定后端 projectId。请在云端项目设置中重新保存。',
+      'Cloud project is not bound to a backend projectId. Please save it again in Cloud Project Settings.',
+    );
   }
   return { client, projectId: config.projectId };
 }

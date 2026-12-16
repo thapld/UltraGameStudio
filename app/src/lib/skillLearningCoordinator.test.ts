@@ -4,6 +4,7 @@ import { acquireReviewBackground, beginReviewForeground, cancelMemoryReviews } f
 import { beginSkillLearningTurn, cancelSkillLearning, requestExplicitSkillLearning } from './skillLearningDesktop';
 import { beginRemoteSkillForeground, finishRemoteLearning } from './remoteSkillLearning';
 import { DEFAULT_SKILL_LEARNING_CONFIG } from './skillLearningConfig';
+import { saveLocale } from './composerStorage';
 import type { SkillHostPort, SkillOrigin, SkillReviewModelPort } from '@/runtime/skills/types';
 
 const origin: SkillOrigin = { hostId: 'local', workspaceId: 'coordinator-workspace', sessionId: 'coordinator-source', turnId: 'source-turn', runId: 'source-run' };
@@ -23,7 +24,7 @@ function remoteOptions(sessionId: string, model = noopModel()) {
   vi.spyOn(client, 'skillRequest').mockResolvedValue({ revision: 'remote-empty', entries: [] } as never);
   return { client, projectId: remoteOrigin.workspaceId, origin: remoteOrigin, userText: 'Source task.', finalAnswer: 'Completed.', userCorrections: [{ text: 'Read complete files.', occurredAt: 1 }], model };
 }
-afterEach(async () => { cancelSkillLearning(); await flush(); vi.restoreAllMocks(); });
+afterEach(async () => { window.localStorage.clear(); cancelSkillLearning(); await flush(); vi.restoreAllMocks(); });
 
 it.each(['local', 'remote'] as const)('%s foreground registers globally even when skill learning is disabled', async (kind) => {
   const memory = acquireReviewBackground('memory')!;
@@ -45,6 +46,15 @@ it.each(['local', 'remote'] as const)('%s foreground registers globally even whe
 });
 
 it('queued local state explains renderer-wide foreground priority without promising session isolation', async () => {
+  const enStates: string[] = [];
+  await requestExplicitSkillLearning({ origin: { ...origin, sessionId: 'queued-copy-en' }, kind: 'learn',
+    text: 'Read the complete file.', selection, config, host: host(), model: noopModel(),
+    onState: (state) => { if (state.status === 'queued') enStates.push(state.detail ?? ''); } });
+  expect(enStates).toHaveLength(1);
+  expect(enStates[0]).toContain('shared background');
+  expect(enStates[0]).not.toMatch(/[\u4e00-\u9fff]/);
+
+  saveLocale('zh-CN');
   const states: string[] = [];
   const pending = requestExplicitSkillLearning({ origin: { ...origin, sessionId: 'queued-copy' }, kind: 'learn',
     text: 'Read the complete file.', selection, config, host: host(), model: noopModel(),

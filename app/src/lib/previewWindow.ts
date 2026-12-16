@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { FileRef } from '@/components/ai/lib/filePath';
+import { loadLocale } from '@/lib/composerStorage';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriAvailable } from '@/lib/tauri';
 
 export type DetachedPreviewPayload =
@@ -52,9 +54,14 @@ export interface PreviewWindowReattachEvent {
 
 export async function openDetachedPreviewWindow(
   request: OpenPreviewWindowRequest,
+  locale: Locale = loadLocale() ?? DEFAULT_LOCALE,
 ): Promise<string> {
   if (!tauriAvailable()) {
-    throw new Error('仅桌面端支持弹出独立预览窗口');
+    throw new Error(
+      locale === 'zh-CN'
+        ? '仅桌面端支持弹出独立预览窗口'
+        : 'Detached preview windows are only supported in the desktop app',
+    );
   }
   return invoke<string>('preview_window_open', { request });
 }

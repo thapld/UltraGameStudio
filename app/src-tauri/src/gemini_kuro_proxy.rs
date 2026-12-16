@@ -42,13 +42,13 @@ impl KuroGeminiProxy {
         on_usage: impl Fn(&Value) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let server =
-            Server::http("127.0.0.1:0").map_err(|e| format!("启动 Gemini 协议适配失败：{e}"))?;
+            Server::http("127.0.0.1:0").map_err(|e| format!("Failed to start Gemini protocol adapter: {e}"))?;
         let addr = server
             .server_addr()
             .to_ip()
-            .ok_or("无法读取 Gemini 协议适配端口")?;
+            .ok_or("Unable to read Gemini protocol adapter port")?;
         let mut secret = [0u8; 32];
-        getrandom::getrandom(&mut secret).map_err(|e| format!("生成本地鉴权令牌失败：{e}"))?;
+        getrandom::getrandom(&mut secret).map_err(|e| format!("Failed to generate local auth token: {e}"))?;
         let token = URL_SAFE_NO_PAD.encode(secret);
         let stopped = Arc::new(AtomicBool::new(false));
         let thread_stopped = Arc::clone(&stopped);
@@ -88,7 +88,7 @@ impl KuroGeminiProxy {
                     }
                 }
             })
-            .map_err(|e| format!("启动 Gemini 协议适配线程失败：{e}"))?;
+            .map_err(|e| format!("Failed to start Gemini protocol adapter thread: {e}"))?;
         Ok(Self {
             base_url: format!("http://127.0.0.1:{}", addr.port()),
             token,
@@ -165,7 +165,7 @@ fn handle_request(
         || header(&request, "host") != Some(host.as_str())
         || !request.remote_addr().is_some_and(|a| a.ip().is_loopback())
     {
-        respond_error(request, 403, "本地 Gemini 协议适配鉴权失败");
+        respond_error(request, 403, "Local Gemini protocol adapter authentication failed");
         return;
     }
     let path = request.url().split('?').next().unwrap_or("");
@@ -180,16 +180,16 @@ fn handle_request(
         // requests on the model selected for this Kuro channel.
         Some((model, "generateContent")) => (selected_model.unwrap_or(model).to_owned(), false),
         _ => {
-            respond_error(request, 404, "本地 Gemini 协议适配不支持此接口");
+            respond_error(request, 404, "Endpoint not supported by local Gemini protocol adapter");
             return;
         }
     };
     if request.method() != &Method::Post {
-        respond_error(request, 405, "请求方法不受支持");
+        respond_error(request, 405, "Request method not supported");
         return;
     }
     if !valid_model(&model) {
-        respond_error(request, 400, "Gemini 模型标识无效");
+        respond_error(request, 400, "Invalid Gemini model identifier");
         return;
     }
     let mut bytes = Vec::new();
@@ -200,13 +200,13 @@ fn handle_request(
         .is_err()
         || bytes.len() > 64 * 1024 * 1024
     {
-        respond_error(request, 413, "Gemini 请求过大或无法读取");
+        respond_error(request, 413, "Gemini request too large or unreadable");
         return;
     }
     let mut body = match parse_gemini_request(&mut bytes) {
         Ok(body) => body,
         Err(_) => {
-            respond_error(request, 400, "Gemini 请求不是有效 JSON");
+            respond_error(request, 400, "Gemini request is not valid JSON");
             return;
         }
     };
@@ -231,24 +231,24 @@ fn handle_request(
             let detail = response
                 .into_string()
                 .unwrap_or_default()
-                .replace(api_key, "[隐藏]");
-            respond_error(request, status, &format!("Kuro 网关：{detail}"));
+                .replace(api_key, "[REDACTED]");
+            respond_error(request, status, &format!("Kuro gateway: {detail}"));
             return;
         }
         Err(error) => {
-            let detail = error.to_string().replace(api_key, "[隐藏]");
-            respond_error(request, 502, &format!("连接 Kuro 网关失败：{detail}"));
+            let detail = error.to_string().replace(api_key, "[REDACTED]");
+            respond_error(request, 502, &format!("Failed to connect to Kuro gateway: {detail}"));
             return;
         }
     };
     if !stream {
         match response
             .into_json::<Value>()
-            .map_err(|e| format!("读取 Kuro 网关 JSON 响应失败：{e}"))
+            .map_err(|e| format!("Failed to read Kuro gateway JSON response: {e}"))
             .and_then(|body| {
                 if native {
                     if let Some(error) = body.get("error") {
-                        return Err(format!("Kuro 网关：{error}"));
+                        return Err(format!("Kuro gateway: {error}"));
                     }
                     let usage = GatewayUsage::from_native_chunk(&body);
                     Ok((body, usage))
@@ -263,7 +263,7 @@ fn handle_request(
                 }
                 respond_json(request, 200, &body);
             }
-            Err(error) => respond_error(request, 502, &error.replace(api_key, "[隐藏]")),
+            Err(error) => respond_error(request, 502, &error.replace(api_key, "[REDACTED]")),
         }
         return;
     }
@@ -273,7 +273,7 @@ fn handle_request(
         .to_ascii_lowercase()
         .contains("text/event-stream")
     {
-        respond_error(request, 502, "Kuro 网关未返回流式响应");
+        respond_error(request, 502, "Kuro gateway did not return a streaming response");
         return;
     }
     respond_stream(request, response, api_key, native, on_usage);
@@ -390,14 +390,14 @@ fn respond_stream(
     }
     if let Some(mut writer) = writer {
         if let Err(error) = result {
-            let error = gemini_error(502, &error.replace(api_key, "[隐藏]"));
+            let error = gemini_error(502, &error.replace(api_key, "[REDACTED]"));
             // Gemini's SDK checks for an inline JSON error before parsing SSE.
             let _ = write_stream_chunk(&mut writer, &error.to_string());
         }
         let _ = writer.write_all(b"0\r\n\r\n");
         let _ = writer.flush();
     } else if let (Some(request), Err(error)) = (request, result) {
-        respond_error(request, 502, &error.replace(api_key, "[隐藏]"));
+        respond_error(request, 502, &error.replace(api_key, "[REDACTED]"));
     }
 }
 
@@ -425,9 +425,9 @@ fn relay_native_stream(
                 break;
             }
             let event: Value = serde_json::from_str(&payload)
-                .map_err(|error| format!("Kuro 网关返回无效的 Gemini 流式数据：{error}"))?;
+                .map_err(|error| format!("Kuro gateway returned invalid Gemini stream data: {error}"))?;
             if let Some(error) = event.get("error") {
-                return Err(format!("Kuro 网关流式错误：{error}"));
+                return Err(format!("Kuro gateway stream error: {error}"));
             }
             if let Some(incoming) = GatewayUsage::from_native_chunk(&event) {
                 usage.get_or_insert_with(GatewayUsage::default).merge(incoming);
@@ -447,7 +447,7 @@ fn relay_native_stream(
         line.clear();
     }
     if !finished || !data.is_empty() {
-        return Err("Kuro 网关 Gemini 流提前中断".into());
+        return Err("Kuro gateway Gemini stream ended prematurely".into());
     }
     Ok(())
 }
@@ -488,7 +488,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
     for content in body
         .get("contents")
         .and_then(Value::as_array)
-        .ok_or("Gemini 请求缺少 contents")?
+        .ok_or("Gemini request missing contents")?
     {
         let role = content
             .get("role")
@@ -497,7 +497,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
         let parts = content
             .get("parts")
             .and_then(Value::as_array)
-            .ok_or("Gemini 消息缺少 parts")?;
+            .ok_or("Gemini message missing parts")?;
         let mut blocks = Vec::new();
         let mut tool_calls = Vec::new();
         let mut tool_results = Vec::new();
@@ -511,7 +511,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
                 let mime = inline.get("mimeType").and_then(Value::as_str).unwrap_or("");
                 let data = inline.get("data").and_then(Value::as_str).unwrap_or("");
                 if !mime.starts_with("image/") || data.is_empty() {
-                    return Err("暂不支持此 Gemini 多模态内容".into());
+                    return Err("Unsupported Gemini multimodal content".into());
                 }
                 blocks.push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}}));
             } else if let Some(call) = part.get("functionCall") {
@@ -519,7 +519,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
                     .get("name")
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .ok_or("工具调用缺少名称")?;
+                    .ok_or("Tool call missing name")?;
                 next_id += 1;
                 let id = call
                     .get("id")
@@ -544,7 +544,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
                             }
                         })
                     })
-                    .ok_or("工具结果缺少对应的调用 ID")?;
+                    .ok_or("Tool result missing matching call ID")?;
                 if let Some(ids) = pending.get_mut(name) {
                     ids.retain(|pending_id| pending_id != &id);
                 }
@@ -556,7 +556,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
                     .unwrap_or_else(|| value.to_string());
                 tool_results.push(json!({"role":"tool","tool_call_id":id,"content":output}));
             } else if part.get("thoughtSignature").is_none() {
-                return Err("暂不支持此 Gemini 消息内容".into());
+                return Err("Unsupported Gemini message content".into());
             }
         }
         if role == "model" {
@@ -604,7 +604,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
                 let name = declaration
                     .get("name")
                     .and_then(Value::as_str)
-                    .ok_or("工具定义缺少名称")?;
+                    .ok_or("Tool definition missing name")?;
                 let parameters = declaration
                     .get("parametersJsonSchema")
                     .or_else(|| declaration.get("parameters"))
@@ -617,7 +617,7 @@ fn gemini_to_openai(body: &Value, model: &str, stream: bool) -> Result<Value, St
                 tools.push(json!({"type":"function","function":function}));
             }
         } else {
-            return Err("Kuro 网关不支持此 Gemini 工具类型".into());
+            return Err("Kuro gateway does not support this Gemini tool type".into());
         }
     }
     if !tools.is_empty() {
@@ -753,7 +753,7 @@ impl GatewayUsage {
 impl StreamTranslator {
     fn accept(&mut self, chunk: &Value) -> Result<Vec<Value>, String> {
         if let Some(error) = chunk.get("error") {
-            return Err(format!("Kuro 网关流式错误：{error}"));
+            return Err(format!("Kuro gateway stream error: {error}"));
         }
         let mut events = Vec::new();
         if let Some(choice) = chunk
@@ -809,14 +809,14 @@ impl StreamTranslator {
     fn finish(&mut self, mut parts: Vec<Value>) -> Result<Value, String> {
         for (index, call) in &self.tools {
             if call.name.is_empty() {
-                return Err("Kuro 网关返回了没有名称的工具调用".into());
+                return Err("Kuro gateway returned a tool call without a name".into());
             }
             let args: Value = serde_json::from_str(if call.arguments.is_empty() {
                 "{}"
             } else {
                 &call.arguments
             })
-            .map_err(|_| "Kuro 网关返回了无效的工具参数".to_string())?;
+            .map_err(|_| "Kuro gateway returned invalid tool arguments".to_string())?;
             let id = if call.id.is_empty() {
                 format!("call_ugs_{index}")
             } else {
@@ -833,7 +833,7 @@ impl StreamTranslator {
             _ => "STOP",
         };
         if !self.emitted && self.finish.is_none() {
-            return Err("Kuro 网关流未返回有效内容".into());
+            return Err("Kuro gateway stream returned no valid content".into());
         }
         Ok(
             json!({"candidates":[{"index":0,"content":{"role":"model","parts":parts},"finishReason":finish}]}),
@@ -871,7 +871,7 @@ fn translate_stream<R: BufRead>(
         line.clear();
         let count = reader
             .read_line(&mut line)
-            .map_err(|e| format!("读取 Kuro 流失败：{e}"))?;
+            .map_err(|e| format!("Failed to read Kuro stream: {e}"))?;
         if count == 0 || line.trim_end_matches(['\r', '\n']).is_empty() {
             if !data.is_empty() {
                 if data == "[DONE]" {
@@ -879,7 +879,7 @@ fn translate_stream<R: BufRead>(
                     break;
                 }
                 let value: Value = serde_json::from_str(&data)
-                    .map_err(|_| "Kuro 网关返回了无效的流式 JSON".to_string())?;
+                    .map_err(|_| "Kuro gateway returned invalid stream JSON".to_string())?;
                 for event in translator.accept(&value)? {
                     emit(&event).map_err(|e| e.to_string())?;
                 }
@@ -896,7 +896,7 @@ fn translate_stream<R: BufRead>(
         }
     }
     if !done {
-        return Err("Kuro 网关流提前中断".into());
+        return Err("Kuro gateway stream ended prematurely".into());
     }
     emit(&translator.finish(Vec::new())?).map_err(|e| e.to_string())?;
     Ok(())

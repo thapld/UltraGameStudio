@@ -60,7 +60,7 @@ impl Project {
                         .map(|path| (root.as_path(), path));
                 }
             }
-            return Err("该路径超出项目读取范围".into());
+            return Err("Path is outside the allowed project read scope".into());
         }
         let mut components = path.components();
         let first = components.find(|part| *part != Component::CurDir);
@@ -87,23 +87,23 @@ impl Project {
 
 pub(super) fn definitions(protocol: super::ChatProtocol) -> Value {
     use super::ChatProtocol;
-    let directory = json!({"type":"string", "description":"项目内的相对或绝对目录，省略或用 . 表示项目根目录"});
+    let directory = json!({"type":"string", "description":"Relative or absolute directory inside the project; omit or use '.' for project root"});
     let tools = [
         (
             LIST,
-            "列出项目目录下的文件和子目录。",
+            "List files and subdirectories under a project directory.",
             json!({"directory":directory, "offset":{"type":"integer","minimum":0}}),
             json!([]),
         ),
         (
             SEARCH,
-            "在项目里按字面关键词搜索，忽略大小写，返回相对路径和行号。",
-            json!({"directory":directory, "query":{"type":"string"}, "mode":{"type":"string","enum":["filename","content","both"],"description":"按文件名、文本内容或两者搜索，默认两者都搜"}}),
+            "Case-insensitive literal keyword search in the project, returning relative paths and line numbers.",
+            json!({"directory":directory, "query":{"type":"string"}, "mode":{"type":"string","enum":["filename","content","both"],"description":"Search by filename, file contents, or both (default: both)"}}),
             json!(["query"]),
         ),
         (
             READ,
-            "按行读取项目文件，带行号。支持项目内的相对或绝对路径。",
+            "Read a project file by line range with line numbers. Supports relative or project-local absolute paths.",
             json!({"path":{"type":"string"}, "start_line":{"type":"integer","minimum":1}, "end_line":{"type":"integer","minimum":1}}),
             json!(["path"]),
         ),
@@ -158,13 +158,13 @@ struct ReadArgs {
 
 pub(super) fn run(project: &Project, name: &str, args: Value) -> Result<Value, String> {
     fn parse<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, String> {
-        serde_json::from_value(args).map_err(|_| "工具参数无效".into())
+        serde_json::from_value(args).map_err(|_| "Invalid tool arguments".into())
     }
     match name {
         LIST => list(project, parse(args)?),
         SEARCH => search(project, parse(args)?),
         READ => read(project, parse(args)?),
-        _ => Err("随手聊仅允许列目录、搜索项目和读取文件".into()),
+        _ => Err("Quick Chat only allows listing directories, searching the project, and reading files".into()),
     }
 }
 
@@ -203,7 +203,7 @@ fn redirected(metadata: &Metadata) -> bool {
 fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let relative = relative.replace('\\', "/");
     if relative.len() > 4096 || relative.contains([':', '\0']) {
-        return Err("请使用项目内的相对路径".into());
+        return Err("Please use a relative path inside the project".into());
     }
     let mut path = root.to_path_buf();
     for component in Path::new(&relative).components() {
@@ -211,25 +211,25 @@ fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
             continue;
         }
         let Component::Normal(name) = component else {
-            return Err("请使用项目内的相对路径".into());
+            return Err("Please use a relative path inside the project".into());
         };
         let name_text = name.to_string_lossy();
         if private_name(&name_text) || name_text.ends_with(['.', ' ']) {
-            return Err("该路径超出项目读取范围".into());
+            return Err("Path is outside the allowed project read scope".into());
         }
         path.push(name);
-        let metadata = fs::symlink_metadata(&path).map_err(|_| "项目路径不存在或不可读")?;
+        let metadata = fs::symlink_metadata(&path).map_err(|_| "Project path does not exist or is unreadable")?;
         if redirected(&metadata) {
-            return Err("项目工具不跟随链接或目录重定向".into());
+            return Err("Project tools do not follow symlinks or directory junctions".into());
         }
     }
-    let path = path.canonicalize().map_err(|_| "项目路径不存在或不可读")?;
+    let path = path.canonicalize().map_err(|_| "Project path does not exist or is unreadable")?;
     if !path.strip_prefix(root).ok().is_some_and(|relative| {
         relative
             .components()
             .all(|component| !private_name(&component.as_os_str().to_string_lossy()))
     }) {
-        return Err("该路径超出项目读取范围".into());
+        return Err("Path is outside the allowed project read scope".into());
     }
     Ok(path)
 }
@@ -317,7 +317,7 @@ fn text_sample(root: &Path, path: &Path, limit: usize) -> Option<(Option<String>
 
 fn entries(path: &Path) -> Result<impl Iterator<Item = (PathBuf, bool)>, String> {
     Ok(fs::read_dir(path)
-        .map_err(|_| "项目目录不存在或不可读")?
+        .map_err(|_| "Project directory does not exist or is unreadable")?
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let name = entry.file_name();
@@ -353,11 +353,11 @@ fn read(project: &Project, args: ReadArgs) -> Result<Value, String> {
     let start = args.start_line.unwrap_or(1);
     let end = args.end_line.unwrap_or(start.saturating_add(199));
     if start == 0 || end < start {
-        return Err("行号范围无效".into());
+        return Err("Invalid line number range".into());
     }
-    let (Some(text), capped, _) = text_sample(root, &path, MAX_FILE_BYTES).ok_or("文件不可读")?
+    let (Some(text), capped, _) = text_sample(root, &path, MAX_FILE_BYTES).ok_or("File is not readable")?
     else {
-        return Err("文件不是可读取的文本".into());
+        return Err("File is not readable text".into());
     };
     let lines = text.lines().enumerate().skip(start - 1);
     let mut output = String::new();
@@ -390,7 +390,7 @@ fn clip(text: &str, max: usize) -> &str {
 fn search(project: &Project, args: SearchArgs) -> Result<Value, String> {
     let query = args.query.trim().to_lowercase();
     if query.is_empty() || query.len() > 256 {
-        return Err("请输入 1 到 256 字节的搜索词".into());
+        return Err("Enter a search query between 1 and 256 bytes".into());
     }
     let (root, dir) = project.resolve(args.directory.as_deref().unwrap_or("."))?;
     let mut folders = VecDeque::new();

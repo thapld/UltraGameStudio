@@ -13,6 +13,7 @@
 // This is exactly what POST /prompt accepts, so the block body is stored
 // verbatim and submitted without translation.
 
+import { loadLocale } from '@/lib/composerStorage';
 import {
   imageProviderBaseUrl,
   loadImageGenerationSettings,
@@ -418,25 +419,39 @@ export async function fetchComfyObjectInfo(
 export function validateComfyGraph(
   graph: ComfyPromptGraph,
   info: ComfyObjectInfoSummary,
+  locale = loadLocale(),
 ): string[] {
+  const isZh = locale === 'zh-CN';
   const problems: string[] = [];
   const known = new Set(info.classTypes);
   for (const [id, node] of Object.entries(graph)) {
     const title = node._meta?.title?.trim() || node.class_type;
     if (!known.has(node.class_type)) {
-      problems.push(`节点 ${id}（${title}）：服务器上不存在节点类型 "${node.class_type}"`);
+      problems.push(
+        isZh
+          ? `节点 ${id}（${title}）：服务器上不存在节点类型 "${node.class_type}"`
+          : `Node ${id} (${title}): node type "${node.class_type}" does not exist on the server`,
+      );
       continue;
     }
     const schema = info.schemas[node.class_type];
     if (!schema) continue;
     for (const name of Object.keys(schema.required)) {
       if (!(name in (node.inputs ?? {}))) {
-        problems.push(`节点 ${id}（${title}）：缺少必填输入 "${name}"`);
+        problems.push(
+          isZh
+            ? `节点 ${id}（${title}）：缺少必填输入 "${name}"`
+            : `Node ${id} (${title}): missing required input "${name}"`,
+        );
       }
     }
     for (const value of Object.values(node.inputs ?? {})) {
       if (Array.isArray(value) && typeof value[0] === 'string' && !graph[value[0]]) {
-        problems.push(`节点 ${id}（${title}）：连线指向不存在的源节点 "${value[0]}"`);
+        problems.push(
+          isZh
+            ? `节点 ${id}（${title}）：连线指向不存在的源节点 "${value[0]}"`
+            : `Node ${id} (${title}): link points to missing source node "${value[0]}"`,
+        );
       }
     }
   }
@@ -509,6 +524,7 @@ export async function runComfyGraph(
 async function readPromptError(
   response: Response,
 ): Promise<{ message: string; error: Error }> {
+  const isZh = loadLocale() === 'zh-CN';
   const text = await response.text().catch(() => '');
   let parsed: unknown;
   try {
@@ -523,16 +539,28 @@ async function readPromptError(
   const nodeErrors = body.node_errors ?? {};
   const parts: string[] = [];
   if (body.error?.message) {
-    parts.push(body.error.message + (body.error.details ? `（${body.error.details}）` : ''));
+    const detail = body.error.details
+      ? isZh
+        ? `（${body.error.details}）`
+        : ` (${body.error.details})`
+      : '';
+    parts.push(body.error.message + detail);
   }
   for (const [nodeId, nodeError] of Object.entries(nodeErrors)) {
-    const label = nodeError.class_type ? `${nodeError.class_type} #${nodeId}` : `节点 #${nodeId}`;
+    const label = nodeError.class_type
+      ? `${nodeError.class_type} #${nodeId}`
+      : isZh
+        ? `节点 #${nodeId}`
+        : `Node #${nodeId}`;
     for (const e of nodeError.errors ?? []) {
-      parts.push(`${label}: ${e.message ?? e.type ?? '输入无效'}${e.details ? `（${e.details}）` : ''}`);
+      const detail = e.details ? (isZh ? `（${e.details}）` : ` (${e.details})`) : '';
+      parts.push(`${label}: ${e.message ?? e.type ?? (isZh ? '输入无效' : 'Invalid input')}${detail}`);
     }
   }
   const message = parts.length
-    ? `ComfyUI 拒绝了该工作流：\n${parts.join('\n')}`
+    ? isZh
+      ? `ComfyUI 拒绝了该工作流：\n${parts.join('\n')}`
+      : `ComfyUI rejected this workflow:\n${parts.join('\n')}`
     : `ComfyUI /prompt ${response.status} ${response.statusText}${text ? `: ${text}` : ''}`;
   const error =
     parts.length && Object.keys(nodeErrors).length
@@ -600,7 +628,8 @@ function openProgressSocket(
       } else if (msg.type === 'executing') {
         emit({ status: 'running', node: (data.node as string) ?? null });
       } else if (msg.type === 'execution_error') {
-        emit({ status: 'error', error: String(data.exception_message ?? '执行出错') });
+        const fallback = loadLocale() === 'zh-CN' ? '执行出错' : 'Execution error';
+        emit({ status: 'error', error: String(data.exception_message ?? fallback) });
       }
     } catch {
       /* ignore non-JSON frames */
@@ -632,7 +661,8 @@ async function pollHistory(
     if (!entry) continue;
     const statusStr = entry.status?.status_str;
     if (statusStr === 'error') {
-      const message = errorFromHistory(entry) ?? 'ComfyUI 执行出错。';
+      const fallback = loadLocale() === 'zh-CN' ? 'ComfyUI 执行出错。' : 'ComfyUI execution failed.';
+      const message = errorFromHistory(entry) ?? fallback;
       emit({ status: 'error', error: message });
       throw new Error(message);
     }

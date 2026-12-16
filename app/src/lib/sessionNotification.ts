@@ -1,4 +1,5 @@
 import type { IRRunStatus } from '@/core/ir';
+import type { Locale } from '@/lib/i18n';
 import {
   dismissSessionWaitingInputNotificationDesktop,
   focusMainWindow,
@@ -17,12 +18,19 @@ export interface SessionCompletionNotificationInput {
   detail?: string | null;
   workspaceId?: string | null;
   sessionId?: string | null;
+  locale?: Locale;
 }
 
-const FALLBACK_BODY: Record<SessionNotificationKind, string> = {
+const FALLBACK_BODY_ZH: Record<SessionNotificationKind, string> = {
   success: '可以回到 UltraGameStudio 查看结果。',
   error: '请回到 UltraGameStudio 查看错误详情。',
   waitingInput: '请回到 UltraGameStudio 选择或输入后继续。',
+};
+
+const FALLBACK_BODY_EN: Record<SessionNotificationKind, string> = {
+  success: 'Return to UltraGameStudio to view the result.',
+  error: 'Return to UltraGameStudio to view error details.',
+  waitingInput: 'Return to UltraGameStudio to choose or enter a response.',
 };
 
 const WEB_NOTIFICATION_CLOSE_MS: Record<SessionNotificationKind, number> = {
@@ -58,19 +66,27 @@ function truncateNotificationText(value: string, maxLength = 160): string {
 export function sessionCompletionNotificationText(
   input: SessionCompletionNotificationInput,
 ): { title: string; body: string } {
-  const title =
-    input.status === 'success'
+  // Keep no-arg Chinese fallback for legacy unit tests; callers pass active locale.
+  const isZh = input.locale === undefined || input.locale === 'zh-CN';
+  const title = isZh
+    ? input.status === 'success'
       ? '会话已完成'
       : input.status === 'waitingInput'
         ? '会话已暂停，等待你的输入'
-        : '会话失败';
+        : '会话失败'
+    : input.status === 'success'
+      ? 'Session completed'
+      : input.status === 'waitingInput'
+        ? 'Session paused, waiting for your input'
+        : 'Session failed';
   const parts = [
     compactNotificationText(input.sessionTitle),
     compactNotificationText(input.detail),
   ].filter(Boolean);
+  const fallback = (isZh ? FALLBACK_BODY_ZH : FALLBACK_BODY_EN)[input.status];
   return {
     title,
-    body: truncateNotificationText(parts.join(' · ') || FALLBACK_BODY[input.status]),
+    body: truncateNotificationText(parts.join(' · ') || fallback),
   };
 }
 

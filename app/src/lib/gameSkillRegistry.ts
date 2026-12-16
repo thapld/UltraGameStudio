@@ -7,6 +7,7 @@
 // /explain, /test) are NOT GameSkills and stay in capabilityCatalog.ts.
 import { GameSkill, ModeStartSkill, ModeEndSkill } from "@/lib/gameSkill";
 import { formatGameTemplateCatalogForPrompt } from "@/lib/gameTemplateProfiles";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n";
 
 const VIDEO_TO_FRAMES_TEXT = {
   "zh-CN":
@@ -877,3 +878,19 @@ export const GAME_SKILLS: GameSkill[] = [
     },
   }),
 ];
+
+export function localizedGameSkillSummary(
+  skill: Pick<GameSkill, "name" | "label" | "detail">,
+  locale: Locale = DEFAULT_LOCALE,
+): { label: string; detail: string } {
+  if (locale === "zh-CN") {
+    return {
+      label: skill.label["zh-CN"] ?? skill.label["en-US"] ?? skill.name,
+      detail: skill.detail["zh-CN"] ?? skill.detail["en-US"] ?? "",
+    };
+  }
+  return {
+    label: skill.label[locale] ?? skill.label["en-US"] ?? skill.label["zh-CN"] ?? skill.name,
+    detail: skill.detail[locale] ?? skill.detail["en-US"] ?? skill.detail["zh-CN"] ?? "",
+  };
+}

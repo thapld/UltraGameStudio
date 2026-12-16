@@ -1,4 +1,5 @@
 import type { CliPlatform, ProjectEngineKind } from '@/lib/tauri';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 export type ProjectLanguageId =
   | 'cpp'
@@ -176,6 +177,189 @@ function quoteInstallArg(arg: string): string {
 
 export function installCommandText(command: LspInstallCommand): string {
   return [command.command, ...command.args].map(quoteInstallArg).join(' ');
+}
+
+const LSP_INSTALL_COMMAND_LABEL_EN: Record<string, string> = {
+  'npm 全局安装': 'Install globally with npm',
+  'pip 安装': 'Install with pip',
+  'cargo 安装': 'Install with cargo',
+  '.NET tool 安装': 'Install .NET tool',
+  'gem 安装': 'Install with gem',
+  'winget 安装 LLVM': 'Install LLVM with winget',
+  'Homebrew 安装 LLVM': 'Install LLVM with Homebrew',
+  'rustup 组件安装': 'Install rustup component',
+  'PowerShell 模块安装': 'Install PowerShell module',
+  'Windows PowerShell 模块安装': 'Install Windows PowerShell module',
+  'Composer 全局安装': 'Install globally with Composer',
+  'GHCup 安装': 'Install with GHCup',
+  'Coursier 安装': 'Install with Coursier',
+  'opam 安装': 'Install with opam',
+  'Julia Pkg 安装': 'Install with Julia Pkg',
+  'Nix profile 安装': 'Install with Nix profile',
+};
+
+const LSP_DESCRIPTION_EN: Record<string, string> = {
+  clangd:
+    'Official LLVM C/C++/Objective-C language server, well suited for Unreal Engine and large C++ codebases.',
+  ccls: 'High-performance C/C++/Objective-C LSP, a lightweight alternative to clangd.',
+  'roslyn-language-server':
+    'Roslyn-powered C# LSP for modern .NET and C# projects.',
+  'csharp-ls': 'Roslyn-based community C# LSP with straightforward setup.',
+  'omnisharp-roslyn':
+    'Classic C# / .NET language service for legacy project compatibility.',
+  pyright:
+    'Fast Microsoft Python type checker and LSP, suited for large Python repositories.',
+  basedpyright:
+    'Pyright fork with stricter diagnostics and configuration options.',
+  pylsp:
+    'Mainstream Python-LSP implementation with rich lint/format plugin ecosystem.',
+  'typescript-language-server':
+    'tsserver-based TypeScript/JavaScript LSP for Node, React, Vite, and web projects.',
+  vtsls: 'Alternative TypeScript LSP focused on VS Code behavior parity.',
+  'eslint-language-server':
+    'ESLint diagnostic and autofix LSP, commonly paired with TypeScript LSP.',
+  'rust-analyzer':
+    'Official mainline Rust IDE frontend; recommended default for Cargo projects.',
+  gopls: 'Official language server from the Go team.',
+  jdtls: 'Eclipse Java LSP supporting Maven and Gradle projects.',
+  'kotlin-language-server': 'Kotlin LSP for Gradle and Kotlin projects.',
+  'sourcekit-lsp': 'Official Swift language server.',
+  'dart-language-server': 'Language server built into the Dart SDK.',
+  'lua-language-server':
+    'Lua language server suited for Lua, Luau, and game scripting projects.',
+  'gdscript-language-server':
+    'Built-in GDScript language server bundled with the Godot editor.',
+  'vue-language-server': 'Vue / Volar LSP for Vue single-file component projects.',
+  'svelte-language-server': 'Svelte / SvelteKit language server.',
+  'html-language-server': 'Extracted VS Code HTML language server.',
+  'css-language-server': 'Extracted VS Code CSS/SCSS/LESS language server.',
+  'json-language-server':
+    'Extracted VS Code JSON language server for package.json and config files.',
+  'yaml-language-server': 'Red Hat YAML LSP with JSON schema validation.',
+  taplo: 'TOML language server for Cargo.toml, pyproject.toml, and config files.',
+  lemminx: 'Red Hat XML language server.',
+  marksman: 'Markdown LSP supporting wiki links, headings, and reference navigation.',
+  'bash-language-server': 'Shell / Bash language server.',
+  'powershell-editor-services': 'Official PowerShell editor services LSP.',
+  'dockerfile-language-server': 'Dockerfile language server.',
+  'terraform-ls': 'Official HashiCorp Terraform language server.',
+  intelephense: 'PHP LSP with strong code completion and indexing.',
+  phpactor: 'PHP refactoring and language server tool.',
+  'ruby-lsp': 'Shopify Ruby LSP for modern Ruby and Rails projects.',
+  solargraph: 'Classic Ruby language server implementation.',
+  'haskell-language-server': 'Mainline Haskell language server.',
+  metals: 'Officially recommended Scala language server.',
+  'elixir-ls': 'Elixir language server.',
+  ocamllsp: 'Mainline OCaml / Reason language server.',
+  fsautocomplete: 'F# language server.',
+  'julia-language-server': 'Julia language server.',
+  'r-languageserver': 'R language server.',
+  nil: 'Nix language server.',
+  zls: 'Zig language server.',
+  sqls: 'SQL language server.',
+  'graphql-language-service': 'GraphQL Foundation language service.',
+  'prisma-language-server': 'Prisma schema language server.',
+  'solidity-ls': 'Solidity language server.',
+  'glsl-analyzer':
+    'GLSL / shader LSP; also usable as a candidate for Unreal shader files.',
+  'wgsl-analyzer':
+    'WGSL shader language server for WebGPU, wgpu, and Bevy projects.',
+  'shader-language-server':
+    'HLSL / GLSL / WGSL shader LSP with diagnostics, completion, and symbol navigation.',
+  tinymist: 'Typst language server.',
+  'tailwindcss-language-server':
+    'Tailwind CSS IntelliSense; prioritized when a Tailwind config is detected.',
+};
+
+const LSP_INSTALL_EN: Record<string, string> = {
+  clangd:
+    'LLVM / clang-tools; Unreal Engine projects should generate compile_commands.json.',
+  ccls: 'Install ccls via your package manager; also requires a compilation database.',
+  'roslyn-language-server':
+    'Install the platform-specific roslyn-language-server package via NuGet / .NET tool.',
+  'csharp-ls': 'dotnet tool install -g csharp-ls',
+  'omnisharp-roslyn':
+    'Download an OmniSharp Roslyn release or install via an editor plugin.',
+  pyright: 'npm install -g pyright or pip install pyright',
+  basedpyright: 'pip install basedpyright',
+  pylsp:
+    'pip install python-lsp-server or conda install -c conda-forge python-lsp-server',
+  'typescript-language-server':
+    'npm install -g typescript typescript-language-server',
+  vtsls: 'npm install -g @vtsls/language-server',
+  'eslint-language-server': 'npm install -g vscode-langservers-extracted',
+  'rust-analyzer': 'rustup component add rust-analyzer',
+  gopls: 'go install golang.org/x/tools/gopls@latest',
+  jdtls: 'Download eclipse.jdt.ls or install jdtls via your package manager.',
+  'kotlin-language-server':
+    'Download a kotlin-language-server release or install via your package manager.',
+  'sourcekit-lsp': 'Included with the Swift toolchain.',
+  'dart-language-server': 'Install the Dart / Flutter SDK.',
+  'lua-language-server':
+    'Download a LuaLS release or install via your package manager.',
+  'gdscript-language-server': 'Install Godot; GDScript LSP is built in.',
+  'vue-language-server': 'npm install -g @vue/language-server typescript',
+  'svelte-language-server': 'npm install -g svelte-language-server typescript',
+  'html-language-server': 'npm install -g vscode-langservers-extracted',
+  'css-language-server': 'npm install -g vscode-langservers-extracted',
+  'json-language-server': 'npm install -g vscode-langservers-extracted',
+  'yaml-language-server': 'npm install -g yaml-language-server',
+  taplo: 'cargo install taplo-cli --locked',
+  lemminx: 'Download a LemMinX release or install via your package manager.',
+  marksman: 'Download a Marksman release or install via your package manager.',
+  'bash-language-server': 'npm install -g bash-language-server',
+  'powershell-editor-services': 'Install-Module PowerShellEditorServices',
+  'dockerfile-language-server':
+    'npm install -g dockerfile-language-server-nodejs',
+  'terraform-ls': 'Install HashiCorp terraform-ls.',
+  intelephense: 'npm install -g intelephense',
+  phpactor: 'composer global require phpactor/phpactor',
+  'ruby-lsp': 'gem install ruby-lsp',
+  solargraph: 'gem install solargraph',
+  'haskell-language-server': 'ghcup install hls',
+  metals: 'Install Metals via Coursier.',
+  'elixir-ls': 'Download an ElixirLS release or install via an editor plugin.',
+  ocamllsp: 'opam install ocaml-lsp-server',
+  fsautocomplete: 'dotnet tool install -g fsautocomplete',
+  'julia-language-server': 'julia -e "using Pkg; Pkg.add(\\"LanguageServer\\")"',
+  'r-languageserver': 'R -e "install.packages(\\"languageserver\\")"',
+  nil: 'nix profile install nixpkgs#nil',
+  zls: 'Download a zls release or build with zig build.',
+  sqls: 'go install github.com/sqls-server/sqls@latest',
+  'graphql-language-service': 'npm install -g graphql-language-service-cli',
+  'prisma-language-server': 'npm install -g @prisma/language-server',
+  'solidity-ls': 'npm install -g @nomicfoundation/solidity-language-server',
+  'glsl-analyzer': 'cargo install glsl_analyzer',
+  'wgsl-analyzer':
+    'cargo install --git https://github.com/wgsl-analyzer/wgsl-analyzer wgsl_analyzer',
+  'shader-language-server':
+    'cargo install shader-language-server or download a platform release.',
+  tinymist: 'cargo install tinymist',
+  'tailwindcss-language-server': 'npm install -g @tailwindcss/language-server',
+};
+
+export function lspInstallCommandDisplayLabel(
+  command: Pick<LspInstallCommand, 'label'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return command.label;
+  return LSP_INSTALL_COMMAND_LABEL_EN[command.label] ?? command.label;
+}
+
+export function lspServerDisplayDescription(
+  server: Pick<LspServerDefinition, 'id' | 'description'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return server.description;
+  return LSP_DESCRIPTION_EN[server.id] ?? server.description;
+}
+
+export function lspServerDisplayInstall(
+  server: Pick<LspServerDefinition, 'id' | 'install'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return server.install;
+  return LSP_INSTALL_EN[server.id] ?? server.install;
 }
 
 export const LSP_CATALOG: LspServerDefinition[] = [
@@ -1290,12 +1474,15 @@ function searchableLspText(server: LspServerDefinition): string {
     server.id,
     server.title,
     server.description,
+    LSP_DESCRIPTION_EN[server.id],
     server.command,
     server.install,
+    LSP_INSTALL_EN[server.id],
     server.trust,
     ...server.tags,
     ...server.languageIds.map((id) => PROJECT_LANGUAGE_LABELS[id]),
   ]
+    .filter(Boolean)
     .join(' ')
     .toLowerCase();
 }

@@ -16,6 +16,8 @@
  * emitter, the render-layer segmenter, and tests.
  */
 
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+
 export type ToolStatus = 'running' | 'done' | 'error';
 
 /** Native task bookkeeping has its own composer disclosure. */
@@ -331,18 +333,24 @@ export function mergeToolPatches(patches: ToolEventPatch[]): ToolEvent[] {
  * that tool card in a permanent spinner even though the turn is long over —
  * indistinguishable in the UI from "still actually running".
  */
-export function closeDanglingToolPatches(text: string): string {
+export function closeDanglingToolPatches(
+  text: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   if (!hasToolSentinel(text)) return text;
   const dangling = mergeToolPatches(extractToolSentinels(text).patches).filter(
     (event) => event.status === 'running',
   );
   if (dangling.length === 0) return text;
+  const isZh = locale === 'zh-CN';
   const closers = dangling.map((event) =>
     encodeToolPatch({
       id: event.id,
       status: 'error',
       provenance: 'ui-synthetic',
-      result: '本轮已结束，未收到该工具调用的完成事件（可能被中断或超时）。',
+      result: isZh
+        ? '本轮已结束，未收到该工具调用的完成事件（可能被中断或超时）。'
+        : 'This turn ended without receiving a completion event for this tool call (it may have been interrupted or timed out).',
     }),
   );
   return `${text}${closers.join('')}`;
@@ -369,17 +377,20 @@ export function closeDanglingToolPatches(text: string): string {
  * For text with no tool sentinels or only complete ones, this is a no-op
  * (after `closeDanglingToolPatches`).
  */
-export function finalizeToolSentinelsForPersistence(text: string): string {
+export function finalizeToolSentinelsForPersistence(
+  text: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   if (!hasToolSentinel(text)) return text;
 
   // Find the last unclosed TOOL_OPEN.
   const lastOpen = text.lastIndexOf(TOOL_OPEN);
-  if (lastOpen === -1) return closeDanglingToolPatches(text);
+  if (lastOpen === -1) return closeDanglingToolPatches(text, locale);
 
   const closeAfter = text.indexOf(TOOL_CLOSE, lastOpen + TOOL_OPEN.length);
   if (closeAfter !== -1) {
     // All sentinels are properly closed — just close dangling patches.
-    return closeDanglingToolPatches(text);
+    return closeDanglingToolPatches(text, locale);
   }
 
   // The sentinel starting at lastOpen is unclosed. Parse the partial fragment.
@@ -389,13 +400,13 @@ export function finalizeToolSentinelsForPersistence(text: string): string {
   if (!partial) {
     // Can't parse — append a close marker so it's at least syntactically
     // complete, then close dangling patches.
-    return closeDanglingToolPatches(text + TOOL_CLOSE);
+    return closeDanglingToolPatches(text + TOOL_CLOSE, locale);
   }
 
   // Replace the incomplete sentinel with a properly closed one, then close
   // any dangling running patches (including this one).
   const before = text.slice(0, lastOpen);
-  return closeDanglingToolPatches(before + encodeToolPatch(partial));
+  return closeDanglingToolPatches(before + encodeToolPatch(partial), locale);
 }
 
 function stripUndefined<T extends object>(obj: T): Partial<T> {

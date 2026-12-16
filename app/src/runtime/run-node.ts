@@ -83,7 +83,7 @@ export async function runSingleNode(
       );
       return { kind: 'ok' };
     } catch (err) {
-      const failure = parseRunFailure(err);
+      const failure = parseRunFailure(err, context.locale ?? 'en-US');
       if (!stillRunning()) return { kind: 'cancelled' };
 
       if (attempt < maxRetries && isRetryable(failure)) {

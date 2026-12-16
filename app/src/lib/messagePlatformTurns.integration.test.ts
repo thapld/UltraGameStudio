@@ -57,6 +57,9 @@ describe('外部消息使用真实 UGS 会话与模型入口', () => {
     expect(useStore.getState().messages).toEqual(foreground);
   }, 15000);
   it('未授权的消息在调用模型前拒绝', async () => {
+    useStore.setState({ locale: 'en-US' });
+    await expect(runMessagePlatformTurn({ ...defaultPlatformConfig('feishu'), enabled: true, allowedUsers: [] }, message)).rejects.toThrow('not authorized');
+    useStore.setState({ locale: 'zh-CN' });
     await expect(runMessagePlatformTurn({ ...defaultPlatformConfig('feishu'), enabled: true, allowedUsers: [] }, message)).rejects.toThrow('未获准');
     expect(mocks.complete).not.toHaveBeenCalled();
   });

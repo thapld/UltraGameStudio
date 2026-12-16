@@ -1,5 +1,6 @@
 /** Fail-closed CLI review registry, deliberately separate from full coding. */
 import type { SkillReviewModelPort } from '../../src/runtime/skills/types';
+import { cliText } from '../lib/locale';
 export interface CliSkillReviewCapability {
   adapter: string;
   capability: 'completion-only';
@@ -10,7 +11,10 @@ export interface CliSkillReviewCapability {
 /** Help flags and read-only sandboxes are not proof of completion-only isolation. */
 export function getCliSkillReviewCapability(adapter: string): CliSkillReviewCapability {
   return { adapter, capability: 'completion-only', status: 'unavailable',
-    reason: 'CLI 技能复盘隔离未通过实际越权验证；当前通道不支持安全学习，请选择技能专用直连复盘模型。',
+    reason: cliText(
+      'CLI skill review isolation is unverified against adversarial bypass; safe learning is unsupported on this channel—select a dedicated direct review model.',
+      'CLI 技能复盘隔离未通过实际越权验证；当前通道不支持安全学习，请选择技能专用直连复盘模型。',
+    ),
   };
 }
 

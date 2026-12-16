@@ -46,7 +46,7 @@ fn validate_id(id: &str) -> Result<(), String> {
     if IDS.contains(&id) {
         Ok(())
     } else {
-        Err("未知消息平台。".into())
+        Err("Unknown message platform.".into())
     }
 }
 fn config_lock() -> &'static Mutex<()> {
@@ -65,8 +65,8 @@ fn read_configs() -> Result<Vec<PlatformConfig>, String> {
             .collect());
     }
     let saved: Vec<PlatformConfig> =
-        serde_json::from_slice(&std::fs::read(path).map_err(|_| "读取消息平台配置失败。")?)
-            .map_err(|_| "消息平台配置格式错误。")?;
+        serde_json::from_slice(&std::fs::read(path).map_err(|_| "Failed to read message platform configuration.")?)
+            .map_err(|_| "Invalid message platform configuration format.")?;
     Ok(IDS
         .iter()
         .map(|id| {
@@ -82,19 +82,19 @@ fn read_configs() -> Result<Vec<PlatformConfig>, String> {
         .collect())
 }
 fn write_config(config: PlatformConfig) -> Result<(), String> {
-    let _lock = config_lock().lock().map_err(|_| "消息平台配置锁失败。")?;
+    let _lock = config_lock().lock().map_err(|_| "Message platform configuration lock failed.")?;
     let mut configs = read_configs()?;
     let index = configs
         .iter()
         .position(|c| c.id == config.id)
-        .ok_or("未知消息平台。")?;
+        .ok_or("Unknown message platform.")?;
     configs[index] = config;
     let path = crate::storage_paths::global_root()?.join("settings/messagePlatforms.v1.json");
-    std::fs::create_dir_all(path.parent().unwrap()).map_err(|_| "创建消息平台配置目录失败。")?;
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|_| "Failed to create message platform configuration directory.")?;
     let staged = path.with_extension("json.tmp");
-    let bytes = serde_json::to_vec_pretty(&configs).map_err(|_| "编码消息平台配置失败。")?;
-    std::fs::write(&staged, bytes).map_err(|_| "暂存消息平台配置失败。")?;
-    std::fs::rename(&staged, &path).map_err(|_| "保存消息平台配置失败。".to_string())
+    let bytes = serde_json::to_vec_pretty(&configs).map_err(|_| "Failed to encode message platform configuration.")?;
+    std::fs::write(&staged, bytes).map_err(|_| "Failed to stage message platform configuration.")?;
+    std::fs::rename(&staged, &path).map_err(|_| "Failed to save message platform configuration.".to_string())
 }
 fn secret_key(id: &str) -> String {
     format!("ugs.message-platform.{id}")
@@ -250,7 +250,7 @@ impl GatewayState {
         }
         if let Ok(mut requests) = self.pending.lock() {
             for (_, sender) in requests.drain() {
-                let _ = sender.send(Err("消息网关已关闭。".into()));
+                let _ = sender.send(Err("Message gateway closed.".into()));
             }
         }
         let Some(key) = self.root_key else {
@@ -327,12 +327,12 @@ pub async fn shutdown() -> Result<(), String> {
                     break guard;
                 }
                 if std::time::Instant::now() >= deadline {
-                    return Err("消息网关清理繁忙，未退出。".into());
+                    return Err("Message gateway cleanup busy; did not exit.".into());
                 }
                 std::thread::sleep(Duration::from_millis(5));
             };
             {
-                let mut state = gateway().lock().map_err(|_| "消息网关锁失败。")?;
+                let mut state = gateway().lock().map_err(|_| "Message gateway lock failed.")?;
                 state.handoff_cleanup();
             }
             // No state lock during process polling. The reserved cell remains owned.
@@ -343,7 +343,7 @@ pub async fn shutdown() -> Result<(), String> {
                     | native_background::lifecycle::CleanupState::Stopped(_) => return Ok(()),
                     native_background::lifecycle::CleanupState::Pending(key) => {
                         if std::time::Instant::now() >= cleanup_deadline {
-                            return Err(format!("消息网关清理 Pending({key})，未确认全部退出。"));
+                            return Err(format!("Message gateway cleanup Pending({key}); not all processes confirmed exited."));
                         }
                     }
                 }
@@ -362,7 +362,7 @@ fn start_gateway_process(
     #[cfg(windows)]
     {
         let _ = (spawn, writer);
-        Err("消息网关强 containment 尚未实现，拒绝创建进程。".into())
+        Err("Strong containment for message gateway is not implemented yet; refusing to spawn process.".into())
     }
     #[cfg(not(windows))]
     {
@@ -372,7 +372,7 @@ fn start_gateway_process(
             if let Some(child) = &mut state.child {
                 if child
                     .try_wait()
-                    .map_err(|_| "检查消息网关进程失败。")?
+                    .map_err(|_| "Failed to inspect message gateway process.")?
                     .is_none()
                 {
                     return Ok(None);
@@ -383,11 +383,11 @@ fn start_gateway_process(
             state.clear_transport(),
             native_background::lifecycle::CleanupState::Pending(_)
         ) {
-            return Err("消息网关清理 Pending，拒绝替代进程。".into());
+            return Err("Message gateway cleanup is Pending; refusing to replace process.".into());
         }
         state.root_key = Some(state.root.reserve()?);
         let generation = {
-            let mut cache = state.statuses.lock().map_err(|_| "消息网关状态锁失败。")?;
+            let mut cache = state.statuses.lock().map_err(|_| "Message gateway status lock failed.")?;
             let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
             cache.current = Some((state.generation.clone(), generation));
             generation
@@ -397,8 +397,8 @@ fn start_gateway_process(
             state.job = crate::assign_child_to_kill_on_close_job(&child);
             state.child = Some(child);
             let child = state.child.as_mut().unwrap();
-            state.stdin = Some(writer(child.stdin.take().ok_or("消息网关输入不可用。")?)?);
-            let stdout = child.stdout.take().ok_or("消息网关输出不可用。")?;
+            state.stdin = Some(writer(child.stdin.take().ok_or("Message gateway stdin is unavailable.")?)?);
+            let stdout = child.stdout.take().ok_or("Message gateway stdout is unavailable.")?;
             state.ready_generation = generation;
             Ok(Some((stdout, generation)))
         })();
@@ -416,19 +416,19 @@ fn start_gateway(state: &mut GatewayState, app: &AppHandle) -> Result<(), String
     let cli = crate::locate_ugs_cli(None, app)?;
     let path = cli
         .parent()
-        .ok_or("消息网关目录缺失。")?
+        .ok_or("Message gateway directory is missing.")?
         .join("ugs-messaging.mjs");
     if !path.is_file() {
-        return Err("消息网关未构建，请运行 npm run cli:build。".into());
+        return Err("Message gateway is not built; run npm run cli:build.".into());
     }
-    let path = crate::normalize_node_entry_path(&path).map_err(|_| "无法解析消息网关路径。")?;
+    let path = crate::normalize_node_entry_path(&path).map_err(|_| "Unable to resolve message gateway path.")?;
     crate::new_spawn_command("node")
         .arg(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "启动消息网关失败，请检查 Node.js。".to_string())
+        .map_err(|_| "Failed to start message gateway; check Node.js.".to_string())
     }, PipeWriter::new)? else { return Ok(()); };
     let pending = state.pending.clone();
     let statuses = state.statuses.clone();
@@ -467,7 +467,7 @@ fn start_gateway(state: &mut GatewayState, app: &AppHandle) -> Result<(), String
         }
         if let Ok(mut requests) = pending.lock() {
             for (_, sender) in requests.drain() {
-                let _ = sender.send(Err("消息网关已退出。".into()));
+                let _ = sender.send(Err("Message gateway exited.".into()));
             }
         }
         publish_gateway_eof(&statuses, &active_generation, generation, |event| {
@@ -496,8 +496,8 @@ async fn request(
                 // This is an I/O-only admission lock; no status read ever takes it.
                 let _io = gateway_io_gate()
                     .try_lock()
-                    .map_err(|_| "消息网关启动繁忙，请重试。")?;
-                let mut state = gateway().lock().map_err(|_| "消息网关锁失败。")?;
+                    .map_err(|_| "Message gateway startup busy; please retry.")?;
+                let mut state = gateway().lock().map_err(|_| "Message gateway lock failed.")?;
                 start_gateway(&mut state, &app)?;
                 queue_gateway_request_tracked(&mut state, sender, &admission)?
             };
@@ -512,13 +512,13 @@ async fn request(
                 queued
                     .pending
                     .lock()
-                    .map_err(|_| "消息网关请求锁失败。")?
+                    .map_err(|_| "Message gateway request lock failed.")?
                     .remove(&queued.request_id);
                 return Err(error);
             }
             let result = receiver
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-                .map_err(|_| "消息平台请求未返回，请检查平台网络。".to_string());
+                .map_err(|_| "Message platform request timed out; check platform network.".to_string());
             if let Ok(mut requests) = queued.pending.lock() {
                 requests.remove(&queued.request_id);
             }
@@ -558,19 +558,19 @@ fn queue_gateway_request_with<W>(
     sender: mpsc::Sender<Result<Value, String>>,
     admit: impl FnOnce(&Arc<GatewayRoot>, u64) -> Result<W, String>,
 ) -> Result<QueuedGatewayRequest<W>, String> {
-    let stdin = state.stdin.clone().ok_or("消息网关输入不可用。")?;
-    let key = state.root_key.ok_or("消息网关 run identity 不可用。")?;
+    let stdin = state.stdin.clone().ok_or("Message gateway stdin is unavailable.")?;
+    let key = state.root_key.ok_or("Message gateway run identity is unavailable.")?;
     let sequence = state
         .sequence
         .checked_add(1)
-        .ok_or("消息网关请求编号已耗尽。")?;
+        .ok_or("Message gateway request IDs exhausted.")?;
     let worker = admit(&state.root, key)?;
     state.sequence = sequence;
     let request_id = sequence.to_string();
     state
         .pending
         .lock()
-        .map_err(|_| "消息网关请求锁失败。")?
+        .map_err(|_| "Message gateway request lock failed.")?
         .insert(request_id.clone(), sender);
     Ok(QueuedGatewayRequest {
         request_id,
@@ -596,7 +596,7 @@ fn publish_gateway_eof(statuses: &Mutex<GatewayStatusCache>, active: &Arc<Atomic
     if let Ok(mut map) = statuses.lock() {
         if !publication_matches(&map, active, generation) || active.load(Ordering::SeqCst) != generation + 1 { return; }
         for id in IDS {
-            let data = json!({"id":id,"state":"error","detail":"消息网关已退出，请重新连接。"});
+            let data = json!({"id":id,"state":"error","detail":"Message gateway exited; please reconnect."});
             map.insert(id.into(), data.clone());
             emit(json!({"type":"status","data":data}));
         }
@@ -628,16 +628,16 @@ pub async fn message_platform_save(
     }
     config.has_secret = !read_secret(&config.id).await?.is_empty();
     if config.enabled && !config.has_secret {
-        return Err("请先配置平台凭据。".into());
+        return Err("Configure platform credentials first.".into());
     }
     if config.enabled
         && (config.id == "feishu" || config.id == "wechat")
         && config.workspace_id.is_empty()
     {
-        return Err("请选择消息使用的项目。".into());
+        return Err("Select a project for messaging.".into());
     }
     if config.enabled && config.notify_on_completion && config.workspace_id.is_empty() {
-        return Err("请选择通知使用的项目。".into());
+        return Err("Select a project for notifications.".into());
     }
     write_config(config.clone())?;
     Ok(config)
@@ -646,7 +646,7 @@ pub async fn message_platform_save(
 pub fn message_platform_status() -> Result<HashMap<String, Value>, String> {
     let result = gateway_statuses()
         .lock()
-        .map_err(|_| "消息网关状态锁失败。")?
+        .map_err(|_| "Message gateway status lock failed.")?
         .values.clone();
     Ok(result)
 }
@@ -659,21 +659,21 @@ pub async fn message_platform_request(
 ) -> Result<Value, String> {
     validate_id(&id)?;
     if !["connect", "disconnect", "qr", "checkQr", "send"].contains(&method.as_str()) {
-        return Err("不支持的消息操作。".into());
+        return Err("Unsupported message operation.".into());
     }
     if (method == "qr" || method == "checkQr") && id != "wechat" {
-        return Err("此平台不支持扫码。".into());
+        return Err("QR sign-in is not supported for this platform.".into());
     }
     let mut config = read_configs()?
         .into_iter()
         .find(|c| c.id == id)
-        .ok_or("未知消息平台。")?;
+        .ok_or("Unknown message platform.")?;
     let input = if method == "connect" {
         if !config.enabled {
-            return Err("请先启用消息平台。".into());
+            return Err("Enable the message platform first.".into());
         }
         let secret = read_secret(&id).await?;
-        let mut input = serde_json::to_value(&config).map_err(|_| "消息平台配置错误。")?;
+        let mut input = serde_json::to_value(&config).map_err(|_| "Invalid message platform configuration.")?;
         // DingTalk credentials may be a JSON pair for a signed custom robot.
         if id == "dingtalk" {
             if let Ok(pair) = serde_json::from_str::<Value>(&secret) {
@@ -694,7 +694,7 @@ pub async fn message_platform_request(
         let secret = result
             .get("secret")
             .and_then(Value::as_str)
-            .ok_or("微信登录凭据缺失。")?
+            .ok_or("Missing WeChat login credentials.")?
             .to_string();
         crate::secure_store::secure_secret_set(secret_key(&id), secret).await?;
         config.account_id = result["accountId"].as_str().unwrap_or_default().into();
@@ -708,9 +708,9 @@ pub async fn message_platform_request(
         write_config(config.clone())?;
         result
             .as_object_mut()
-            .ok_or("微信登录结果错误。")?
+            .ok_or("Invalid WeChat login result.")?
             .remove("secret");
-        result["config"] = serde_json::to_value(config).map_err(|_| "微信配置错误。")?;
+        result["config"] = serde_json::to_value(config).map_err(|_| "Invalid WeChat configuration.")?;
     }
     Ok(result)
 }

@@ -64,7 +64,7 @@ impl Project {
             .unwrap_or_default();
         let saved = match fs::read(root.join(CONFIG)) {
             Ok(bytes) => serde_json::from_slice::<Saved>(&bytes)
-                .map_err(|_| "项目调试配置格式无效。".to_owned())
+                .map_err(|_| "Invalid project debug configuration format.".to_owned())
                 .and_then(|saved| {
                     if saved.schema_version == 1
                         && saved.engine == detection.engine
@@ -72,11 +72,11 @@ impl Project {
                     {
                         Ok(Some(saved))
                     } else {
-                        Err("项目调试配置与当前项目或引擎不匹配。".into())
+                        Err("Project debug configuration does not match the current project or engine.".into())
                     }
                 }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(format!("无法读取项目调试配置：{error}")),
+            Err(error) => Err(format!("Unable to read project debug configuration: {error}")),
         };
         let unreal =
             (cfg!(windows) && detection.engine == "unreal" && !marker.as_os_str().is_empty())
@@ -182,32 +182,32 @@ impl Project {
         }
         if self.editor().is_none() {
             return Some(match self.detection.engine.as_str() {
-                "unreal" => "未找到项目关联的 Unreal Editor。".into(),
+                "unreal" => "Linked Unreal Editor not found for this project.".into(),
                 "unity" => format!(
-                    "未找到项目要求的 Unity Editor {}。",
+                    "Required Unity Editor {} not found for this project.",
                     self.detection
                         .version
                         .as_deref()
-                        .unwrap_or("版本（ProjectVersion.txt 缺失）")
+                        .unwrap_or("version (ProjectVersion.txt missing)")
                 ),
-                "godot" => "未找到兼容项目且支持 GDScript 调试的 Godot 编辑器。".into(),
-                _ => "当前引擎暂无调试适配。".into(),
+                "godot" => "No compatible Godot editor with GDScript debugging support found.".into(),
+                _ => "No debug adapter is currently available for this engine.".into(),
             });
         }
         if !self.debugger() {
             return Some(if self.is_godot() {
-                "请在项目中设置有效的 Godot 主场景。".into()
+                "Set a valid Godot main scene in the project.".into()
             } else {
                 self.adapter
                     .as_ref()
                     .err()
                     .cloned()
-                    .unwrap_or_else(|| "项目配置的调试适配器已不可用。".into())
+                    .unwrap_or_else(|| "Configured debug adapter is no longer available.".into())
             });
         }
         let profile = self.profile();
         if profile == Some(Action::Pie) && !self.pie() {
-            return Some("当前 UE 项目未配置可用的 Python Remote Execution，无法启动 PIE。".into());
+            return Some("Python Remote Execution is not configured for this UE project; cannot launch PIE.".into());
         }
         if profile == Some(Action::Attach) && !self.adapter().is_some_and(|adapter| adapter.attach)
         {
@@ -272,7 +272,7 @@ impl Project {
 
     fn save(&self, selection: Selection) -> Result<(), String> {
         if !self.profiles().contains(&selection.profile) {
-            return Err("所选配置不适用于当前项目引擎。".into());
+            return Err("Selected configuration is not applicable to the current project engine.".into());
         }
         self.local_directory("")?;
         let path = self.root.join(CONFIG);
@@ -283,7 +283,7 @@ impl Project {
             selection,
         };
         let data = serde_json::to_vec_pretty(&saved).map_err(|error| error.to_string())?;
-        crate::atomic_write(&path, &data).map_err(|error| format!("无法保存项目调试配置：{error}"))
+        crate::atomic_write(&path, &data).map_err(|error| format!("Unable to save project debug configuration: {error}"))
     }
 
     pub fn save_profile(&self, profile: Action) -> Result<(), String> {
@@ -302,7 +302,7 @@ impl Project {
             .as_ref()
             .is_some_and(|editor| self.editors.contains(editor))
         {
-            return Err("自动配置未选中当前项目可用的编辑器。".into());
+            return Err("Auto-configuration did not select a usable editor for this project.".into());
         }
         if self.unreal.is_some()
             && !self
@@ -314,16 +314,16 @@ impl Project {
                 .as_ref()
                 .err()
                 .cloned()
-                .unwrap_or_else(|| "自动配置未选中可用的 LLVM 调试适配器。".into()));
+                .unwrap_or_else(|| "Auto-configuration did not select an available LLVM debug adapter.".into()));
         }
         if self.unreal.is_none() && selection.adapter.is_some() {
-            return Err("当前引擎使用内置调试协议，无需外部适配器。".into());
+            return Err("Current engine uses a built-in debug protocol and needs no external adapter.".into());
         }
         if self.is_godot() && !godot_has_main_scene(&self.root) {
-            return Err("请在项目中设置有效的 Godot 主场景。".into());
+            return Err("Set a valid Godot main scene in the project.".into());
         }
         if selection.profile == Action::Pie && !self.pie() {
-            return Err("当前 UE 项目未配置可用的 Python Remote Execution。".into());
+            return Err("Python Remote Execution is not configured for this UE project.".into());
         }
         if selection.profile == Action::Attach
             && !self.adapter().is_some_and(|adapter| adapter.attach)
@@ -334,7 +334,7 @@ impl Project {
     }
 
     pub fn command(&self, game: bool) -> Result<Command, String> {
-        let editor = self.editor().ok_or("项目编辑器不可用。")?;
+        let editor = self.editor().ok_or("Project editor is unavailable.")?;
         let mut command = Command::new(editor);
         command.current_dir(&self.root);
         if self.is_unity() {
@@ -344,10 +344,10 @@ impl Project {
             if !game {
                 command.arg("--editor");
             } else if !godot_has_main_scene(&self.root) {
-                return Err("请在项目中设置有效的 Godot 主场景。".into());
+                return Err("Set a valid Godot main scene in the project.".into());
             }
         } else {
-            return Err("当前引擎暂无运行适配。".into());
+            return Err("No run adapter is currently available for this engine.".into());
         }
         Ok(command)
     }
@@ -360,11 +360,11 @@ impl Project {
         let directory = self.root.join(".ultragamestudio").join(subdirectory);
         let parent = self.root.join(".ultragamestudio");
         if parent.exists() && !canonical(&parent).is_ok_and(|path| path.starts_with(&self.root)) {
-            return Err("项目调试配置目录不在工作区内。".into());
+            return Err("Project debug config directory is outside the workspace.".into());
         }
-        fs::create_dir_all(&directory).map_err(|error| format!("无法创建项目调试目录：{error}"))?;
+        fs::create_dir_all(&directory).map_err(|error| format!("Unable to create project debug directory: {error}"))?;
         if !canonical(&directory).is_ok_and(|path| path.starts_with(&self.root)) {
-            return Err("项目调试目录不在工作区内。".into());
+            return Err("Project debug directory is outside the workspace.".into());
         }
         Ok(directory)
     }

@@ -190,7 +190,7 @@ pub fn spawn_autosave_service() {
         });
 }
 
-/// 手动触发一次快照（Settings UI「立即备份」按钮）。不受 enabled 开关影响。
+/// Manually trigger a snapshot (Settings UI "Back up now" button). Runs regardless of `enabled`.
 #[tauri::command]
 pub async fn autosave_now() -> Result<AutosaveRunSummary, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -198,23 +198,23 @@ pub async fn autosave_now() -> Result<AutosaveRunSummary, String> {
         run_autosave_pass_with(&config)
     })
     .await
-    .map_err(|e| format!("AutoSave 备份任务失败: {e}"))
+    .map_err(|e| format!("AutoSave backup task failed: {e}"))
 }
 
-/// 读取当前生效配置（含默认值与环境变量覆盖），供 Settings UI 展示。
+/// Read the active configuration (including defaults and env overrides) for Settings UI display.
 #[tauri::command]
 pub fn autosave_config() -> AutosaveConfig {
     read_config()
 }
 
-/// 列出某工作区已有的快照（按时间倒序），供潜在的恢复 UI 使用。
+/// List existing snapshots for a workspace (newest first) for potential recovery UI.
 #[tauri::command]
 pub fn autosave_list_snapshots(
     workspace_path: String,
 ) -> Result<Vec<AutosaveSnapshotInfo>, String> {
     let root = PathBuf::from(workspace_path.trim());
     if root.as_os_str().is_empty() {
-        return Err("工作区路径为空。".to_string());
+        return Err("Workspace path is empty.".to_string());
     }
     let autosave_root = root
         .join(storage_paths::PROJECT_ROOT_DIR_NAME)
@@ -341,7 +341,7 @@ fn snapshot_workspace(workspace: &Path, name: &str) -> Result<Option<SnapshotSta
         .join(AUTOSAVE_DIR_NAME)
         .join(snapshot_dir_name(name, generated_ms));
     let files_dir = snapshot_dir.join("files");
-    fs::create_dir_all(&files_dir).map_err(|e| format!("创建 AutoSave 快照目录失败: {e}"))?;
+    fs::create_dir_all(&files_dir).map_err(|e| format!("Failed to create AutoSave snapshot directory: {e}"))?;
 
     let mut meta_files = Vec::with_capacity(entries.len());
     let mut stats = SnapshotStats::default();
@@ -394,9 +394,9 @@ fn snapshot_workspace(workspace: &Path, name: &str) -> Result<Option<SnapshotSta
     };
 
     let meta_json =
-        serde_json::to_vec_pretty(&meta).map_err(|e| format!("序列化 meta.json 失败: {e}"))?;
+        serde_json::to_vec_pretty(&meta).map_err(|e| format!("Failed to serialize meta.json: {e}"))?;
     fs::write(snapshot_dir.join("meta.json"), meta_json)
-        .map_err(|e| format!("写入 meta.json 失败: {e}"))?;
+        .map_err(|e| format!("Failed to write meta.json: {e}"))?;
 
     if stats.files == 0 {
         // 什么都没写成，清掉空目录，避免留下噪音。
@@ -533,7 +533,7 @@ fn git_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>,
         Err(_) => return Ok(None),
     };
     if probe.timed_out {
-        return Err("Git 状态收集超时".to_string());
+        return Err("Git status collection timed out".to_string());
     }
     if !probe.success || probe.stdout.trim() != "true" {
         return Ok(None);
@@ -544,7 +544,7 @@ fn git_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>,
         "git",
         &["rev-parse", "--show-prefix"],
     )? {
-        output if output.timed_out => return Err("Git 工作区前缀读取超时".to_string()),
+        output if output.timed_out => return Err("Reading Git workspace prefix timed out".to_string()),
         output if output.success => output.stdout.trim().to_string(),
         _ => String::new(),
     };
@@ -562,11 +562,11 @@ fn git_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>,
         ],
     )?;
     if status.timed_out {
-        return Err("Git 状态收集超时".to_string());
+        return Err("Git status collection timed out".to_string());
     }
     if !status.success {
         return Err(format!(
-            "Git 状态读取失败: {}",
+            "Failed to read Git status: {}",
             crate::workspace_status_error(&status)
         ));
     }
@@ -580,7 +580,7 @@ fn svn_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>,
         Err(_) => return Ok(None),
     };
     if probe.timed_out {
-        return Err("SVN 状态收集超时".to_string());
+        return Err("SVN status collection timed out".to_string());
     }
     if !probe.success {
         return Ok(None);
@@ -589,11 +589,11 @@ fn svn_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>,
     let status =
         crate::run_workspace_status_command(workspace, "svn", &["status", "--ignore-externals"])?;
     if status.timed_out {
-        return Err("SVN 状态收集超时".to_string());
+        return Err("SVN status collection timed out".to_string());
     }
     if !status.success {
         return Err(format!(
-            "SVN 状态读取失败: {}",
+            "Failed to read SVN status: {}",
             crate::workspace_status_error(&status)
         ));
     }
@@ -607,7 +607,7 @@ fn p4_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>, 
         Err(_) => return Ok(None),
     };
     if probe.timed_out {
-        return Err("P4 状态收集超时".to_string());
+        return Err("P4 status collection timed out".to_string());
     }
     if !probe.success {
         return Ok(None);
@@ -620,7 +620,7 @@ fn p4_committable_changes(workspace: &Path) -> Result<Option<Vec<ChangeEntry>>, 
 
     let opened = crate::run_workspace_status_command(workspace, "p4", &["opened"])?;
     if opened.timed_out {
-        return Err("P4 状态收集超时".to_string());
+        return Err("P4 status collection timed out".to_string());
     }
     if !opened.success {
         // 无已打开文件时 `p4 opened` 可能以非 0 退出，按空集处理。
@@ -840,7 +840,7 @@ fn prune_workspace_snapshots(workspace: &Path, retention_ms: u64) {
 fn list_snapshots(autosave_root: &Path) -> Result<Vec<AutosaveSnapshotInfo>, String> {
     let mut snapshots = Vec::new();
     let entries =
-        fs::read_dir(autosave_root).map_err(|e| format!("读取 AutoSave 目录失败: {e}"))?;
+        fs::read_dir(autosave_root).map_err(|e| format!("Failed to read AutoSave directory: {e}"))?;
     for entry in entries.flatten() {
         let id = entry.file_name().to_string_lossy().to_string();
         let meta_path = entry.path().join("meta.json");

@@ -87,6 +87,7 @@ import {
   FREE_CHANNEL_AUTO_MODEL,
   ensureFreeProxy,
   freeChannelById,
+  freeChannelDisplayLabel,
   freeChannelReady,
   freeChannelSelection,
   getFreeChannelKey,
@@ -114,6 +115,7 @@ import {
   DEFAULT_MUSIC_GENERATION_SETTINGS,
   MUSIC_PROVIDERS,
   loadMusicGenerationSettings,
+  musicProviderDisplayLabel,
   musicProviderModel,
   musicProviderReady,
   saveMusicGenerationSettings,
@@ -125,6 +127,7 @@ import {
   THREE_D_PROVIDERS,
   loadThreeDGenerationSettings,
   saveThreeDGenerationSettings,
+  threeDProviderDisplayLabel,
   threeDProviderModel,
   threeDProviderReady,
   type ThreeDGenerationSettings,
@@ -135,6 +138,7 @@ import {
   VIDEO_PROVIDERS,
   loadVideoGenerationSettings,
   saveVideoGenerationSettings,
+  videoProviderDisplayLabel,
   videoProviderModel,
   videoProviderReady,
   type VideoGenerationSettings,
@@ -142,6 +146,7 @@ import {
 } from "@/lib/videoGeneration";
 import {
   DEFAULT_ANIMATION_GENERATION_SETTINGS,
+  animationProviderDisplayLabel,
   animationProviderModel,
   animationProviderReady,
   animationProviders,
@@ -155,6 +160,7 @@ import {
   SPEECH_PROVIDERS,
   loadSpeechGenerationSettings,
   saveSpeechGenerationSettings,
+  speechProviderDisplayLabel,
   speechProviderModel,
   speechProviderReady,
   type SpeechGenerationSettings,
@@ -1160,23 +1166,25 @@ function describeLocalModelStatus(
   channel: FreeChannel,
   status: LocalModelRuntimeStatus,
 ): string {
+  const channelLabel = freeChannelDisplayLabel(channel, locale);
+  const period = locale === "zh-CN" ? "。" : ".";
   const suffix = status.message ? ` ${status.message}` : "";
   if (status.state === "missing_model") {
-    return `${channel.label}: ${t(locale, "settings.freeChannels.localMissingModel")}。`;
+    return `${channelLabel}: ${t(locale, "settings.freeChannels.localMissingModel")}${period}`;
   }
   if (status.state === "service_unavailable") {
-    return `${channel.label}: ${t(locale, "settings.freeChannels.localServiceDown")}。${suffix}`;
+    return `${channelLabel}: ${t(locale, "settings.freeChannels.localServiceDown")}${period}${suffix}`;
   }
   if (status.state === "model_missing") {
-    return `${channel.label}: ${t(locale, "settings.freeChannels.localModelMissing")} (${status.configuredModel})。${suffix}`;
+    return `${channelLabel}: ${t(locale, "settings.freeChannels.localModelMissing")} (${status.configuredModel})${period}${suffix}`;
   }
   if (status.state === "desktop_unavailable") {
-    return `${channel.label}: ${t(locale, "settings.freeChannels.localDesktopOnly")}。`;
+    return `${channelLabel}: ${t(locale, "settings.freeChannels.localDesktopOnly")}${period}`;
   }
   if (status.state === "unsupported") {
-    return `${channel.label}: ${t(locale, "settings.freeChannels.localUnsupported")}。${suffix}`;
+    return `${channelLabel}: ${t(locale, "settings.freeChannels.localUnsupported")}${period}${suffix}`;
   }
-  return `${channel.label}: ${t(locale, "settings.freeChannels.localServiceError")}。${suffix}`;
+  return `${channelLabel}: ${t(locale, "settings.freeChannels.localServiceError")}${period}${suffix}`;
 }
 
 const SYSTEM_DEFAULT_OPTION_PREFIX = "system-default:";
@@ -2579,7 +2587,7 @@ export default function AIDock({
       ).map((provider) => ({
         id: provider.id,
         label:
-          provider.label +
+          musicProviderDisplayLabel(provider, locale, musicSettings) +
           (musicProviderReady(provider.id, musicSettings) ? "" : " ⚠"),
         hint: t(
           locale,
@@ -2638,7 +2646,7 @@ export default function AIDock({
       ).map((provider) => ({
         id: provider.id,
         label:
-          provider.label +
+          threeDProviderDisplayLabel(provider, locale, threeDSettings) +
           (threeDProviderReady(provider.id, threeDSettings) ? "" : " ⚠"),
         hint: t(
           locale,
@@ -2697,7 +2705,7 @@ export default function AIDock({
       ).map((provider) => ({
         id: provider.id,
         label:
-          provider.label +
+          videoProviderDisplayLabel(provider, locale, videoSettings) +
           (videoProviderReady(provider.id, videoSettings) ? "" : " ⚠"),
         hint: t(
           locale,
@@ -2756,7 +2764,7 @@ export default function AIDock({
         .map((provider) => ({
           id: provider.id,
           label:
-            provider.label +
+            animationProviderDisplayLabel(provider, locale) +
             (animationProviderReady(provider.id, animationSettings) ? "" : " ⚠"),
           hint: t(
             locale,
@@ -2823,7 +2831,7 @@ export default function AIDock({
       ).map((provider) => ({
         id: provider.id,
         label:
-          provider.label +
+          speechProviderDisplayLabel(provider, locale, speechSettings) +
           (speechProviderReady(provider.id, speechSettings) ? "" : " ⚠"),
         hint: t(
           locale,
@@ -2912,13 +2920,14 @@ export default function AIDock({
         speech: loaded.speech,
       };
     }
-    return guardSlashCommandText(draft, composer, currentSlashGuardSettings);
+    return guardSlashCommandText(draft, composer, currentSlashGuardSettings, locale);
   }, [
     composer,
     draft,
     generationSettingsProfile,
     generationSettingsProfileId,
     generationSettingsReady,
+    locale,
     slashGuardChannel,
     slashGuardSettings,
   ]);
@@ -2986,7 +2995,7 @@ export default function AIDock({
             : t(locale, "settings.freeChannels.needsKey");
         return {
           id: freeChannelOptionId(c.id),
-          label: c.label + (needsAttention ? " ⚠" : ""),
+          label: freeChannelDisplayLabel(c, locale) + (needsAttention ? " ⚠" : ""),
           hint,
           group: t(locale, "dock.channelGroupFree"),
         };
@@ -4164,7 +4173,7 @@ export default function AIDock({
           rootPath: listingKey,
           directory,
           entries: [],
-          message: fileMentionErrorMessage(err),
+          message: fileMentionErrorMessage(err, locale),
         });
       });
 
@@ -6763,6 +6772,7 @@ export default function AIDock({
       text,
       composer,
       submitSlashGuardSettings,
+      locale,
     );
     if (sendGuard && !sendGuard.ok) {
       useStore.setState({
@@ -7675,10 +7685,14 @@ export default function AIDock({
       })();
       return;
     }
-    const promptText = expandSlashRequest(text, [
-      ...activeAdapterSlashSuggestions,
-      ...gameSkillSuggestions,
-    ]);
+    const promptText = expandSlashRequest(
+      text,
+      [
+        ...activeAdapterSlashSuggestions,
+        ...gameSkillSuggestions,
+      ],
+      locale,
+    );
     void (async () => {
       if (!(await ensureSelectedLocalChannelReady())) return;
       // Worktree startup mode: before the very first message, prepare an
@@ -7715,7 +7729,7 @@ export default function AIDock({
       });
       return;
     }
-    const text = serializeConversation(messages);
+    const text = serializeConversation(messages, locale);
     try {
       await copyConversationText(text);
       setCaptureStatus({
@@ -7734,7 +7748,7 @@ export default function AIDock({
       });
       return;
     }
-    const text = serializeConversation(messages);
+    const text = serializeConversation(messages, locale);
     try {
       if (!await exportConversationText(text, chatTitle || t(locale, "dock.newSession"))) return;
       setCaptureStatus({
@@ -8298,7 +8312,7 @@ export default function AIDock({
             <PreviewFloatingTools label={isZh ? "针对当前会话随手聊" : "Quick Chat about this session"} className="ugs-session-floating-tools"
               positionKey="ultragamestudio.sessionFloatingTools.position.v1"
               style={{ right: `${Math.max(56, chatVisibleRightInset + 56)}px` }}
-              source={() => sessionSource(activeSessionId, composer.workspace)}
+              source={() => sessionSource(activeSessionId, composer.workspace, locale)}
               onOpen={onOpenSessionChat} />
           )}
           {visibleStatus && (
@@ -9951,7 +9965,7 @@ export default function AIDock({
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-fg">
-                  {t(locale, "dock.freeKeyTitle")} · {keyModalChannel.label}
+                  {t(locale, "dock.freeKeyTitle")} · {freeChannelDisplayLabel(keyModalChannel, locale)}
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-fg-faint">
                   {t(locale, "dock.freeKeyDescription")}
@@ -10059,7 +10073,7 @@ export default function AIDock({
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-fg">
                   {t(locale, "dock.localModelTitle")} ·{" "}
-                  {localSetupChannel.label}
+                  {freeChannelDisplayLabel(localSetupChannel, locale)}
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-fg-faint">
                   {t(locale, "dock.localModelDescription")}

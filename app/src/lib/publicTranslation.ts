@@ -1,4 +1,5 @@
 import type { Locale } from '@/lib/i18n';
+import { loadLocale } from '@/lib/composerStorage';
 import {
   loadTranslationSettings,
   translationProviderReady,
@@ -131,7 +132,11 @@ async function translatePublicChunk(
 
   throw firstError instanceof Error
     ? firstError
-    : new Error('公共翻译请求失败');
+    : new Error(
+        loadLocale() === 'zh-CN'
+          ? '公共翻译请求失败'
+          : 'Public translation request failed',
+      );
 }
 
 function translationProviderOrder(
@@ -168,13 +173,21 @@ async function translateProviderChunk(
     case 'baidu':
       return translateBaiduChunk(text, target, source, settings);
     case 'mymemory':
-      if (!source) throw new Error('MyMemory 翻译需要已知源语言');
+      if (!source) {
+        throw new Error(
+          loadLocale() === 'zh-CN'
+            ? 'MyMemory 翻译需要已知源语言'
+            : 'MyMemory translation requires a known source language',
+        );
+      }
       return translateMyMemoryChunk(text, source, target);
     case 'libretranslate':
       return translateLibreTranslateChunk(text, target, source, settings);
     default:
       providerId satisfies never;
-      throw new Error('未知翻译服务');
+      throw new Error(
+        loadLocale() === 'zh-CN' ? '未知翻译服务' : 'Unknown translation service',
+      );
   }
 }
 
@@ -263,7 +276,11 @@ async function translateBaiduChunk(
   settings: TranslationSettings,
 ): Promise<string> {
   if (!settings.baiduAppId || !settings.baiduSecretKey) {
-    throw new Error('百度翻译需要先配置 APP ID 和密钥');
+    throw new Error(
+      loadLocale() === 'zh-CN'
+        ? '百度翻译需要先配置 APP ID 和密钥'
+        : 'Baidu Translate requires APP ID and Secret Key to be configured first',
+    );
   }
 
   const salt = String(Date.now());
@@ -291,7 +308,13 @@ async function translateLibreTranslateChunk(
   settings: TranslationSettings,
 ): Promise<string> {
   const baseUrl = settings.libreTranslateBaseUrl.replace(/\/+$/u, '');
-  if (!baseUrl) throw new Error('LibreTranslate Base URL 不能为空');
+  if (!baseUrl) {
+    throw new Error(
+      loadLocale() === 'zh-CN'
+        ? 'LibreTranslate Base URL 不能为空'
+        : 'LibreTranslate Base URL cannot be empty',
+    );
+  }
 
   const body: Record<string, string> = {
     q: text,
@@ -340,8 +363,9 @@ async function fetchJsonWithTimeout(
 }
 
 function parseGoogleTranslateResponse(body: unknown): string {
+  const isZh = loadLocale() === 'zh-CN';
   if (!Array.isArray(body) || !Array.isArray(body[0])) {
-    throw new Error('公共翻译返回格式异常');
+    throw new Error(isZh ? '公共翻译返回格式异常' : 'Unexpected public translation response format');
   }
 
   const translated = body[0]
@@ -352,14 +376,15 @@ function parseGoogleTranslateResponse(body: unknown): string {
     .join('');
 
   if (!translated.trim()) {
-    throw new Error('公共翻译返回空结果');
+    throw new Error(isZh ? '公共翻译返回空结果' : 'Public translation returned an empty result');
   }
   return translated;
 }
 
 function parseMyMemoryTranslateResponse(body: unknown): string {
+  const isZh = loadLocale() === 'zh-CN';
   if (!body || typeof body !== 'object') {
-    throw new Error('公共翻译返回格式异常');
+    throw new Error(isZh ? '公共翻译返回格式异常' : 'Unexpected public translation response format');
   }
   const record = body as {
     responseStatus?: number | string;
@@ -367,18 +392,21 @@ function parseMyMemoryTranslateResponse(body: unknown): string {
     responseData?: { translatedText?: unknown };
   };
   if (Number(record.responseStatus) !== 200) {
-    throw new Error(record.responseDetails || '公共翻译请求失败');
+    throw new Error(
+      record.responseDetails || (isZh ? '公共翻译请求失败' : 'Public translation request failed'),
+    );
   }
   const translated = record.responseData?.translatedText;
   if (typeof translated !== 'string' || !translated.trim()) {
-    throw new Error('公共翻译返回空结果');
+    throw new Error(isZh ? '公共翻译返回空结果' : 'Public translation returned an empty result');
   }
   return translated;
 }
 
 function parseBaiduTranslateResponse(body: unknown): string {
+  const isZh = loadLocale() === 'zh-CN';
   if (!body || typeof body !== 'object') {
-    throw new Error('公共翻译返回格式异常');
+    throw new Error(isZh ? '公共翻译返回格式异常' : 'Unexpected public translation response format');
   }
   const record = body as {
     error_code?: string;
@@ -386,24 +414,30 @@ function parseBaiduTranslateResponse(body: unknown): string {
     trans_result?: Array<{ dst?: unknown }>;
   };
   if (record.error_code) {
-    throw new Error(record.error_msg || `百度翻译请求失败: ${record.error_code}`);
+    throw new Error(
+      record.error_msg ||
+        (isZh
+          ? `百度翻译请求失败: ${record.error_code}`
+          : `Baidu Translate request failed: ${record.error_code}`),
+    );
   }
   const translated = record.trans_result
     ?.map((item) => (typeof item.dst === 'string' ? item.dst : ''))
     .join('');
   if (!translated?.trim()) {
-    throw new Error('公共翻译返回空结果');
+    throw new Error(isZh ? '公共翻译返回空结果' : 'Public translation returned an empty result');
   }
   return translated;
 }
 
 function parseLibreTranslateResponse(body: unknown): string {
+  const isZh = loadLocale() === 'zh-CN';
   if (!body || typeof body !== 'object') {
-    throw new Error('公共翻译返回格式异常');
+    throw new Error(isZh ? '公共翻译返回格式异常' : 'Unexpected public translation response format');
   }
   const translated = (body as { translatedText?: unknown }).translatedText;
   if (typeof translated !== 'string' || !translated.trim()) {
-    throw new Error('公共翻译返回空结果');
+    throw new Error(isZh ? '公共翻译返回空结果' : 'Public translation returned an empty result');
   }
   return translated;
 }

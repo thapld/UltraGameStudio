@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 pub(super) const MAX_DSML_BYTES: usize = 64 * 1024;
 const MAX_TOOL_INDEX: usize = 16;
-const INVALID_DSML: &str = "渠道返回的原始工具调用格式无效或不完整。";
+const INVALID_DSML: &str = "Channel returned malformed or incomplete raw tool calls.";
 
 #[derive(Default)]
 struct ToolCall {
@@ -33,7 +33,7 @@ impl ToolRound {
         offset: usize,
     ) -> Result<(), String> {
         if !self.openai_calls.is_empty() || !self.claude_calls.is_empty() {
-            return Err("渠道同时返回了原始和结构化工具调用。".into());
+            return Err("Channel returned both raw and structured tool calls.".into());
         }
         let calls = parse_dsml(text)?;
         if protocol == ChatProtocol::Anthropic {
@@ -80,7 +80,7 @@ impl ToolRound {
                     .get("args")
                     .is_some_and(|args| !args.is_object() || args.to_string().len() > 16384)
             {
-                return Err("渠道返回了无效的工具调用".into());
+                return Err("Channel returned an invalid tool call".into());
             }
             self.gemini_calls += 1;
         }
@@ -140,7 +140,7 @@ impl ToolRound {
                         let call = self
                             .claude_calls
                             .get_mut(&index)
-                            .ok_or("渠道返回了不完整的工具调用")?;
+                            .ok_or("Channel returned an incomplete tool call")?;
                         call.arguments
                             .push_str(delta["partial_json"].as_str().unwrap_or_default());
                     }
@@ -175,7 +175,7 @@ impl ToolRound {
                 call.arguments.len() > 16384 || call.name.len() > 128 || call.id.len() > 256
             })
         {
-            return Err("渠道返回的工具调用过大".into());
+            return Err("Channel returned a tool call that is too large".into());
         }
         Ok(())
     }
@@ -196,7 +196,7 @@ impl ToolRound {
                 .values()
                 .any(|call| call.id.is_empty() || call.name.is_empty())
         {
-            return Err("渠道返回了不完整的工具调用".into());
+            return Err("Channel returned an incomplete tool call".into());
         }
         Ok(calls.len())
     }
@@ -214,7 +214,7 @@ impl ToolRound {
                     if wire.len() <= 24_000 {
                         (wire, false)
                     } else {
-                        ("工具输出过大，请缩小目录或行号范围".into(), true)
+                        ("Tool output is too large; narrow the directory or line range".into(), true)
                     }
                 }
                 Err(error) => (json!({"error":error}).to_string(), true),
@@ -295,7 +295,7 @@ fn parse_dsml(text: &str) -> Result<Vec<(String, Value)>, String> {
     let mut calls = Vec::new();
     while !rest.is_empty() {
         if calls.len() == MAX_TOOL_INDEX {
-            return Err("渠道返回的工具调用过多".into());
+            return Err("Channel returned too many tool calls".into());
         }
         let (name, after_name) = dsml_name(rest, "<｜｜DSML｜｜ invoke name=\"")?;
         let mut body = after_name
@@ -324,7 +324,7 @@ fn parse_dsml(text: &str) -> Result<Vec<(String, Value)>, String> {
         }
         let input = Value::Object(input);
         if input.to_string().len() > 16384 {
-            return Err("渠道返回的工具参数过大".into());
+            return Err("Channel returned tool arguments that are too large".into());
         }
         calls.push((name.into(), input));
         rest = body
@@ -359,7 +359,7 @@ fn index(value: &Value) -> Result<usize, String> {
         .as_u64()
         .filter(|index| *index < MAX_TOOL_INDEX as u64)
         .map(|index| index as usize)
-        .ok_or_else(|| "渠道返回的内容区块序号无效".into())
+        .ok_or_else(|| "Channel returned an invalid content block index".into())
 }
 
 #[cfg(test)]

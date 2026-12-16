@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+
 export type CapturePerfSkillCategory =
   | 'gpu-frame'
   | 'gpu-trace'
@@ -204,17 +206,39 @@ export const CAPTURE_PERF_SKILLS: CapturePerfSkillDefinition[] = [
   },
 ];
 
-export function capturePerfCategoryLabel(category: CapturePerfSkillCategory): string {
+export function capturePerfCategoryLabel(
+  category: CapturePerfSkillCategory,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   switch (category) {
     case 'gpu-frame':
-      return 'GPU 抓帧';
+      return isZh ? 'GPU 抓帧' : 'GPU Capture';
     case 'gpu-trace':
       return 'GPU Trace';
     case 'engine-trace':
-      return '引擎 Trace';
+      return isZh ? '引擎 Trace' : 'Engine Trace';
     case 'android-trace':
       return 'Android Trace';
     case 'android-memory':
-      return 'Android 内存';
+      return isZh ? 'Android 内存' : 'Android Memory';
   }
+}
+
+const CAPTURE_PERF_SKILL_EN_SUMMARIES: Record<string, string> = {
+  'renderdoc-gpu-debug': 'Analyze .rdc captures, pipeline state, render targets, pixel history, and GPU draw issues with rdc-cli.',
+  'cli-anything-nsight-graphics': 'Windows-first Nsight Graphics frame capture, GPU trace summaries, and ngfx-replay analysis.',
+  'cli-anything-renderdoc': 'CLI harness for RenderDoc frame-capture analysis tailored for agent workflows.',
+  'cli-anything-unrealinsights': 'Windows-first Unreal Engine trace capture, Trace Store browsing, GUI launch, and timing/counter export.',
+  'unity-performance-workflow': 'Unity Profiler workflow for CPU/GPU frame time, GC spikes, memory, draw calls, and batching diagnostics.',
+  'smart-perfetto': 'AI analysis workflow for Android Perfetto traces emphasizing SQL evidence, root-cause reasoning, and optimization advice.',
+  'android-app-memory-analysis': 'Android memory capture and analysis covering HPROF, smaps, meminfo, gfxinfo, live dumps, and panorama reports.',
+};
+
+export function capturePerfSkillDisplaySummary(
+  skill: Pick<CapturePerfSkillDefinition, 'id' | 'summary'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return skill.summary;
+  return CAPTURE_PERF_SKILL_EN_SUMMARIES[skill.id] ?? skill.summary;
 }

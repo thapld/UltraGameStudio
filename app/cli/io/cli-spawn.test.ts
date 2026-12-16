@@ -377,7 +377,24 @@ process.stdin.on('end', () => {
       signal: ctrl.signal,
     });
     setTimeout(() => ctrl.abort(), 200);
-    await expect(p).rejects.toThrow(/已由用户中断/);
+    await expect(p).rejects.toThrow(/interrupted by user/);
+
+    const prevLocale = process.env.UGS_LOCALE;
+    process.env.UGS_LOCALE = 'zh-CN';
+    try {
+      const ctrlZh = new AbortController();
+      const pZh = spawnCliAgent('x', {
+        adapter: 'claude-code',
+        cliCommand: bin,
+        cwd: dir,
+        signal: ctrlZh.signal,
+      });
+      setTimeout(() => ctrlZh.abort(), 200);
+      await expect(pZh).rejects.toThrow(/已由用户中断/);
+    } finally {
+      if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+      else process.env.UGS_LOCALE = prevLocale;
+    }
   }, 5000);
 });
 
@@ -784,8 +801,26 @@ process.stdin.on('end', () => {
     });
 
     expect(out).toBe('答:你好');
-    expect(progress.join('')).toContain('⏳ 正在请求模型…');
+    expect(progress.join('')).toContain('⏳ Requesting model…');
     expect(progress.join('')).toContain('答:你好');
+
+    const prevLocale = process.env.UGS_LOCALE;
+    process.env.UGS_LOCALE = 'zh-CN';
+    try {
+      const progressZh: string[] = [];
+      await spawnCliAgent('你好', {
+        adapter: 'minimax',
+        cliCommand: bin,
+        model: 'minimax/MiniMax-M3',
+        permission: 'full',
+        cwd: dir,
+        onProgress: (text) => progressZh.push(text),
+      });
+      expect(progressZh.join('')).toContain('⏳ 正在请求模型…');
+    } finally {
+      if (prevLocale === undefined) delete process.env.UGS_LOCALE;
+      else process.env.UGS_LOCALE = prevLocale;
+    }
     expect(progress.join('')).toContain('"name":"bash"');
     expect(usage).toMatchObject({ input_tokens: 3, output_tokens: 1, total_tokens: 4 });
 

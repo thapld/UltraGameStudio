@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+
 export type PluginStoreKind = 'skill' | 'plugin' | 'index';
 export type PluginStoreTrust = 'official' | 'curated' | 'community' | 'registry';
 export type PluginStoreInstallKind =
@@ -969,4 +971,138 @@ export function pluginStoreSources(
     }
   }
   return Array.from(counts.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const PLUGIN_STORE_SOURCE_EN: Record<string, string> = {
+  内置精选: 'Built-in Curated',
+  [GAME_SKILL_RECOMMENDATION_SOURCE_NAME]: 'Game Skill Recommendations',
+};
+
+const PLUGIN_STORE_CATEGORY_EN: Record<string, string> = {
+  索引: 'Index',
+  图形调试: 'Graphics Debugging',
+  性能分析: 'Performance Profiling',
+};
+
+const PLUGIN_STORE_ITEM_EN: Record<
+  string,
+  { title?: string; description?: string; category?: string }
+> = {
+  'skill:lobehub:self:skills-search-engine': {
+    title: 'LobeHub Skills Search',
+    description:
+      'Official LobeHub Skill: search, evaluate, install, and give feedback on Skills from the LobeHub Skills marketplace via @lobehub/market-cli.',
+  },
+  'skill:lobehub:self:mcp-publisher': {
+    title: 'LobeHub MCP Publisher',
+    description:
+      'Official LobeHub Skill: publish, claim, update, and manage LobeHub MCP marketplace entries via @lobehub/market-cli.',
+  },
+  'index:lobehub-skills': {
+    description:
+      'LobeHub Agent Skills marketplace; supports downloading ZIP Skill packages via LobeHub Market.',
+    category: 'Index',
+  },
+  'index:lobehub-mcp': {
+    description:
+      'LobeHub MCP marketplace; central index for MCP plugins, connection methods, tool capabilities, and ratings.',
+    category: 'Index',
+  },
+  'index:voltagent-awesome-agent-skills': {
+    description:
+      'Community-maintained Agent Skills index covering Claude Code, Codex, Gemini CLI, Cursor, OpenCode, and more.',
+    category: 'Index',
+  },
+  'index:hashgraph-awesome-codex-plugins': {
+    description:
+      'Curated Codex plugins and skills index with repository links, plugin.json manifests, and community entries.',
+    category: 'Index',
+  },
+  'index:officialskills': {
+    description:
+      'Online directory for discovering official and community-maintained Agent Skills.',
+    category: 'Index',
+  },
+  'index:renderdoc': {
+    title: 'RenderDoc Graphics Debugging',
+    description:
+      'RenderDoc frame-capture and graphics debugging docs: capture frames, inspect draw calls, textures/buffers, pipeline state, and shaders, plus Python API automation.',
+    category: 'Graphics Debugging',
+  },
+  'index:nsight-graphics': {
+    description:
+      'NVIDIA Nsight Graphics frame analysis and GPU tuning docs: frame debugging, GPU Trace, pipeline inspection, and ray-tracing analysis for D3D12 / Vulkan games.',
+    category: 'Graphics Debugging',
+  },
+  'index:perfetto': {
+    title: 'Android Perfetto Tracing',
+    description:
+      'Perfetto system-wide tracing and performance analysis docs: capture Android/Linux traces for CPU scheduling, frame rendering, jank, and power, plus SQL Trace Processor queries.',
+    category: 'Performance Profiling',
+  },
+  'index:pix-on-windows': {
+    description:
+      'Microsoft PIX performance and graphics debugging docs: D3D12 GPU captures, timing captures, and CPU/GPU profiling for Windows and Xbox games.',
+    category: 'Graphics Debugging',
+  },
+  'index:android-gpu-inspector': {
+    description:
+      'AGI frame analysis and GPU profiling docs: capture system profiles and frame traces on Android to inspect Vulkan/OpenGL ES rendering, draw calls, and GPU counters.',
+    category: 'Graphics Debugging',
+  },
+  'index:unity-profiler': {
+    title: 'Unity Profiler',
+    description:
+      'Unity Profiler and Memory Profiler docs: analyze CPU, GPU, memory, and rendering bottlenecks, and locate GC allocations, draw calls, and frame-time spikes.',
+    category: 'Performance Profiling',
+  },
+  'index:unreal-insights': {
+    title: 'Unreal Insights',
+    description:
+      'Unreal Insights tracing and profiling docs: capture CPU, GPU, frame, and loading traces to diagnose hitches, render-thread stalls, and stat metrics.',
+    category: 'Performance Profiling',
+  },
+};
+
+export function pluginStoreSourceDisplayName(
+  sourceName: string | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (!sourceName) return '';
+  if (locale === 'zh-CN') return sourceName;
+  if (PLUGIN_STORE_SOURCE_EN[sourceName]) {
+    return PLUGIN_STORE_SOURCE_EN[sourceName];
+  }
+  const gamePrefix = `${GAME_SKILL_RECOMMENDATION_SOURCE_NAME}: `;
+  if (sourceName.startsWith(gamePrefix)) {
+    return `Game Skill Recommendations: ${sourceName.slice(gamePrefix.length)}`;
+  }
+  return sourceName;
+}
+
+export function localizedPluginStoreItem(
+  item: PluginStoreItem,
+  locale: Locale = DEFAULT_LOCALE,
+): PluginStoreItem {
+  if (locale === 'zh-CN') return item;
+  const en = PLUGIN_STORE_ITEM_EN[item.id];
+  let description = en?.description ?? item.description;
+  if (!en?.description) {
+    const gameSkillMatch = /^(.+?) 游戏开发 Skill：(.+)。$/.exec(item.description);
+    if (gameSkillMatch) {
+      description = `${gameSkillMatch[1]} game development Skill: ${gameSkillMatch[2]}.`;
+    }
+  }
+  const sourceName = pluginStoreSourceDisplayName(item.sourceName, locale);
+  const category =
+    en?.category ??
+    (item.category ? (PLUGIN_STORE_CATEGORY_EN[item.category] ?? item.category) : undefined);
+
+  return {
+    ...item,
+    title: en?.title ?? item.title,
+    description,
+    sourceName,
+    ...(category !== undefined ? { category } : {}),
+  };
 }

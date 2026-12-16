@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -98,6 +99,7 @@ export interface AnimationGenerationRequest {
   model?: string;
   mode?: AnimationGenerationMode;
   signal?: AbortSignal;
+  locale?: Locale;
 }
 
 const STORAGE_KEY = 'ultragamestudio.animationGeneration.v1';
@@ -676,18 +678,25 @@ export async function generateAnimation(
     request.providerId && animationProviderById(request.providerId).capabilities.includes('generate')
       ? request.providerId
       : preferredReadyAnimationGenerationProviderId(settings);
+  const isZh = (request.locale ?? 'zh-CN') === 'zh-CN';
   if (!providerId) {
     return searchFallbackResult(
       prompt,
       settings,
-      '未配置可直接生成动画的 Provider，已改为按名称搜索动作库。',
+      isZh
+        ? '未配置可直接生成动画的 Provider，已改为按名称搜索动作库。'
+        : 'No animation-generation provider is configured; switched to library search by name.',
     );
   }
   if (!animationProviderReady(providerId, settings)) {
+    const provider = animationProviderById(providerId);
+    const label = animationProviderDisplayLabel(provider, isZh ? 'zh-CN' : 'en-US');
     return searchFallbackResult(
       prompt,
       settings,
-      `${animationProviderById(providerId).label} 未配置完成，已改为按名称搜索动作库。`,
+      isZh
+        ? `${provider.label} 未配置完成，已改为按名称搜索动作库。`
+        : `${label} is not configured; switched to library search by name.`,
     );
   }
 
@@ -1315,4 +1324,63 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   }
   if (typeof globalThis.btoa === 'function') return globalThis.btoa(binary);
   throw new Error('Base64 encoder is unavailable in this runtime.');
+}
+
+const ANIMATION_PROVIDER_EN_LABELS: Partial<Record<BuiltInAnimationProviderId, string>> = {
+  'cmu-asf-amc-converter': 'CMU ASF/AMC Converter',
+  'local-animation-server': 'Local / Custom Animation HTTP',
+};
+
+const ANIMATION_PROVIDER_EN_NOTES: Partial<Record<BuiltInAnimationProviderId, string>> = {
+  mixamo: 'Humanoid motion library and auto-rigging route. No stable public API; provides clickable search links while download/import stays manual.',
+  'kimodo-local': 'Local research model route for wrapping KIMODO or similar text-to-motion / interaction-motion servers behind an HTTP endpoint.',
+  'meshy-animation-api': 'Online character animation and motion library API for rigged humanoid models returning animation assets, previews, or async task status.',
+  'fal-meshy-animation': 'fal queue-hosted Meshy animation/rigging route returning previews or asset links.',
+  'deepmotion-saymotion': 'AI motion generation and video mocap candidate; endpoint varies by account tier (enter official or proxy endpoint).',
+  'anything-world': 'Stronger coverage for animals and non-standard creatures; enter your account animate endpoint in Base URL.',
+  actorcore: 'Commercial character motion library for humanoid FBX/BVH search and licensing.',
+  'rokoko-free-mocap': 'Free motion asset pack entry (FBX output) for Mixamo, UE4/UE5, and HumanIK humanoid rigs.',
+  'rokoko-motion-library': 'Motion library and mocap ecosystem entry for searching humanoid animations to download into DCC/engine workflows.',
+  'cmu-mocap-database': 'Research mocap library entry. Raw ASF/AMC files are not previewed directly and must be converted to BVH/FBX/GLB before playback.',
+  'mocap-online': 'Game-ready motion pack library for searching locomotion, combat, weapon, and related animations.',
+  'cmu-asf-amc-converter': 'Local CMU conversion endpoint accepting ASF/AMC files or URLs and returning BVH/FBX/GLB/JSON.',
+  'local-animation-server': 'Unified local animation endpoint accepting prompt/model/mode JSON and returning video_url, glb/fbx/bvh, metadata, or task status.',
+};
+
+const ANIMATION_PROVIDER_EN_ENDPOINT_PLACEHOLDERS: Partial<Record<BuiltInAnimationProviderId, string>> = {
+  'anything-world': 'Paste Anything World animate API endpoint',
+};
+
+export function animationProviderDisplayLabel(
+  provider: Pick<AnimationProviderDefinition, 'id' | 'label'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.label;
+  return (
+    ANIMATION_PROVIDER_EN_LABELS[provider.id as BuiltInAnimationProviderId] ??
+    provider.label
+  );
+}
+
+export function animationProviderDisplayNote(
+  provider: Pick<AnimationProviderDefinition, 'id' | 'note'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.note;
+  return (
+    ANIMATION_PROVIDER_EN_NOTES[provider.id as BuiltInAnimationProviderId] ??
+    provider.note
+  );
+}
+
+export function animationProviderDisplayEndpointPlaceholder(
+  provider: Pick<AnimationProviderDefinition, 'id' | 'endpointPlaceholder'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return provider.endpointPlaceholder;
+  return (
+    ANIMATION_PROVIDER_EN_ENDPOINT_PLACEHOLDERS[
+      provider.id as BuiltInAnimationProviderId
+    ] ?? provider.endpointPlaceholder
+  );
 }

@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import {
   readSettingsRaw,
   type SettingsProfileOptions,
@@ -225,9 +226,9 @@ export function defaultUiDesignChannelIdForCategory(
 
 export function uiDesignChannelCategoryLabel(
   category: UiDesignChannelCategory,
-  locale?: string,
+  locale: string = DEFAULT_LOCALE,
 ): string {
-  if (locale && locale !== 'zh-CN') {
+  if (locale !== 'zh-CN') {
     return category === 'free-open' ? 'Free / open source' : 'Commercial';
   }
   return category === 'free-open' ? '免费开源' : '商用';
@@ -348,4 +349,41 @@ export function uiDesignChannelReady(
     return false;
   }
   return true;
+}
+
+const UI_DESIGN_CHANNEL_EN_NOTES: Partial<Record<UiDesignChannelId, string>> = {
+  figma: 'Commercial collaborative design workflow for game HUDs, menus, icon specs, and design systems via the desktop app or browser.',
+  photoshop: 'Commercial visual asset workflow for high-fidelity game UI, icons, button states, and key art; download from Adobe.',
+  pencil: 'Pencil design workflow for fast game UI wireframes, user flows, widget layouts, and exportable UI specs.',
+  penpot: 'Open-source collaborative design workflow for team game UI prototypes, component libraries, and design systems (cloud or self-hosted).',
+  'gimp-inkscape': 'Free, open-source graphics workflow for game UI icons, vector controls, raster slices, and scriptable exports.',
+};
+
+const UI_DESIGN_DOWNLOAD_LINK_EN_LABELS: Record<string, string> = {
+  'Figma 下载': 'Download Figma',
+  'Photoshop 下载': 'Download Photoshop',
+  'Pencil 下载': 'Download Pencil',
+  'Penpot 自托管': 'Self-Host Penpot',
+  'GIMP 下载': 'Download GIMP',
+  'Inkscape 下载': 'Download Inkscape',
+};
+
+export function uiDesignChannelDisplayNote(
+  channel: Pick<UiDesignChannelDefinition, 'id' | 'note'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return channel.note;
+  return UI_DESIGN_CHANNEL_EN_NOTES[channel.id] ?? channel.note;
+}
+
+export function uiDesignChannelDisplayDownloadLinks(
+  links: ReadonlyArray<{ label: string; url: string }> | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): Array<{ label: string; url: string }> {
+  if (!links) return [];
+  if (locale === 'zh-CN') return [...links];
+  return links.map((link) => ({
+    ...link,
+    label: UI_DESIGN_DOWNLOAD_LINK_EN_LABELS[link.label] ?? link.label,
+  }));
 }

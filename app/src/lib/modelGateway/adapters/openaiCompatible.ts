@@ -251,10 +251,10 @@ function readOpenAICompatibleSseText(
     }
   }
   if (!full.trim() && finishReason === 'content_filter') {
-    throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
+    throw new Error('Model returned empty content: response was blocked by a content safety filter.');
   }
   if (!full.trim()) {
-    throw new Error('模型返回空内容：未收到任何文本 token（可能原因：上游鉴权失败、模型不可用或请求被拦截）。');
+    throw new Error('Model returned empty content: no text tokens received (possible causes: upstream authentication failure, unavailable model, or blocked request).');
   }
   return full;
 }
@@ -303,10 +303,10 @@ async function readOpenAICompatibleStream(
     }
   }
   if (!full.trim() && finishReason === 'content_filter') {
-    throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
+    throw new Error('Model returned empty content: response was blocked by a content safety filter.');
   }
   if (!full.trim()) {
-    throw new Error('模型返回空内容：未收到任何文本 token（可能原因：上游鉴权失败、模型不可用或请求被拦截）。');
+    throw new Error('Model returned empty content: no text tokens received (possible causes: upstream authentication failure, unavailable model, or blocked request).');
   }
   return full;
 }
@@ -339,7 +339,7 @@ function readOpenAICompatibleJson(
   const reason = evt.choices?.[0]?.finish_reason;
   const text = appendOpenAIText('', evt.choices?.[0], request);
   if (!text.trim() && reason === 'content_filter') {
-    throw new Error('模型返回空内容：响应被内容安全过滤器拦截。');
+    throw new Error('Model returned empty content: response was blocked by a content safety filter.');
   }
   return text;
 }

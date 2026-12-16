@@ -1,9 +1,25 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { PDF_DOCUMENT_OPTIONS } from '@/lib/pdfAssets'; // Moon Add
+import { loadLocale } from '@/lib/composerStorage';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n';
 import { displayFileRefPath, type FileRef } from '@/components/ai/lib/filePath';
 import { previewLocalFile, previewOfficeDocument, readImageThumbnail } from '@/lib/tauri';
 import { extractSessionFiles } from '@/lib/sessionFiles';
 import { useFilePreviewTabs, normalizePreviewPath } from '@/store/filePreviewTabs';
+import { useStore } from '@/store/useStore';
+
+function resolveContextLocale(explicit?: Locale, stateLocale?: unknown): Locale {
+  if (explicit && isLocale(explicit)) return explicit;
+  if (typeof stateLocale === 'string' && isLocale(stateLocale)) return stateLocale;
+  try {
+    const storeObj = useStore as unknown as { getState?: () => { locale?: unknown } | undefined } | undefined;
+    const fromStore = typeof storeObj?.getState === 'function' ? storeObj.getState()?.locale : undefined;
+    if (typeof fromStore === 'string' && isLocale(fromStore)) return fromStore;
+  } catch {
+    // Fall through to persisted/default locale.
+  }
+  return loadLocale() ?? DEFAULT_LOCALE;
+}
 
 export type ChatContext = { label: string; text: string; image?: { mime: string; base64: string }; note?: string };
 // live: reload before every send so the reference tracks content that keeps changing (e.g. a running session).
@@ -17,20 +33,35 @@ export function registerVisibleSource(source: ContextSource): () => void {
   return () => { visibleSources.delete(id); window.dispatchEvent(new Event(SOURCE_CHANGED_EVENT)); };
 }
 const LIMIT = 60000;
-function limited(text: string): { text: string; note?: string } {
-  return text.length > LIMIT ? { text: text.slice(0, LIMIT), note: '内容过长，仅引用前 6 万字' } : { text };
+function limited(text: string, isZh: boolean): { text: string; note?: string } {
+  return text.length > LIMIT
+    ? {
+        text: text.slice(0, LIMIT),
+        note: isZh
+          ? '内容过长，仅引用前 6 万字'
+          : 'Content too long; only the first 60,000 characters are included',
+      }
+    : { text };
 }
 
-export function fileSource(ref: FileRef, cwd?: string): ContextSource {
+export function fileSource(ref: FileRef, cwd?: string, locale?: Locale): ContextSource {
   const path = normalizePreviewPath(displayFileRefPath(ref, cwd));
   return { label: ref.basename, key: JSON.stringify(['file', path]), cwd, load: async () => {
+    const isZh = resolveContextLocale(locale) === 'zh-CN';
     const file = await previewLocalFile(ref.path, { cwd });
-    const prefix = `文件：${file.path}\n`;
+    const prefix = isZh ? `文件：${file.path}\n` : `File: ${file.path}\n`;
     if (file.kind === 'image') {
       const image = await readImageThumbnail(file.path, { maxEdge: 1600 });
       return { label: ref.basename, text: prefix, image: { mime: image.mime, base64: image.base64 } };
     }
-    if (file.kind === 'text') return { label: ref.basename, ...limited(prefix + (file.text ?? '')), note: file.truncated ? '文件预览已截断' : limited(prefix + (file.text ?? '')).note };
+    if (file.kind === 'text') {
+      const capped = limited(prefix + (file.text ?? ''), isZh);
+      return {
+        label: ref.basename,
+        ...capped,
+        note: file.truncated ? (isZh ? '文件预览已截断' : 'File preview truncated') : capped.note,
+      };
+    }
     if (file.kind === 'document' && file.mime === 'application/pdf' && file.streamPath) {
       const pdfjs = await import('pdfjs-dist');
       const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
@@ -45,66 +76,100 @@ export function fileSource(ref: FileRef, cwd?: string): ContextSource {
           const content = await page.getTextContent();
           const pageText = content.items.map(item => 'str' in item ? item.str : '').join(' ');
           extracted += pageText;
-          text += `\n第 ${i} 页\n` + pageText;
+          text += (isZh ? `\n第 ${i} 页\n` : `\nPage ${i}\n`) + pageText;
         }
-        if (!extracted.trim()) throw new Error('PDF 没有可提取的文字；扫描件暂不支持');
-        return { label: ref.basename, ...limited(text) };
+        if (!extracted.trim()) {
+          throw new Error(
+            isZh
+              ? 'PDF 没有可提取的文字；扫描件暂不支持'
+              : 'No extractable text found in PDF; scanned PDFs are not yet supported',
+          );
+        }
+        return { label: ref.basename, ...limited(text, isZh) };
       } finally { await task.destroy(); }
     }
     if (file.kind === 'office' && file.streamPath) {
       if (/\.docx$/i.test(file.path)) {
         const response = await fetch(convertFileSrc(file.streamPath));
-        if (!response.ok) throw new Error('无法读取 Word 文件');
+        if (!response.ok) {
+          throw new Error(isZh ? '无法读取 Word 文件' : 'Unable to read Word file');
+        }
         const mammoth = await import('mammoth/mammoth.browser');
         const result = await mammoth.extractRawText({ arrayBuffer: await response.arrayBuffer() });
-        return { label: ref.basename, ...limited(prefix + result.value) };
+        return { label: ref.basename, ...limited(prefix + result.value, isZh) };
       }
       const office = await previewOfficeDocument(file.path, { maxPages: 100 });
       const text = office.pages.map(page => new DOMParser().parseFromString(page.html, 'text/html').body.textContent ?? '').join('\n');
-      return { label: ref.basename, ...limited(prefix + text), note: office.truncated ? '文件页数过多，仅引用部分页面' : limited(prefix + text).note };
+      const capped = limited(prefix + text, isZh);
+      return {
+        label: ref.basename,
+        ...capped,
+        note: office.truncated
+          ? (isZh ? '文件页数过多，仅引用部分页面' : 'Too many pages; only part of the document is included')
+          : capped.note,
+      };
     }
-    throw new Error('此文件类型暂不支持引用内容');
+    throw new Error(
+      isZh
+        ? '此文件类型暂不支持引用内容'
+        : 'This file type is not supported for context references',
+    );
   } };
 }
 
-export function browserSource(url?: string, browserId?: string): ContextSource {
-  return { label: '当前网页', key: url ? JSON.stringify(['browser', browserId, url]) : undefined, load: async () => {
+export function browserSource(url?: string, browserId?: string, locale?: Locale): ContextSource {
+  const initialIsZh = resolveContextLocale(locale) === 'zh-CN';
+  return { label: initialIsZh ? '当前网页' : 'Current webpage', key: url ? JSON.stringify(['browser', browserId, url]) : undefined, load: async () => {
+    const isZh = resolveContextLocale(locale) === 'zh-CN';
     const page = await invoke<{ url: string; title: string; text: string }>('floating_browser_page_context', browserId ? { browserId } : undefined);
-    if (!page.text.trim()) throw new Error('网页没有可读取的正文');
-    return { label: page.title || page.url, ...limited(`网页：${page.title}\n地址：${page.url}\n\n${page.text}`) };
+    if (!page.text.trim()) {
+      throw new Error(isZh ? '网页没有可读取的正文' : 'No readable content found on this webpage');
+    }
+    const body = isZh
+      ? `网页：${page.title}\n地址：${page.url}\n\n${page.text}`
+      : `Webpage: ${page.title}\nURL: ${page.url}\n\n${page.text}`;
+    return { label: page.title || page.url, ...limited(body, isZh) };
   } };
 }
 
-export async function currentSource(): Promise<ContextSource | undefined> {
+export async function currentSource(locale?: Locale): Promise<ContextSource | undefined> {
   const visible = Array.from(visibleSources.values()).at(-1);
   if (visible) return visible;
-  const { useStore } = await import('@/store/useStore');
+  const { useStore: dynamicStore } = await import('@/store/useStore');
   const latestVisible = Array.from(visibleSources.values()).at(-1);
   if (latestVisible) return latestVisible;
-  const state = useStore.getState();
+  const state = dynamicStore.getState();
+  const resolvedLocale = resolveContextLocale(locale, state.locale);
+  const isZh = resolvedLocale === 'zh-CN';
   const previews = useFilePreviewTabs.getState();
   const tab = previews.tabs.find(item => item.id === previews.activeId);
-  if (tab) return fileSource(tab.ref, tab.cwd);
-  if (!state.activeSessionId) return { label: '随手聊', key: JSON.stringify(['unscoped']), load: async () => undefined };
-  return sessionSource(state.activeSessionId, state.composer.workspace);
+  if (tab) return fileSource(tab.ref, tab.cwd, resolvedLocale);
+  if (!state.activeSessionId) return { label: isZh ? '随手聊' : 'Quick Chat', key: JSON.stringify(['unscoped']), load: async () => undefined };
+  return sessionSource(state.activeSessionId, state.composer.workspace, resolvedLocale);
 }
 
 // Reads the store at load time so each send sees the latest transcript; long sessions keep the newest part.
-export function sessionSource(sessionId: string, workspace: string): ContextSource {
-  return { label: '当前会话', live: true, key: JSON.stringify(['session', normalizePreviewPath(workspace), sessionId]), cwd: workspace, load: async () => {
-    const { useStore } = await import('@/store/useStore');
-    const state = useStore.getState();
-    if (state.activeSessionId !== sessionId) throw new Error('会话已切换，请重新打开随手聊');
-    const title = state.sessions.find(item => item.id === sessionId)?.title || '当前会话';
+export function sessionSource(sessionId: string, workspace: string, locale?: Locale): ContextSource {
+  const initialIsZh = resolveContextLocale(locale) === 'zh-CN';
+  return { label: initialIsZh ? '当前会话' : 'Current session', live: true, key: JSON.stringify(['session', normalizePreviewPath(workspace), sessionId]), cwd: workspace, load: async () => {
+    const { useStore: dynamicStore } = await import('@/store/useStore');
+    const state = dynamicStore.getState();
+    const isZh = resolveContextLocale(locale, state.locale) === 'zh-CN';
+    if (state.activeSessionId !== sessionId) {
+      throw new Error(isZh ? '会话已切换，请重新打开随手聊' : 'Session changed; please reopen Quick Chat');
+    }
+    const title = state.sessions.find(item => item.id === sessionId)?.title || (isZh ? '当前会话' : 'Current session');
     const messages = state.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && item.text.trim());
     if (!messages.length) return undefined;
-    const header = `会话：${title}\n\n`;
-    let transcript = messages.map(item => `${item.role === 'user' ? '用户' : '助手'}：${item.text}`).join('\n\n');
+    const header = isZh ? `会话：${title}\n\n` : `Session: ${title}\n\n`;
+    let transcript = messages
+      .map(item => `${item.role === 'user' ? (isZh ? '用户' : 'User') : (isZh ? '助手' : 'Assistant')}${isZh ? '：' : ': '}${item.text}`)
+      .join('\n\n');
     const notes: string[] = [];
     if (header.length + transcript.length > LIMIT) {
-      const marker = '……（更早的记录已省略）\n\n';
+      const marker = isZh ? '……（更早的记录已省略）\n\n' : '... (earlier messages omitted)\n\n';
       transcript = marker + transcript.slice(-(LIMIT - header.length - marker.length));
-      notes.push('会话过长，仅引用最近 6 万字');
+      notes.push(isZh ? '会话过长，仅引用最近 6 万字' : 'Session too long; only the latest 60,000 characters are included');
     }
     let text = header + transcript;
     const omitted: string[] = [];
@@ -113,24 +178,32 @@ export function sessionSource(sessionId: string, workspace: string): ContextSour
       try {
         const file = await previewLocalFile(entry.path, { cwd: state.composer.workspace });
         if (file.kind !== 'text' || file.text == null) { omitted.push(entry.basename); continue; }
-        text += `\n\n会话文件：${file.path}\n${file.text}${file.truncated ? '\n（文件已截断）' : ''}`;
+        text += isZh
+          ? `\n\n会话文件：${file.path}\n${file.text}${file.truncated ? '\n（文件已截断）' : ''}`
+          : `\n\nSession file: ${file.path}\n${file.text}${file.truncated ? '\n(file truncated)' : ''}`;
       } catch { omitted.push(entry.basename); }
     }
-    const result = limited(text);
-    if (result.note) notes.push('会话文件内容过长，已截断');
-    if (omitted.length) notes.push(`${omitted.length} 个会话文件未能作为文本读取`);
-    return { label: title, text: result.text, note: notes.join('；') || undefined };
+    const result = limited(text, isZh);
+    if (result.note) notes.push(isZh ? '会话文件内容过长，已截断' : 'Session file content too long; truncated');
+    if (omitted.length) {
+      notes.push(
+        isZh
+          ? `${omitted.length} 个会话文件未能作为文本读取`
+          : `${omitted.length} session file${omitted.length === 1 ? '' : 's'} could not be read as text`,
+      );
+    }
+    return { label: title, text: result.text, note: notes.join(isZh ? '；' : '; ') || undefined };
   } };
 }
 
-export function observeCurrentSource(changed: (source: ContextSource | undefined) => void): () => void {
+export function observeCurrentSource(changed: (source: ContextSource | undefined) => void, locale?: Locale): () => void {
   let lastKey: string | undefined;
   let stopped = false;
   let revision = 0;
   let stopStore: (() => void) | undefined;
   const check = () => {
     const current = ++revision;
-    void currentSource().then(source => {
+    void currentSource(locale).then(source => {
       if (stopped || current !== revision || source?.key === lastKey) return;
       lastKey = source?.key;
       changed(source);
@@ -138,9 +211,9 @@ export function observeCurrentSource(changed: (source: ContextSource | undefined
   };
   window.addEventListener(SOURCE_CHANGED_EVENT, check);
   const stopPreviews = useFilePreviewTabs.subscribe(check);
-  void import('@/store/useStore').then(({ useStore }) => {
+  void import('@/store/useStore').then(({ useStore: dynamicStore }) => {
     if (stopped) return;
-    stopStore = useStore.subscribe(check);
+    stopStore = dynamicStore.subscribe(check);
     check();
   });
   return () => { stopped = true; window.removeEventListener(SOURCE_CHANGED_EVENT, check); stopStore?.(); stopPreviews(); };

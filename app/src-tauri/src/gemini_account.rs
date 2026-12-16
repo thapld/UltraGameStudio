@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-const LOGIN_HINT: &str = "请在 Gemini 渠道点「登录 Google 账号」，完成登录后重试。";
+const LOGIN_HINT: &str = "Click \"Sign in with Google\" on the Gemini channel, complete sign-in, and try again.";
 
 #[cfg(windows)]
 fn default_binary_path() -> Option<PathBuf> {
@@ -41,13 +41,13 @@ pub(super) async fn ensure_installed(on_progress: impl Fn(u8)) -> Result<PathBuf
         if let Some(path) = installed_binary() {
             return Ok(path);
         }
-        let target = default_binary_path().ok_or("找不到当前用户的本地应用数据目录。")?;
+        let target = default_binary_path().ok_or("Unable to locate the local application data directory for the current user.")?;
         install_windows_cli(target, on_progress).await
     }
     #[cfg(not(windows))]
     {
         let _ = on_progress;
-        Err("未找到 Google Antigravity CLI。请安装 Antigravity CLI 后，再登录 Google 账号。".into())
+        Err("Google Antigravity CLI not found. Please install Antigravity CLI and sign in with your Google account.".into())
     }
 }
 
@@ -78,11 +78,11 @@ where
 #[cfg(windows)]
 fn cli_request_error(err: reqwest::Error) -> String {
     if let Some(status) = err.status() {
-        format!("Google 下载服务器返回 HTTP {}。", status.as_u16())
+        format!("Google download server returned HTTP {}.", status.as_u16())
     } else if err.is_timeout() {
-        "连接 Google 下载服务器超时，自动重试后仍未成功。".into()
+        "Timed out connecting to Google download server after automatic retries.".into()
     } else if err.is_request() || err.is_body() {
-        "与 Google 下载服务器的连接失败，自动重试后仍未成功。".into()
+        "Failed to connect to Google download server after automatic retries.".into()
     } else {
         err.without_url().to_string()
     }
@@ -102,7 +102,7 @@ async fn install_windows_cli(target: PathBuf, on_progress: impl Fn(u8)) -> Resul
     let platform = match std::env::consts::ARCH {
         "x86_64" => "windows_amd64",
         "aarch64" => "windows_arm64",
-        _ => return Err("当前 Windows 架构没有受支持的 Antigravity CLI 安装包。".into()),
+        _ => return Err("No supported Antigravity CLI installer is available for this Windows architecture.".into()),
     };
     // This is the release feed used by Google's Windows CLI installer.
     let manifest_url = format!(
@@ -113,7 +113,7 @@ async fn install_windows_cli(target: PathBuf, on_progress: impl Fn(u8)) -> Resul
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(45))
         .build()
-        .map_err(|err| format!("初始化 Antigravity CLI 下载失败：{err}"))?;
+        .map_err(|err| format!("Failed to initialize Antigravity CLI download: {err}"))?;
     let manifest = retry_cli_request(|| async {
         client
             .get(&manifest_url)
@@ -127,29 +127,29 @@ async fn install_windows_cli(target: PathBuf, on_progress: impl Fn(u8)) -> Resul
     .await
     .map_err(|err| {
         format!(
-            "获取 Antigravity CLI 发布信息失败：{}",
+            "Failed to fetch Antigravity CLI release metadata: {}",
             cli_request_error(err)
         )
     })?;
     let release: Release = serde_json::from_str(&manifest)
-        .map_err(|err| format!("Antigravity CLI 发布信息格式错误：{err}"))?;
+        .map_err(|err| format!("Invalid Antigravity CLI release metadata format: {err}"))?;
     let expected_hash = hex::decode(&release.sha512)
         .ok()
         .filter(|hash| hash.len() == 64)
-        .ok_or("Antigravity CLI 发布信息缺少有效的 SHA-512 校验值。")?;
+        .ok_or("Antigravity CLI release metadata is missing a valid SHA-512 checksum.")?;
 
     let mut response =
         retry_cli_request(|| async { client.get(&release.url).send().await?.error_for_status() })
             .await
-            .map_err(|err| format!("下载 Antigravity CLI 失败：{}", cli_request_error(err)))?;
-    let install_dir = target.parent().ok_or("找不到 Antigravity CLI 安装目录。")?;
+            .map_err(|err| format!("Failed to download Antigravity CLI: {}", cli_request_error(err)))?;
+    let install_dir = target.parent().ok_or("Unable to find Antigravity CLI installation directory.")?;
     tokio::fs::create_dir_all(install_dir)
         .await
-        .map_err(|err| format!("创建 Antigravity CLI 安装目录失败：{err}"))?;
+        .map_err(|err| format!("Failed to create Antigravity CLI installation directory: {err}"))?;
     let staging = install_dir.join(format!(".agy-{}.download", crate::temp_stamp()));
     let mut file = tokio::fs::File::create_new(&staging)
         .await
-        .map_err(|err| format!("创建 Antigravity CLI 下载文件失败：{err}"))?;
+        .map_err(|err| format!("Failed to create Antigravity CLI download file: {err}"))?;
     let staging = crate::TempFileGuard::new(staging);
     let mut digest = Sha512::new();
     let total = response.content_length().filter(|total| *total > 0);
@@ -162,11 +162,11 @@ async fn install_windows_cli(target: PathBuf, on_progress: impl Fn(u8)) -> Resul
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| format!("Antigravity CLI 下载中断：{err}"))?
+            .map_err(|err| format!("Antigravity CLI download interrupted: {err}"))?
         {
             file.write_all(&chunk)
                 .await
-                .map_err(|err| format!("写入 Antigravity CLI 下载文件失败：{err}"))?;
+                .map_err(|err| format!("Failed to write Antigravity CLI download file: {err}"))?;
             digest.update(&chunk);
             if let Some(total) = total {
                 received += chunk.len() as u64;
@@ -179,18 +179,18 @@ async fn install_windows_cli(target: PathBuf, on_progress: impl Fn(u8)) -> Resul
         }
         file.flush()
             .await
-            .map_err(|err| format!("保存 Antigravity CLI 下载文件失败：{err}"))
+            .map_err(|err| format!("Failed to save Antigravity CLI download file: {err}"))
     }
     .await;
     drop(file);
     result?;
     if digest.finalize()[..] != expected_hash {
-        return Err("Antigravity CLI 文件校验失败，请重试。".into());
+        return Err("Antigravity CLI checksum verification failed; please retry.".into());
     }
     if !target.is_file() {
         if let Err(err) = tokio::fs::rename(staging.path(), &target).await {
             if !target.is_file() {
-                return Err(format!("安装 Antigravity CLI 失败：{err}"));
+                return Err(format!("Failed to install Antigravity CLI: {err}"));
             }
         }
     }
@@ -351,7 +351,7 @@ fn login_command(binary: &Path) -> Result<Command, String> {
                 return Ok(cmd);
             }
         }
-        Err("请打开系统终端，运行 agy 并完成 Google 账号登录。".into())
+        Err("Please open a system terminal, run `agy`, and complete Google account sign-in.".into())
     }
 }
 
@@ -360,7 +360,7 @@ pub(crate) async fn open_gemini_account_login(
     on_progress: tauri::ipc::Channel<u8>,
 ) -> Result<(), String> {
     static LOGIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _login = LOGIN.try_lock().map_err(|_| "正在准备 Google 登录。")?;
+    let _login = LOGIN.try_lock().map_err(|_| "Preparing Google sign-in.")?;
     let binary = ensure_installed(|percent| {
         let _ = on_progress.send(percent);
     })
@@ -377,7 +377,7 @@ pub(crate) async fn open_gemini_account_login(
             }
             let mut child = cmd
                 .spawn()
-                .map_err(|err| format!("打开 Google 登录失败：{err}"))?;
+                .map_err(|err| format!("Failed to open Google sign-in: {err}"))?;
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -479,7 +479,7 @@ fn account_models(binary: PathBuf) -> Result<Vec<AccountModel>, String> {
     }
     let catalog = model_catalog(&outcome.text);
     if catalog.is_empty() {
-        return Err(format!("没有获取到账号模型。{LOGIN_HINT}"));
+        return Err(format!("No account models were returned. {LOGIN_HINT}"));
     }
     Ok(catalog)
 }
@@ -603,11 +603,11 @@ impl Stream {
                                 })
                                 .collect();
                             let detail = if names.is_empty() {
-                                "随手聊只读模式拦截了未授权的工具操作，模型未返回回答。".to_string()
+                                "Quick Chat read-only mode blocked an unauthorized tool action; the model returned no answer.".to_string()
                             } else {
                                 format!(
-                                    "随手聊只读模式拦截了工具权限（{}），模型未返回回答。",
-                                    names.join("、")
+                                    "Quick Chat read-only mode blocked tool permissions ({}); the model returned no answer.",
+                                    names.join(", ")
                                 )
                             };
                             events[1] =
@@ -624,7 +624,7 @@ impl Stream {
                     let error = result["error"]
                         .as_str()
                         .or_else(|| result["error"]["message"].as_str())
-                        .unwrap_or("Google 账号调用失败");
+                        .unwrap_or("Google account invocation failed");
                     events[1] = Some(json!({"type":"result","is_error":true,"result":error}));
                 }
             }

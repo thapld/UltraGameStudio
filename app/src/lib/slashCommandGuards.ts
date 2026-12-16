@@ -1,5 +1,7 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import {
   imageProviderById,
+  imageProviderDisplayLabel,
   imageProviderReady,
   loadImageGenerationSettings,
   type ImageGenerationSettings,
@@ -7,23 +9,27 @@ import {
 import {
   loadMusicGenerationSettings,
   musicProviderById,
+  musicProviderDisplayLabel,
   musicProviderReady,
   type MusicGenerationSettings,
 } from '@/lib/musicGeneration';
 import {
   loadThreeDGenerationSettings,
   threeDProviderById,
+  threeDProviderDisplayLabel,
   threeDProviderReady,
   type ThreeDGenerationSettings,
 } from '@/lib/threeDGeneration';
 import {
   loadVideoGenerationSettings,
   videoProviderById,
+  videoProviderDisplayLabel,
   videoProviderReady,
   type VideoGenerationSettings,
 } from '@/lib/videoGeneration';
 import {
   animationProviderById,
+  animationProviderDisplayLabel,
   animationProviderReady,
   loadAnimationGenerationSettings,
   type AnimationGenerationSettings,
@@ -31,6 +37,7 @@ import {
 import {
   loadSpeechGenerationSettings,
   speechProviderById,
+  speechProviderDisplayLabel,
   speechProviderReady,
   type SpeechGenerationSettings,
 } from '@/lib/speechGeneration';
@@ -46,6 +53,7 @@ import {
 import {
   loadMeshLibrarySettings,
   meshLibraryById,
+  meshLibraryDisplayLabel,
   type MeshLibraryAccountSettings,
 } from '@/lib/meshLibrary';
 
@@ -166,160 +174,222 @@ function blocked(
   return { ok: false, channel, message };
 }
 
+function isZhGuardLocale(locale?: Locale): boolean {
+  // Keep no-arg Chinese fallback for legacy unit tests; UI callers pass active locale.
+  return locale === undefined || locale === 'zh-CN';
+}
+
 function imageGuard(
   channel: SlashGuardChannel,
   settings = loadImageGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (imageProviderReady(settings.preferredProviderId, settings)) {
     return readyResult(channel);
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = imageProviderById(settings.preferredProviderId, settings);
-  const label = provider?.label || '当前生图 Provider';
+  const label = provider
+    ? imageProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE, settings)
+    : isZh
+      ? '当前生图 Provider'
+      : 'the selected image provider';
   return blocked(
     channel,
-    `当前指令需要生图渠道（${label} 未配置完成），请先到设置 > 生图 配置当前 Provider。`,
+    isZh
+      ? `当前指令需要生图渠道（${label} 未配置完成），请先到设置 > 生图 配置当前 Provider。`
+      : `This command requires an image channel (${label} is not configured). Configure the selected provider in Settings > Image Generation first.`,
   );
 }
 
 function musicGuard(
   settings = loadMusicGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (musicProviderReady(settings.preferredProviderId, settings)) {
     return readyResult('music');
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = musicProviderById(settings.preferredProviderId, settings);
+  const label = musicProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE, settings);
   return blocked(
     'music',
-    `当前指令需要音乐渠道（${provider.label} 未配置完成），请先到设置 > 音乐渠道 配置可用 Provider。`,
+    isZh
+      ? `当前指令需要音乐渠道（${label} 未配置完成），请先到设置 > 音乐渠道 配置可用 Provider。`
+      : `This command requires a music channel (${label} is not configured). Configure an available provider in Settings > Music Generation first.`,
   );
 }
 
 function threeDGuard(
   settings = loadThreeDGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (threeDProviderReady(settings.preferredProviderId, settings)) {
     return readyResult('threeD');
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = threeDProviderById(settings.preferredProviderId, settings);
-  const label = provider?.label || '当前 3D Provider';
+  const label = provider
+    ? threeDProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE, settings)
+    : isZh
+      ? '当前 3D Provider'
+      : 'the selected 3D provider';
   return blocked(
     'threeD',
-    `当前指令需要 3D 生成渠道（${label} 未配置完成），请先到设置 > 3D 渠道 配置当前 Provider。`,
+    isZh
+      ? `当前指令需要 3D 生成渠道（${label} 未配置完成），请先到设置 > 3D 渠道 配置当前 Provider。`
+      : `This command requires a 3D generation channel (${label} is not configured). Configure the selected provider in Settings > 3D Generation first.`,
   );
 }
 
 function videoGuard(
   settings = loadVideoGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (videoProviderReady(settings.preferredProviderId, settings)) {
     return readyResult('video');
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = videoProviderById(settings.preferredProviderId, settings);
+  const label = videoProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE, settings);
   return blocked(
     'video',
-    `当前指令需要视频渠道（${provider.label} 未配置完成），请先到设置 > 视频渠道 配置可用 Provider。`,
+    isZh
+      ? `当前指令需要视频渠道（${label} 未配置完成），请先到设置 > 视频渠道 配置可用 Provider。`
+      : `This command requires a video channel (${label} is not configured). Configure an available provider in Settings > Video Generation first.`,
   );
 }
 
 function animationGuard(
   settings = loadAnimationGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (animationProviderReady(settings.preferredProviderId, settings)) {
     return readyResult('animation');
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = animationProviderById(settings.preferredProviderId);
+  const label = animationProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE);
   return blocked(
     'animation',
-    `当前指令需要动画渠道（${provider.label} 未配置完成），请先到设置 > 动画渠道启用 Mixamo 或配置可用 Provider。`,
+    isZh
+      ? `当前指令需要动画渠道（${label} 未配置完成），请先到设置 > 动画渠道启用 Mixamo 或配置可用 Provider。`
+      : `This command requires an animation channel (${label} is not configured). Enable Mixamo or configure an available provider in Settings > Animation first.`,
   );
 }
 
 function speechGuard(
   settings = loadSpeechGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (speechProviderReady(settings.preferredProviderId, settings)) {
     return readyResult('speech');
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = speechProviderById(settings.preferredProviderId, settings);
+  const label = speechProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE, settings);
   return blocked(
     'speech',
-    `当前指令需要语音渠道（${provider.label} 未配置完成），请先到设置 > 语音渠道 配置可用 Provider。`,
+    isZh
+      ? `当前指令需要语音渠道（${label} 未配置完成），请先到设置 > 语音渠道 配置可用 Provider。`
+      : `This command requires a speech channel (${label} is not configured). Configure an available provider in Settings > Speech Generation first.`,
   );
 }
 
 function spriteGuard(
   imageSettings = loadImageGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (imageProviderReady(imageSettings.preferredProviderId, imageSettings)) {
     return readyResult('sprite');
   }
+  const isZh = isZhGuardLocale(locale);
   const provider = imageProviderById(imageSettings.preferredProviderId, imageSettings);
+  const label = imageProviderDisplayLabel(provider, isZh ? 'zh-CN' : DEFAULT_LOCALE, imageSettings);
   return blocked(
     'sprite',
-    `当前 Sprite 指令会复用生图渠道（${provider.label} 未配置完成），请先到设置 > 生图 配置当前图片 Provider。`,
+    isZh
+      ? `当前 Sprite 指令会复用生图渠道（${label} 未配置完成），请先到设置 > 生图 配置当前图片 Provider。`
+      : `This Sprite command reuses the image channel (${label} is not configured). Configure the selected image provider in Settings > Image Generation first.`,
   );
 }
 
 function comfyGuard(
   imageSettings = loadImageGenerationSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   const comfyProviderReady = imageProviderReady('local-comfyui', imageSettings);
   if (comfyProviderReady) return readyResult('comfyui');
+  const isZh = isZhGuardLocale(locale);
   return blocked(
     'comfyui',
-    '当前指令需要 ComfyUI 渠道，请先到设置 > 生图 配置 ComfyUI（本地/远程）的地址。通常是 http://127.0.0.1:8188。',
+    isZh
+      ? '当前指令需要 ComfyUI 渠道，请先到设置 > 生图 配置 ComfyUI（本地/远程）的地址。通常是 http://127.0.0.1:8188。'
+      : 'This command requires ComfyUI. Configure the local or remote ComfyUI URL (usually http://127.0.0.1:8188) in Settings > Image Generation first.',
   );
 }
 
 function uiGuard(
   settings = loadUiDesignChannelSettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (uiDesignChannelReady(settings.preferredChannelId, settings)) {
     return readyResult('ui');
   }
+  const isZh = isZhGuardLocale(locale);
   const channel = uiDesignChannelById(settings.preferredChannelId);
   return blocked(
     'ui',
-    `当前指令需要 UI 设计渠道（${channel.label} 未配置完成），请先到设置 > UI 渠道 配置默认渠道。`,
+    isZh
+      ? `当前指令需要 UI 设计渠道（${channel.label} 未配置完成），请先到设置 > UI 渠道 配置默认渠道。`
+      : `This command requires a UI design channel (${channel.label} is not configured). Configure the default channel in Settings > UI Channels first.`,
   );
 }
 
 function meshSearchGuard(
   settings = loadMeshLibrarySettings(),
+  locale?: Locale,
 ): SlashCommandGuardResult {
   if (settings.enabledIds.length > 0) return readyResult('meshSearch');
-  const fallback = meshLibraryById('polyhaven', settings)?.label ?? 'Poly Haven';
+  const isZh = isZhGuardLocale(locale);
+  const poly = meshLibraryById('polyhaven', settings);
+  const fallback = poly
+    ? meshLibraryDisplayLabel(poly, isZh ? 'zh-CN' : DEFAULT_LOCALE)
+    : 'Poly Haven';
   return blocked(
     'meshSearch',
-    `当前指令需要在线模型库，请先到设置 > 在线模型库 启用至少一个库，例如 ${fallback}。`,
+    isZh
+      ? `当前指令需要在线模型库，请先到设置 > 在线模型库 启用至少一个库，例如 ${fallback}。`
+      : `This command requires an online model library. Enable at least one library (such as ${fallback}) in Settings > Model Libraries first.`,
   );
 }
 
 export function guardSlashCommandChannel(
   channel: SlashGuardChannel,
   settings: SlashCommandGuardSettings = {},
+  locale?: Locale,
 ): SlashCommandGuardResult {
   switch (channel) {
     case 'image':
-      return imageGuard('image', settings.image);
+      return imageGuard('image', settings.image, locale);
     case 'music':
-      return musicGuard(settings.music);
+      return musicGuard(settings.music, locale);
     case 'threeD':
-      return threeDGuard(settings.threeD);
+      return threeDGuard(settings.threeD, locale);
     case 'video':
-      return videoGuard(settings.video);
+      return videoGuard(settings.video, locale);
     case 'animation':
-      return animationGuard(settings.animation);
+      return animationGuard(settings.animation, locale);
     case 'speech':
-      return speechGuard(settings.speech);
+      return speechGuard(settings.speech, locale);
     case 'sprite':
-      return spriteGuard(settings.image);
+      return spriteGuard(settings.image, locale);
     case 'comfyui':
-      return comfyGuard(settings.image);
+      return comfyGuard(settings.image, locale);
     case 'ui':
-      return uiGuard(settings.ui);
+      return uiGuard(settings.ui, locale);
     case 'meshSearch':
-      return meshSearchGuard(settings.meshLibrary);
+      return meshSearchGuard(settings.meshLibrary, locale);
     default:
       return readyResult(channel);
   }
@@ -329,9 +399,10 @@ export function guardSlashCommandText(
   text: string,
   composer: Parameters<typeof modeChannelFromComposer>[0],
   settings: SlashCommandGuardSettings = {},
+  locale?: Locale,
 ): SlashCommandGuardResult | null {
   const channel = slashGuardChannelForText(text, composer);
-  return channel ? guardSlashCommandChannel(channel, settings) : null;
+  return channel ? guardSlashCommandChannel(channel, settings, locale) : null;
 }
 
 export function slashGuardChannelForText(

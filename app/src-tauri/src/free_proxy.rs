@@ -140,9 +140,9 @@ fn free_proxy_log_subject(log: &FreeProxyRouteLog) -> String {
         format!("{} · {}", log.channel, log.model)
     };
     match log.status {
-        "running" => format!("尝试使用 {target}"),
-        "done" => format!("尝试使用 {target}（成功）"),
-        "error" => format!("尝试使用 {target}（失败，切换）"),
+        "running" => format!("Trying {target}"),
+        "done" => format!("Trying {target} (succeeded)"),
+        "error" => format!("Trying {target} (failed, switching)"),
         _ => target,
     }
 }
@@ -2993,8 +2993,8 @@ mod tests {
 
         assert!(encoded.contains(TOOL_OPEN));
         assert!(encoded.contains("\"name\":\"free_proxy\""));
-        assert!(encoded.contains("尝试使用 OpenRouter"));
-        assert!(encoded.contains("失败，切换"));
+        assert!(encoded.contains("Trying OpenRouter"));
+        assert!(encoded.contains("failed, switching"));
     }
 
     #[test]

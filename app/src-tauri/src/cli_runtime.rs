@@ -327,7 +327,7 @@ pub fn scan_model_clis() -> CliScanResult {
 pub fn validate_cli_path(raw: &str) -> Result<CliPathValidation, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("INVALID_CLI_PATH: 请选择可执行文件。".to_string());
+        return Err("INVALID_CLI_PATH: Please select an executable file.".to_string());
     }
     validate_candidate_path(Path::new(trimmed))
 }
@@ -335,7 +335,7 @@ pub fn validate_cli_path(raw: &str) -> Result<CliPathValidation, String> {
 pub fn normalize_cli_command_override(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("INVALID_CLI_PATH: 请选择可执行文件。".to_string());
+        return Err("INVALID_CLI_PATH: Please select an executable file.".to_string());
     }
 
     if looks_like_path(trimmed) {
@@ -343,7 +343,7 @@ pub fn normalize_cli_command_override(raw: &str) -> Result<String, String> {
     }
 
     if is_disallowed_launcher(trimmed) {
-        return Err("UNSUPPORTED_CLI_TYPE: 请选择模型 CLI，不要使用 shell 程序。".to_string());
+        return Err("UNSUPPORTED_CLI_TYPE: Please select a model CLI, not a shell program.".to_string());
     }
 
     Ok(trimmed.to_string())
@@ -372,7 +372,7 @@ fn resolve_spec_candidate(
         }
     }
 
-    Err(format!("未找到 {} CLI", spec.label))
+    Err(format!("{} CLI not found", spec.label))
 }
 
 pub fn resolve_command_path(command: &str) -> Option<PathBuf> {
@@ -728,7 +728,7 @@ fn validate_candidate_path(path: &Path) -> Result<CliPathValidation, String> {
         .map_err(|err| classify_path_error(path, err))?;
     let metadata = fs::metadata(&canonical).map_err(|err| classify_path_error(&canonical, err))?;
     if !metadata.is_file() {
-        return Err("NOT_FILE: 请选择普通文件，而不是文件夹或特殊路径。".to_string());
+        return Err("NOT_FILE: Please select a regular file, not a folder or special path.".to_string());
     }
 
     let platform = platform();
@@ -750,7 +750,7 @@ fn validate_candidate_path(path: &Path) -> Result<CliPathValidation, String> {
 
 fn ensure_supported_cli_path(path: &Path, platform: CliPlatform) -> Result<(), String> {
     if is_disallowed_launcher(path.to_string_lossy().as_ref()) {
-        return Err("UNSUPPORTED_CLI_TYPE: 请选择模型 CLI，不要使用 shell 程序。".to_string());
+        return Err("UNSUPPORTED_CLI_TYPE: Please select a model CLI, not a shell program.".to_string());
     }
 
     match platform {
@@ -769,7 +769,7 @@ fn ensure_supported_windows_path(path: &Path) -> Result<(), String> {
         stem.as_str(),
         "powershell" | "pwsh" | "cmd" | "command" | "wscript" | "cscript"
     ) {
-        return Err("UNSUPPORTED_CLI_TYPE: 请选择模型 CLI，不要使用 shell 程序。".to_string());
+        return Err("UNSUPPORTED_CLI_TYPE: Please select a model CLI, not a shell program.".to_string());
     }
 
     match path
@@ -779,18 +779,18 @@ fn ensure_supported_windows_path(path: &Path) -> Result<(), String> {
     {
         Some(ext) if matches!(ext.as_str(), "exe" | "cmd" | "bat" | "js") => Ok(()),
         Some(_) => Err(
-            "UNSUPPORTED_CLI_TYPE: Windows 仅支持 .exe、.cmd、.bat 或无扩展的可执行文件。"
+            "UNSUPPORTED_CLI_TYPE: Windows only supports .exe, .cmd, .bat, or extensionless executables."
                 .to_string(),
         ),
         None => {
             let mut file = File::open(path).map_err(|err| classify_path_error(path, err))?;
             let mut magic = [0_u8; 2];
             file.read_exact(&mut magic)
-                .map_err(|_| "UNSUPPORTED_CLI_TYPE: 请选择 Windows 可执行文件。".to_string())?;
+                .map_err(|_| "UNSUPPORTED_CLI_TYPE: Please select a Windows executable file.".to_string())?;
             if magic == [0x4D, 0x5A] {
                 Ok(())
             } else {
-                Err("UNSUPPORTED_CLI_TYPE: 请选择 Windows 可执行文件。".to_string())
+                Err("UNSUPPORTED_CLI_TYPE: Please select a Windows executable file.".to_string())
             }
         }
     }
@@ -806,7 +806,7 @@ fn ensure_supported_unix_path(path: &Path) -> Result<(), String> {
         stem.as_str(),
         "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "csh" | "tcsh"
     ) {
-        return Err("UNSUPPORTED_CLI_TYPE: 请选择模型 CLI，不要使用 shell 程序。".to_string());
+        return Err("UNSUPPORTED_CLI_TYPE: Please select a model CLI, not a shell program.".to_string());
     }
 
     #[cfg(unix)]
@@ -816,7 +816,7 @@ fn ensure_supported_unix_path(path: &Path) -> Result<(), String> {
             .permissions()
             .mode();
         if mode & 0o111 == 0 {
-            return Err("NOT_EXECUTABLE: 请先为该文件添加执行权限（chmod +x）。".to_string());
+            return Err("NOT_EXECUTABLE: Add execute permission to this file first (chmod +x).".to_string());
         }
     }
 
@@ -861,7 +861,7 @@ fn classify_path_error(path: &Path, err: std::io::Error) -> String {
     } else {
         "INVALID_CLI_PATH"
     };
-    format!("{prefix}: 无法访问 {} ({err})", path.to_string_lossy())
+    format!("{prefix}: Unable to access {} ({err})", path.to_string_lossy())
 }
 
 fn now_ms() -> u64 {

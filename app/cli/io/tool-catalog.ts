@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { toolId, validateSnapshot } from '../../src/lib/tools/catalog';
 import type { ToolCatalogScope, ToolCatalogSnapshot, ToolDescriptor } from '../../src/lib/tools/types';
+import { cliText } from '../lib/locale';
 
 /** Passive Node route evidence. Same identity and cache contract as desktop. */
 export function captureToolCatalog(env: NodeJS.ProcessEnv, adapter: string, model: string | undefined, runId: string) {
@@ -19,7 +20,7 @@ export function captureToolCatalog(env: NodeJS.ProcessEnv, adapter: string, mode
   const path = join(dir, `${hash}.json`);
   const now = Date.now();
   const snapshot: ToolCatalogSnapshot = { schemaVersion: 1, scope, runId, startedAtMs: now, updatedAtMs: now, revision: 0, active: true,
-    tools: [], coverage: [{ source: 'session', level: 'unknown', reason: '当前通道未提供完整目录；等待原生事件' }] };
+    tools: [], coverage: [{ source: 'session', level: 'unknown', reason: cliText('Current channel did not provide a full catalog; awaiting native events', '当前通道未提供完整目录；等待原生事件') }] };
   const write = (initial = false) => {
     try {
       mkdirSync(dir, { recursive: true });
@@ -34,15 +35,15 @@ export function captureToolCatalog(env: NodeJS.ProcessEnv, adapter: string, mode
   };
   const descriptor = (name: string): ToolDescriptor => ({ toolId: toolId(scope.agentId, undefined, name), originalName: name,
     providerId: scope.agentId, origin: 'unknown', owner: 'agent', discovery: 'observed', selected: 'unknown',
-    exposure: 'unknown', connection: 'unknown', permission: 'agent-managed', evidence: '本会话原生工具调用事件（不是完整目录）', lastSeenAtMs: Date.now() });
+    exposure: 'unknown', connection: 'unknown', permission: 'agent-managed', evidence: cliText('Native tool-call event in this session (not a full catalog)', '本会话原生工具调用事件（不是完整目录）'), lastSeenAtMs: Date.now() });
   write(true);
   return {
     init(event: Record<string, unknown>) {
       if (event.type !== 'system' || event.subtype !== 'init' || !Array.isArray(event.tools)) return;
       snapshot.tools = event.tools.filter((name): name is string => typeof name === 'string').map(name => ({
-        ...descriptor(name), discovery: 'live', evidence: 'Claude system/init.tools（仅名称）',
+        ...descriptor(name), discovery: 'live', evidence: cliText('Claude system/init.tools (names only)', 'Claude system/init.tools（仅名称）'),
       }));
-      snapshot.coverage = [{ source: 'session', level: 'names', reason: '会话启动工具名称；Schema、逐工具权限与延迟加载方式未提供' }]; write();
+      snapshot.coverage = [{ source: 'session', level: 'names', reason: cliText('Session startup tool names; schema, per-tool permissions, and lazy-loading details omitted', '会话启动工具名称；Schema、逐工具权限与延迟加载方式未提供') }]; write();
     },
     observe(event: { toolName: string; phase: string }) {
       let tool = snapshot.tools.find(tool => tool.originalName === event.toolName);

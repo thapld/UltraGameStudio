@@ -1,5 +1,6 @@
 import type { CliPlatform } from '@/lib/tauri';
 import type { ProjectMcpTransport } from '@/lib/projectSettings';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 /** Coarse grouping used for filtering the MCP registry. */
 export type McpServerCategory =
@@ -55,6 +56,160 @@ export function mcpCategoryLabel(
 ): string {
   if (locale && locale !== 'zh-CN') return MCP_CATEGORY_LABELS_EN[category];
   return MCP_CATEGORY_LABELS[category];
+}
+
+const MCP_TITLE_EN: Record<string, string> = {
+  'lobehub-mcp-market': 'LobeHub MCP Marketplace',
+  everything: 'Everything (Reference)',
+};
+
+const MCP_DESCRIPTION_EN: Record<string, string> = {
+  'lobehub-mcp-market':
+    'LobeHub MCP Marketplace index covering remote and local MCP plugins; concrete items load when the online API is available.',
+  filesystem:
+    'Safely read, write, and search files within allowed directories — the most common local MCP.',
+  git: 'Read repository status, commit history, and diffs, and perform common Git operations.',
+  github:
+    'Manage GitHub repositories, issues, and PRs; search code and read files.',
+  fetch: 'Fetch web pages and convert them into LLM-friendly Markdown.',
+  memory:
+    'Persistent knowledge-graph memory so models remember entities and relationships across sessions.',
+  'sequential-thinking':
+    'Structured step-by-step reasoning tool to help decompose and reflect on complex problems.',
+  everything:
+    'Official reference server demonstrating all prompts / resources / tools capabilities; ideal for testing.',
+  playwright:
+    'Official Microsoft browser automation MCP for visiting pages, clicking, filling forms, and taking screenshots.',
+  puppeteer:
+    'Puppeteer-based browser automation supporting navigation, screenshots, and JS execution.',
+  'brave-search': 'Web and local search powered by the Brave Search API.',
+  tavily: 'LLM-optimized Tavily web search and page extraction service.',
+  context7:
+    'Provides up-to-date official library and framework docs on demand to reduce API guesswork.',
+  'mcpmarket-auto-install':
+    'MCP auto-installer by mcpmarket.com: searches the official MCP Registry, inspects details, and writes MCP server configs.',
+  postgres:
+    'Query PostgreSQL in read-only mode and expose table schemas as resources.',
+  sqlite: 'Query and analyze local SQLite database files.',
+  slack: 'Read channel messages, send messages, and manage Slack workspaces.',
+  notion: 'Read and update Notion pages and databases to integrate workspace knowledge.',
+  time: 'Provides current time and timezone conversion to fill the model’s time gap.',
+  'blender-mcp':
+    'Connects to Blender to create or edit scenes, materials, and objects in natural language, and run Python scripts and renders.',
+  'houdini-mcp':
+    'Connects to SideFX Houdini via a local plugin and stdio bridge to create/edit nodes, run Python, and drive procedural asset workflows.',
+  'unity-mcp':
+    'Interacts with the Unity Editor to manage assets, scenes, scripts, and components, read console logs, and run editor actions.',
+  'unreal-mcp':
+    'Controls the Unreal Editor via Python/Remote Control to create Actors, Blueprints, levels, and editor automation.',
+  'godot-mcp':
+    'Drives the Godot engine to run projects, capture debug output, manage scenes and scripts, and troubleshoot GDScript.',
+  'cocos-mcp-server':
+    'Connects to the Cocos Creator extension service to inspect and manipulate scenes, nodes, assets, and editor state.',
+  '3dsmax-mcp':
+    'Connects to Autodesk 3ds Max (2023–2027) to create objects, build materials, manage modifiers/controllers, capture viewports, and drive MAXScript workflows.',
+  'maya-mcp':
+    'Connects to Autodesk Maya (2023 / 2025) over command port to create objects, materials, and curves, model in natural language, and build full scenes.',
+  'vibeue-mcp':
+    'Operates Blueprints, materials, widgets, landscapes, animations, and levels inside Unreal Engine 5.7+ via a local MCP proxy with viewport screenshots.',
+};
+
+const MCP_INSTALL_EN: Record<string, string> = {
+  'lobehub-mcp-market':
+    'Open LobeHub MCP Marketplace for installation instructions; concrete items appear once the online catalog loads.',
+  filesystem:
+    'Runs on demand via npx; the first argument is the allowed directory (defaults to {workspace}).',
+  git: 'Requires local uv / Python; runs on demand via uvx.',
+  github: 'Requires a GitHub Personal Access Token; runs on demand via npx.',
+  fetch: 'Requires local uv / Python; runs on demand via uvx.',
+  memory: 'Runs on demand via npx; memory is stored locally by default.',
+  'sequential-thinking': 'Runs on demand via npx; no extra configuration needed.',
+  everything: 'Runs on demand via npx; mainly used for debugging MCP clients.',
+  playwright: 'Runs on demand via npx; downloads browser binaries on first run.',
+  puppeteer: 'Runs on demand via npx; downloads Chromium on first run.',
+  'brave-search': 'Requires a Brave Search API Key; runs on demand via npx.',
+  tavily: 'Requires a Tavily API Key; runs on demand via npx.',
+  context7:
+    'Runs on demand via npx; optionally set an Upstash API Key for higher rate limits.',
+  'mcpmarket-auto-install':
+    'Runs on demand via npx; queries the official MCP Registry and can write MCP configs for target clients. Confirm target config paths before writing.',
+  postgres: 'Pass the connection string as the final argument; runs on demand via npx.',
+  sqlite: 'Requires local uv / Python; runs on demand via uvx.',
+  slack: 'Requires a Slack Bot Token and Team ID; runs on demand via npx.',
+  notion: 'Requires a Notion Integration Token; runs on demand via npx.',
+  time: 'Requires local uv / Python; runs on demand via uvx.',
+  'blender-mcp':
+    'Requires local uv / Python and the BlenderMCP addon installed in Blender; runs on demand via uvx.',
+  'houdini-mcp':
+    'Requires SideFX Houdini and uv / Python 3.12+. Clone wellingfeng/houdini-mcp, install the plugin into houdinimcp scripts, and start the local service in Houdini (default localhost:9876).',
+  'unity-mcp':
+    'Requires uv / Python and the wellingfeng/unity-mcp package installed in Unity; authorize the first connection in the Unity Editor.',
+  'unreal-mcp':
+    'Requires uv / Python with the Python and Remote Control plugins enabled in the UE project; runs on demand via uvx.',
+  'godot-mcp':
+    'Requires local Godot; set GODOT_PATH if auto-discovery fails. Runs on demand via npx.',
+  'cocos-mcp-server':
+    'Install wellingfeng/cocos-mcp-server into project extensions/cocos-mcp-server and enable the extension in Cocos Creator.',
+  '3dsmax-mcp':
+    'Requires uv / Python 3.10+ and 3ds Max 2023–2027. Clone wellingfeng/3dsmax-mcp, run uv sync and uv run python install.py, point --directory to the clone, and restart 3ds Max.',
+  'maya-mcp':
+    'Requires Python 3.10+. Clone wellingfeng/MayaMCP, create a venv and pip install -r requirements.txt, point command to that venv python and args to maya_mcp_server.py. Click Allow All in Maya on first connect.',
+  'vibeue-mcp':
+    'Requires the VibeUE plugin in your UE project and a VibeUE API Key (free at vibeue.com). Set the same bearer token in plugin settings and vibeue-proxy.json, then connect to http://127.0.0.1:8089/mcp.',
+};
+
+const MCP_ENV_LABEL_EN: Record<string, string> = {
+  POSTGRES_CONNECTION_STRING: 'PostgreSQL Connection String',
+};
+
+export function mcpServerDisplayTitle(
+  server: Pick<McpServerDefinition, 'id' | 'title'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return server.title;
+  return MCP_TITLE_EN[server.id] ?? server.title;
+}
+
+export function mcpServerDisplayDescription(
+  server: Pick<McpServerDefinition, 'id' | 'description'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return server.description;
+  return MCP_DESCRIPTION_EN[server.id] ?? server.description;
+}
+
+export function mcpServerDisplayInstall(
+  server: Pick<McpServerDefinition, 'id' | 'install'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return server.install;
+  const known = MCP_INSTALL_EN[server.id];
+  if (known) return known;
+  if (server.install === 'MCP Registry 条目；请查看来源获取连接方式。') {
+    return 'MCP Registry entry; see source for connection instructions.';
+  }
+  if (server.install === 'LobeHub MCP 市场条目；请查看来源获取安装或连接配置。') {
+    return 'LobeHub MCP Marketplace entry; see source for installation or connection details.';
+  }
+  const registryPkgMatch = /^MCP Registry ([^：]+)：(.+)$/.exec(server.install);
+  if (registryPkgMatch) {
+    return `MCP Registry ${registryPkgMatch[1]}: ${registryPkgMatch[2]}`;
+  }
+  const remoteMatch = /^远程 MCP（([^）]+)）：(.+)$/.exec(server.install);
+  if (remoteMatch) {
+    return `Remote MCP (${remoteMatch[1]}): ${remoteMatch[2]}`;
+  }
+  return server.install;
+}
+
+export function mcpEnvVarDisplayLabel(
+  spec: Pick<McpEnvVarSpec, 'key' | 'label'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return spec.label;
+  if (MCP_ENV_LABEL_EN[spec.key]) return MCP_ENV_LABEL_EN[spec.key];
+  if (spec.label === 'PostgreSQL 连接串') return 'PostgreSQL Connection String';
+  return spec.label;
 }
 
 /** Optional prefetch command (npm -g / uv tool install) run before first use. */
@@ -1202,9 +1357,12 @@ function searchableMcpText(server: McpServerDefinition): string {
   return [
     server.id,
     server.title,
+    MCP_TITLE_EN[server.id],
     server.description,
+    MCP_DESCRIPTION_EN[server.id],
     server.category,
     MCP_CATEGORY_LABELS[server.category],
+    MCP_CATEGORY_LABELS_EN[server.category],
     server.registryName,
     server.command,
     ...server.args,

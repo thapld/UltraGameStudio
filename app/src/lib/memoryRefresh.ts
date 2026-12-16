@@ -19,6 +19,7 @@
  */
 
 import { historyStore } from '@/store/history/store';
+import { loadLocale } from '@/lib/composerStorage';
 import { buildReviewTranscript, formatReviewMemoryContext } from '@/core/memoryReview';
 import { readMemoryBase, getMemoryLimits } from '@/lib/memoryStore';
 import { readPersistedSkillSourceSession } from '@/lib/skills';
@@ -198,8 +199,16 @@ export async function refreshMemoryFromHistory(
     if (!reviewSource) throw new Error('MEMORY_SOURCE_USER_MESSAGE_REQUIRED');
     const base = await readMemoryBase(target, target === 'memory' ? options.workspaceId : undefined);
     const usage = { entries: base.entries, used: base.entries.map((entry) => entry.text).join('\n').length, limit: getMemoryLimits()[target] };
+    const isZh = loadLocale() === 'zh-CN';
     const context = formatReviewMemoryContext({
-      label: target === 'user' ? '用户画像（全局）' : '助手笔记（本项目）',
+      label:
+        target === 'user'
+          ? isZh
+            ? '用户画像（全局）'
+            : 'User profile (global)'
+          : isZh
+            ? '助手笔记（本项目）'
+            : 'Assistant notes (this project)',
       entries: usage.entries,
       used: usage.used,
       limit: usage.limit,

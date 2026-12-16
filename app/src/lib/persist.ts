@@ -1,5 +1,10 @@
 import type { IRGraph } from '@/core/ir';
+import { loadLocale } from '@/lib/composerStorage';
 import { tauriAvailable } from './tauri';
+
+function defaultPersistTitle(zh: string, en: string): string {
+  return loadLocale() === 'zh-CN' ? zh : en;
+}
 
 /**
  * CONTRACT: file-level persistence for the workflow IR.
@@ -67,7 +72,7 @@ async function getFs(): Promise<{
 export async function saveWorkflow(
   ir: IRGraph,
   path?: string,
-  title = '保存 Workflow',
+  title = defaultPersistTitle('保存 Workflow', 'Save Workflow'),
 ): Promise<string | null> {
   const json = JSON.stringify(ir, null, 2);
 
@@ -107,7 +112,9 @@ export async function saveWorkflow(
  * Open a workflow IR from disk (Tauri) or localStorage (browser fallback).
  * Returns null if the user cancelled the picker or there is nothing to load.
  */
-export async function openWorkflow(title = '打开 Workflow'): Promise<{
+export async function openWorkflow(
+  title = defaultPersistTitle('打开 Workflow', 'Open Workflow'),
+): Promise<{
   ir: IRGraph;
   path: string | null;
 } | null> {
@@ -182,7 +189,7 @@ export async function autosave(
  */
 export async function exportWorkflowToFile(
   ir: IRGraph,
-  title = '导出 Workflow',
+  title = defaultPersistTitle('导出 Workflow', 'Export Workflow'),
 ): Promise<string | null> {
   const clean = stripRunSnapshot(ir);
   const json = JSON.stringify(clean, null, 2);
@@ -215,7 +222,9 @@ export async function exportWorkflowToFile(
  * the browser fallback opens a real file picker (not localStorage). Returns null
  * when the user cancelled or the file was not a valid workflow IR.
  */
-export async function importWorkflowFromFile(title = '导入 Workflow'): Promise<{
+export async function importWorkflowFromFile(
+  title = defaultPersistTitle('导入 Workflow', 'Import Workflow'),
+): Promise<{
   ir: IRGraph;
   path: string | null;
 } | null> {

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, FileWarning, Loader2 } from 'lucide-react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { previewOfficeDocument, renderPresentationPreview, type OfficePreview } from '@/lib/tauri';
 import { useStore } from '@/store/useStore';
-import { t, tArgs } from '@/lib/i18n';
+import { DEFAULT_LOCALE, t, tArgs, type Locale } from '@/lib/i18n';
 import { usePreviewTheme } from './lib/previewTheme';
 import PdfPreview from './PdfPreview';
 import PreviewZoomControls from './PreviewZoomControls';
@@ -45,8 +45,8 @@ type OfficeState =
   | { status: 'paged'; preview: OfficePreview; layoutError?: string }
   | { status: 'error'; message: string };
 
-function wrapOfficeHtml(body: string, theme: string): string {
-  return withPreviewInteractions(`<!doctype html><html><head><meta charset="utf-8"><style>${theme}${OFFICE_STYLE}</style></head><body>${body}</body></html>`, { scriptNonce: OFFICE_PREVIEW_NONCE });
+function wrapOfficeHtml(body: string, theme: string, locale: Locale = DEFAULT_LOCALE): string {
+  return withPreviewInteractions(`<!doctype html><html><head><meta charset="utf-8"><style>${theme}${OFFICE_STYLE}</style></head><body>${body}</body></html>`, { scriptNonce: OFFICE_PREVIEW_NONCE, locale });
 }
 
 /**
@@ -169,13 +169,13 @@ export default function OfficePreviewPane({
   if (state.status === 'docx') {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-bg">
-        <div className="flex shrink-0 justify-end border-b border-border-soft bg-panel px-3 py-1.5"><PreviewZoomControls zoom={zoom} onZoom={setZoom} /></div>
+        <div className="flex shrink-0 justify-end border-b border-border-soft bg-panel px-3 py-1.5"><PreviewZoomControls zoom={zoom} onZoom={setZoom} locale={locale} /></div>
         <iframe
           ref={frameRef}
           onLoad={onFrameLoad}
           title={fileName}
           sandbox="allow-scripts"
-          srcDoc={wrapOfficeHtml(state.html, theme)}
+          srcDoc={wrapOfficeHtml(state.html, theme, locale)}
           className="min-h-0 flex-1 border-0 bg-bg"
         />
       </div>
@@ -204,7 +204,7 @@ export default function OfficePreviewPane({
         </div>
       )}
       <div className="flex shrink-0 items-center justify-center gap-3 border-b border-border-soft bg-panel px-3 py-1.5 text-xs text-fg-dim">
-        <PreviewZoomControls zoom={zoom} onZoom={setZoom} />
+        <PreviewZoomControls zoom={zoom} onZoom={setZoom} locale={locale} />
         {!isSlides && (
           <>
             <button
@@ -244,7 +244,7 @@ export default function OfficePreviewPane({
         onLoad={onFrameLoad}
         title={isSlides ? fileName : `${fileName} · ${current?.index ?? 1}`}
         sandbox="allow-scripts"
-        srcDoc={wrapOfficeHtml(html, theme)}
+        srcDoc={wrapOfficeHtml(html, theme, locale)}
         className="min-h-0 flex-1 border-0 bg-bg"
       />
     </div>

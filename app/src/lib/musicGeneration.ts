@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -1598,7 +1599,7 @@ async function generateSunoRelayMusic(
     signal,
   });
   const started = await readJsonResponse(response);
-  assertProviderJsonOk(started, 'Suno 中转');
+  assertProviderJsonOk(started, 'Suno relay');
   const immediate = audiosFromJson(started);
   if (immediate.length > 0) return immediate;
   const taskId = taskIdFromJson(started);
@@ -1610,15 +1611,15 @@ async function generateSunoRelayMusic(
       { headers, signal },
     );
     const status = await readJsonResponse(statusResponse);
-    assertProviderJsonOk(status, 'Suno 中转');
+    assertProviderJsonOk(status, 'Suno relay');
     const state = jsonState(status);
     if (isFailedState(state)) {
-      throw new Error(providerErrorMessage(status) || 'Suno 中转 generation failed.');
+      throw new Error(providerErrorMessage(status) || 'Suno relay generation failed.');
     }
     const audios = audiosFromJson(status);
     if (audios.length > 0 && isSuccessState(state, status)) return audios;
   }
-  throw new Error('Suno 中转 job timed out before audio was ready.');
+  throw new Error('Suno relay job timed out before audio was ready.');
 }
 
 async function generateSonautoMusic(
@@ -1714,10 +1715,10 @@ async function generateAliFunMusic(
     },
   );
   const json = await readJsonResponse(response);
-  assertProviderJsonOk(json, '阿里百炼 Fun 音乐');
+  assertProviderJsonOk(json, 'Alibaba Bailian Fun Music');
   const audios = audiosFromJson(json);
   if (audios.length > 0) return audios;
-  throw new Error('阿里百炼 Fun 音乐 returned no audio.');
+  throw new Error('Alibaba Bailian Fun Music returned no audio.');
 }
 
 async function generateFalMusic(
@@ -2548,4 +2549,76 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
       { once: true },
     );
   });
+}
+
+const MUSIC_PROVIDER_EN_LABELS: Partial<Record<BuiltInMusicProviderId, string>> = {
+  'suno-relay-music': 'Suno Relay (one-api)',
+  'ali-fun-music': 'Alibaba Bailian Fun Music',
+};
+
+const MUSIC_PROVIDER_EN_NOTES: Partial<Record<BuiltInMusicProviderId, string>> = {
+  'elevenlabs-music': 'Official Music API for full vocal and instrumental tracks; billed via ElevenLabs credits.',
+  'google-lyria': 'Official Google Gemini / Lyria music generation endpoint.',
+  'minimax-music': 'MiniMax China Open Platform music endpoint (api.minimaxi.com by default; for global keys, set Base URL to https://api.minimax.io/v1).',
+  'stability-stable-audio': 'Official Stable Audio API for music, BGM, and short SFX clips.',
+  'beatoven-maestro': 'Official Beatoven Track Composition API for video, podcast, and commercial BGM; polls async jobs until track_url is ready.',
+  'mureka-song': 'Official Kunlun Mureka vocal song API for lyrics-to-song generation (can also point Base URL to the China mainland domain).',
+  'mureka-instrumental': 'Official Kunlun Mureka instrumental API for BGM and score tracks; shares its API key with Mureka Song.',
+  'tempolor-song': 'Official TemPolor vocal song API for royalty-free songs and lyric-driven tracks; polling returns audio_url.',
+  'tempolor-instrumental': 'Official TemPolor instrumental API for commercial BGM and video scoring; shares its API key with TemPolor Song.',
+  mubert: 'Official Mubert B2B API for royalty-safe BGM; prompts are sent as comma-separated tags.',
+  'sunoapi-music': 'Third-party Suno API service (unofficial). Verify licensing and regional availability before commercial use.',
+  'kie-suno-music': 'Third-party Suno API aggregator (kie.ai, unofficial) that polls record-info for audio. Verify licensing before commercial use.',
+  'suno-relay-music': 'Generic Suno relay standard (/suno/submit/music + /suno/fetch for one-api/new-api gateways such as 302.AI). Unofficial.',
+  'sonauto-song': 'Official Sonauto (now Treblo) async music API for full songs with lyrics; for global keys you can point Base URL to https://api.treblo.com.',
+  'sonauto-instrumental': 'Official Sonauto (now Treblo) instrumental API for BGM and scores; shares its API key with Sonauto Song.',
+  'fal-ace-step': 'fal-hosted ACE-Step for running open-source music generation via fal queues without a local GPU.',
+  'fal-stable-audio': 'fal-hosted Stable Audio for short tracks, loops, and SFX; shares its API key with fal ACE-Step.',
+  'minimax-music-free': 'MiniMax free music endpoint for China mainland trial keys (for global keys, set Base URL to https://api.minimax.io/v1).',
+  'minimax-302-music': '302.AI MiniMax-compatible relay channel for low-volume trials (not an official MiniMax direct endpoint).',
+  'ali-fun-music': 'Alibaba Cloud Bailian Fun Music synchronous API supporting prompts or multi-line lyrics and vocal options.',
+  'huggingface-musicgen': 'Official Hugging Face Inference API for free-tier / experimental runs; verify MusicGen non-commercial license before production.',
+  'huggingface-audioldm2': 'Official Hugging Face Inference API for AudioLDM 2 text-to-music / text-to-audio; shares token with other HF music channels.',
+  'huggingface-tango2': 'Official Hugging Face Inference API for Tango 2 text-to-audio / SFX / ambience; shares token with other HF music channels.',
+  'huggingface-stable-audio': 'Official Hugging Face Inference API for Stable Audio experiments; some weights require accepting license terms or a dedicated endpoint.',
+  'local-ace-step': 'Local ACE-Step endpoint for song and arrangement experiments; expose a POST JSON server returning audio_url, base64, or raw audio.',
+  'local-diffrhythm': 'Local DiffRhythm endpoint for lyrics-to-song and long-form tracks via POST JSON.',
+  'local-yue': 'Local YuE endpoint for full-song generation from lyrics; requires higher VRAM, best wrapped behind a local service.',
+  'local-stable-audio': 'Local Stable Audio endpoint for short music, loops, and SFX; some weights require accepting Hugging Face license terms.',
+  'local-musicgen': 'Local AudioCraft MusicGen endpoint for short tracks and melody conditioning; check non-commercial model weights.',
+  'local-riffusion': 'Local Riffusion endpoint for short loops and real-time experiments; service converts spectrogram output to audio.',
+  'local-audioldm2': 'Local AudioLDM 2 endpoint for text-to-music, ambience, and SFX via POST JSON.',
+  'local-tango2': 'Local Tango 2 endpoint for text-to-audio, SFX, ambience, and short music experiments.',
+  'local-music-server': 'Generic local music endpoint. Any self-hosted service accepting POST JSON and returning audio_url, base64, or raw audio works here.',
+};
+
+const MUSIC_PROVIDER_EN_KEY_LABELS: Partial<Record<BuiltInMusicProviderId, string>> = {
+  'suno-relay-music': 'Relay API Key',
+};
+
+export function musicProviderDisplayLabel(
+  provider: Pick<MusicProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+  settings?: MusicGenerationSettings,
+): string {
+  if (provider.custom || settings?.providerLabels?.[provider.id] || locale === 'zh-CN') {
+    return provider.label;
+  }
+  return MUSIC_PROVIDER_EN_LABELS[provider.id as BuiltInMusicProviderId] ?? provider.label;
+}
+
+export function musicProviderDisplayNote(
+  provider: Pick<MusicProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return MUSIC_PROVIDER_EN_NOTES[provider.id as BuiltInMusicProviderId] ?? provider.note;
+}
+
+export function musicProviderDisplayKeyLabel(
+  provider: Pick<MusicProviderDefinition, 'id' | 'keyLabel' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (provider.custom || locale === 'zh-CN') return provider.keyLabel;
+  return MUSIC_PROVIDER_EN_KEY_LABELS[provider.id as BuiltInMusicProviderId] ?? provider.keyLabel;
 }

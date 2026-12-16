@@ -1,4 +1,5 @@
 import { RUNTIME_ADAPTERS, runtimeAdapterLabel } from '@/lib/adapters';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 /**
  * 能力统一翻译（IR → 各 agent 原生格式）的目标模型。
@@ -133,6 +134,39 @@ export function capabilityTranslateAgents(
 export function capabilityTranslateAgentLabel(agent: string): string {
   if (agent === CROSS_AGENT_AGENT_ID) return 'Agents (跨 agent 标准)';
   return runtimeAdapterLabel(agent);
+}
+
+const CAPABILITY_REASON_EN: Record<string, string> = {
+  '尚无标准 skill 安装目录，待接入':
+    'No standard skill install directory yet; integration pending',
+  '跨 agent 标准暂无统一 MCP 配置格式':
+    'Cross-agent standard has no unified MCP config format yet',
+  '尚无标准 MCP 配置文件，待接入':
+    'No standard MCP config file yet; integration pending',
+  'LSP 为运行时能力，仅生成统一目录清单供复用':
+    'LSP is runtime-bound; writes a shared catalog manifest for reuse',
+};
+
+export function capabilityAgentDisplayLabel(
+  agent: Pick<CapabilityTranslateAgent, 'id' | 'label'> | string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const id = typeof agent === 'string' ? agent : agent.id;
+  if (id === CROSS_AGENT_AGENT_ID) {
+    return locale === 'zh-CN'
+      ? 'Agents (跨 agent 标准)'
+      : 'Agents (Cross-Agent Standard)';
+  }
+  return typeof agent === 'string' ? runtimeAdapterLabel(agent) : agent.label;
+}
+
+export function capabilityAgentDisplayReason(
+  agent: Pick<CapabilityTranslateAgent, 'id' | 'reason'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (!agent.reason) return undefined;
+  if (locale === 'zh-CN') return agent.reason;
+  return CAPABILITY_REASON_EN[agent.reason] ?? agent.reason;
 }
 
 /** 某能力下「原生支持」的 agent id 列表（作为默认勾选）。 */

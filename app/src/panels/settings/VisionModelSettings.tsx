@@ -22,6 +22,9 @@ import {
   saveVisionModelSettings,
   testVisionProviderConnection,
   visionProviderBaseUrl,
+  visionProviderDisplayKeyPlaceholder,
+  visionProviderDisplayLabel,
+  visionProviderDisplayNote,
   visionProviderModel,
   visionProviderReady,
   visionProviders,
@@ -154,7 +157,7 @@ export default function VisionModelSettings({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: visionProviderDisplayLabel(provider, locale),
     hint: `${regionLabel(provider.region, locale)} · ${statusLabel(provider, settings, locale)}`,
     group: categoryLabel(provider.category, locale),
   }));
@@ -450,7 +453,9 @@ function VisionProviderRow({
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-fg">{provider.label}</span>
+            <span className="text-sm font-semibold text-fg">
+              {visionProviderDisplayLabel(provider, locale)}
+            </span>
             <span className={cn(
               'rounded-full border px-2 py-0.5 text-[10px] font-medium',
               regionClass(provider.region),
@@ -473,7 +478,7 @@ function VisionProviderRow({
             </span>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {visionProviderDisplayNote(provider, locale)}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -537,7 +542,7 @@ function VisionProviderRow({
                 type={showKey ? 'text' : 'password'}
                 value={keyValue}
                 onChange={(event) => patch({ key: event.target.value })}
-                placeholder={provider.keyPlaceholder ?? 'API Key'}
+                placeholder={visionProviderDisplayKeyPlaceholder(provider, locale)}
                 autoComplete="off"
                 spellCheck={false}
                 className="w-full rounded-md border border-border bg-panel px-2.5 py-1.5 pr-14 font-mono text-sm text-fg outline-none transition-colors focus:border-accent"

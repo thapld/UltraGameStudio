@@ -1,5 +1,6 @@
 import { captureToolCatalog } from './tool-catalog';
 import { prepareToolCatalogAccess } from './tool-catalog-access';
+import { cliText } from '../lib/locale';
 /**
  * Node `child_process.spawn` port of the Tauri `ai_cli` command
  * (`src-tauri/src/lib.rs`). It reproduces the exact argv, stdin handling,
@@ -689,7 +690,7 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
     // relay rejects the turn (HTTP 40x surfaced as "turn status failed"). The
     // selected model still rides `--model`.
     //
-    // The credential, however, must still come from 设置 → 模型 rather than the
+    // The credential, however, must still come from Settings -> Models rather than the
     // user's global `~/.codex/auth.json`: leaving codex on that stale file is why
     // editing the channel key had no effect at all. So override *only* the
     // selected provider's credential slot via
@@ -721,7 +722,7 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
     if (codexChannelKey) {
       // The channel credential, exported under the variable the overridden
       // `env_key` points at. codex prefers it over the stale `auth.json`, so
-      // 设置 → 模型 finally drives the real request.
+      // Settings -> Models finally drives the real request.
       env[CODEX_CHANNEL_KEY_ENV] = codexChannelKey;
     }
     normalizeSpawnEnv(env);
@@ -752,7 +753,10 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
       cleanupTempDirs();
       reject(
         new Error(
-          `无法启动 CLI "${binary}"：请确认它已安装并在 PATH 中。(${(err as Error).message})`,
+          cliText(
+            `Unable to start CLI "${binary}": please ensure it is installed and on PATH. (${(err as Error).message})`,
+            `无法启动 CLI "${binary}"：请确认它已安装并在 PATH 中。(${(err as Error).message})`,
+          ),
         ),
       );
       return;
@@ -811,7 +815,10 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
     // --- spawn errors (ENOENT etc.) ---
     child.on('error', (err) => {
       finishReject(
-        `无法启动 CLI "${binary}"：请确认它已安装并在 PATH 中。(${err.message})`,
+        cliText(
+          `Unable to start CLI "${binary}": please ensure it is installed and on PATH. (${err.message})`,
+          `无法启动 CLI "${binary}"：请确认它已安装并在 PATH 中。(${err.message})`,
+        ),
       );
     });
 
@@ -849,7 +856,11 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
       }
       if (protocol === 'minimax') {
         const step = mcodeParser.push(v);
-        if (step.progress && step.progress !== '⏳ 正在请求模型…\n') {
+        if (
+          step.progress &&
+          step.progress !== '⏳ Requesting model…\n' &&
+          step.progress !== '⏳ 正在请求模型…\n'
+        ) {
           acc += step.progress;
           opts.onProgress?.(step.progress);
         } else if (step.progress) {
@@ -1022,12 +1033,18 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
     const poll = setInterval(() => {
       if (settled) return;
       if (timeoutSecs > 0 && Date.now() - startedAt >= timeoutSecs * 1000) {
-        timedOutMessage = `CLI "${binary}" 超时（${timeoutSecs}s）已终止。`;
+        timedOutMessage = cliText(
+          `CLI "${binary}" timed out after ${timeoutSecs}s and was terminated.`,
+          `CLI "${binary}" 超时（${timeoutSecs}s）已终止。`,
+        );
         terminateProcessTree(child.pid!);
         return;
       }
       if (idleSecs > 0 && Date.now() - lastActivity >= idleSecs * 1000) {
-        timedOutMessage = `CLI "${binary}" 空转超过 ${idleSecs}s 未产生输出，已终止。`;
+        timedOutMessage = cliText(
+          `CLI "${binary}" was idle for over ${idleSecs}s without producing output and was terminated.`,
+          `CLI "${binary}" 空转超过 ${idleSecs}s 未产生输出，已终止。`,
+        );
         terminateProcessTree(child.pid!);
         return;
       }
@@ -1061,11 +1078,21 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
       const output = currentOutput();
 
       if (cancelled) {
-        finishReject(`CLI "${binary}" 已由用户中断。`);
+        finishReject(
+          cliText(
+            `CLI "${binary}" was interrupted by user.`,
+            `CLI "${binary}" 已由用户中断。`,
+          ),
+        );
         return;
       }
       if (mcodeError) {
-        finishReject(`CLI "${binary}" 本轮执行出错：${mcodeError}`);
+        finishReject(
+          cliText(
+            `CLI "${binary}" turn failed: ${mcodeError}`,
+            `CLI "${binary}" 本轮执行出错：${mcodeError}`,
+          ),
+        );
         return;
       }
       if (timedOutMessage) {
@@ -1091,7 +1118,12 @@ function spawnCliAgentProcess(prompt: string, opts: SpawnCliAgentOpts): Promise<
       }
       const c = code == null ? -1 : code;
       const detail = stderrBuf.trim() || output.trim();
-      finishReject(`CLI "${binary}" 退出码 ${c}: ${detail}`);
+      finishReject(
+        cliText(
+          `CLI "${binary}" exited with code ${c}: ${detail}`,
+          `CLI "${binary}" 退出码 ${c}: ${detail}`,
+        ),
+      );
     });
   });
 }
@@ -1164,7 +1196,7 @@ function codexConfigSelectsNamedModelProviderFromDisk(): boolean {
 /**
  * Env var UGS exports the selected channel's key under for Codex spawns.
  * Overriding `model_providers.<provider>.env_key` to this name is what makes
- * 设置 → 模型 the credential codex actually sends.
+ * Settings -> Models the credential codex actually sends.
  */
 export const CODEX_CHANNEL_KEY_ENV = 'UGS_CODEX_CHANNEL_KEY';
 
@@ -1229,5 +1261,5 @@ function appendErrorContext(err: string, output: string, stderr: string): string
   if (tail.length > ERROR_CONTEXT_LIMIT) {
     tail = `...\n${tail.slice(tail.length - ERROR_CONTEXT_LIMIT)}`;
   }
-  return `${err}\n最近输出:\n${tail}`;
+  return `${err}\n${cliText('Recent output', '最近输出')}:\n${tail}`;
 }

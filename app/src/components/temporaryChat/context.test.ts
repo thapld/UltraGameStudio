@@ -7,14 +7,29 @@ import { browserSource, currentSource, fileSource, observeCurrentSource, registe
 import { useStore } from '@/store/useStore';
 
 describe('temporary chat source snapshots', () => {
-  beforeEach(() => { vi.clearAllMocks(); useStore.setState({ composer: { ...useStore.getState().composer, workspace: 'E:/Game' }, activeSessionId: null, sessions: [], messages: [] }); });
+  beforeEach(() => { vi.clearAllMocks(); useStore.setState({ locale: 'en-US', composer: { ...useStore.getState().composer, workspace: 'E:/Game' }, activeSessionId: null, sessions: [], messages: [] }); });
+  it('defaults to English under en-US store locale with zero CJK leakage', async () => {
+    mocks.preview.mockResolvedValue({ path: 'E:/test.txt', kind: 'text', text: 'Body text', truncated: true });
+    const fileRes = await fileSource({ path: 'test.txt', basename: 'test.txt' }, 'E:/').load();
+    expect(fileRes).toMatchObject({ text: expect.stringContaining('File: E:/test.txt'), note: 'File preview truncated' });
+
+    const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, ts: 0 }) as never;
+    useStore.setState({ activeSessionId: 's1', sessions: [{ id: 's1', title: 'Lag check' }] as never, messages: [msg('a', 'user', 'Why slow?'), msg('b', 'assistant', 'Host stalled')] });
+    const sessionRes = await sessionSource('s1', 'E:/Game').load();
+    expect(sessionRes).toMatchObject({ label: 'Lag check', text: 'Session: Lag check\n\nUser: Why slow?\n\nAssistant: Host stalled' });
+    expect(browserSource().label).toBe('Current webpage');
+    useStore.setState({ activeSessionId: null });
+    expect((await currentSource())?.label).toBe('Quick Chat');
+  });
   it('reads file contents rather than only sharing the path and reports truncation', async () => {
+    useStore.setState({ locale: 'zh-CN' });
     mocks.preview.mockResolvedValue({ path: 'E:/test.txt', kind: 'text', text: '真实正文', truncated: true });
     const result = await fileSource({ path: 'test.txt', basename: 'test.txt' }, 'E:/').load();
     expect(mocks.preview).toHaveBeenCalledWith('test.txt', { cwd: 'E:/' });
     expect(result).toMatchObject({ text: expect.stringContaining('真实正文'), note: '文件预览已截断' });
   });
   it('sends image bytes and reads the live webpage snapshot', async () => {
+    useStore.setState({ locale: 'zh-CN' });
     mocks.preview.mockResolvedValue({ path: 'E:/a.png', kind: 'image' });
     mocks.thumbnail.mockResolvedValue({ mime: 'image/jpeg', base64: 'YWJj' });
     expect(await fileSource({ path: 'a.png', basename: 'a.png' }).load()).toMatchObject({ image: { mime: 'image/jpeg', base64: 'YWJj' } });
@@ -31,7 +46,7 @@ describe('temporary chat source snapshots', () => {
   });
   it('reads the latest session transcript at load time and keeps the newest part of long sessions', async () => {
     const message = (id: string, role: 'user' | 'assistant', text: string) => ({ id, role, text, ts: 0 }) as never;
-    useStore.setState({ activeSessionId: 's1', sessions: [{ id: 's1', title: '卡顿排查' }] as never, messages: [] });
+    useStore.setState({ locale: 'zh-CN', activeSessionId: 's1', sessions: [{ id: 's1', title: '卡顿排查' }] as never, messages: [] });
     const source = sessionSource('s1', 'E:/Game');
     expect(source.live).toBe(true);
     expect(source.key).toBe((await currentSource())?.key);

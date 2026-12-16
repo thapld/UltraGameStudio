@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-pub(super) const LOGIN_HINT: &str = "请在 Grok 渠道点「登录 xAI 账号」，完成授权后重试。";
+pub(super) const LOGIN_HINT: &str = "Click \"Sign in to xAI account\" on the Grok channel, complete authorization, and try again.";
 
 fn auth_file() -> Option<PathBuf> {
     crate::storage_paths::user_home_dir().map(|home| home.join(".grok").join("auth.json"))
@@ -44,9 +44,9 @@ fn login_command(binary: &Path) -> Result<Command, String> {
             &script,
             format!("#!/bin/sh\nexec \"{}\" login --oauth\n", binary.display()),
         )
-        .map_err(|err| format!("写入 Grok 登录脚本失败：{err}"))?;
+        .map_err(|err| format!("Failed to write Grok login script: {err}"))?;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-            .map_err(|err| format!("设置 Grok 登录脚本权限失败：{err}"))?;
+            .map_err(|err| format!("Failed to set permissions on Grok login script: {err}"))?;
         let mut cmd = Command::new("/usr/bin/open");
         cmd.arg(script);
         Ok(cmd)
@@ -66,18 +66,18 @@ fn login_command(binary: &Path) -> Result<Command, String> {
                 return Ok(cmd);
             }
         }
-        Err("请打开系统终端，运行 grok login 并完成 xAI 账号登录。".into())
+        Err("Please open a system terminal, run `grok login`, and complete xAI account sign-in.".into())
     }
 }
 
-/// `open_grok_account_login` 的返回值：仅表示登录窗口已拉起，授权结果由
-/// `grok_account_status` 轮询。
+/// Return value of `open_grok_account_login`: only indicates the login window was launched;
+/// authorization results are polled via `grok_account_status`.
 #[tauri::command]
 pub(crate) async fn open_grok_account_login() -> Result<(), String> {
     static LOGIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _login = LOGIN.try_lock().map_err(|_| "正在打开 xAI 登录。")?;
+    let _login = LOGIN.try_lock().map_err(|_| "Opening xAI sign-in.")?;
     let binary = installed_binary().ok_or_else(|| {
-        "未找到 grok CLI。请先在「本机 CLI 运行时」里安装/更新 Grok，再登录 xAI 账号。".to_string()
+        "grok CLI not found. Install or update Grok under \"Local CLI Runtime\" first, then sign in to your xAI account.".to_string()
     })?;
 
     crate::native_background::run_bounded(
@@ -98,7 +98,7 @@ pub(crate) async fn open_grok_account_login() -> Result<(), String> {
             );
             let mut child = cmd
                 .spawn()
-                .map_err(|err| format!("打开 xAI 登录失败：{err}"))?;
+                .map_err(|err| format!("Failed to open xAI sign-in: {err}"))?;
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -221,15 +221,15 @@ fn account_models(binary: &Path) -> Result<Vec<String>, String> {
     }
     let models = parse_models(&outcome.text);
     if models.is_empty() {
-        return Err(format!("没有获取到 Grok 账号模型。{LOGIN_HINT}"));
+        return Err(format!("No Grok account models were returned. {LOGIN_HINT}"));
     }
     Ok(models)
 }
 
-/// 随手聊启动前的账号门槛：本机要有 grok，且 `~/.grok/auth.json` 已登录。
+/// Account gate before starting Quick Chat: `grok` must be installed and `~/.grok/auth.json` signed in.
 pub(super) fn require_account() -> Result<PathBuf, String> {
     let binary = installed_binary().ok_or_else(|| {
-        "未找到 grok CLI。请先在「本机 CLI 运行时」里安装/更新 Grok，再登录 xAI 账号。".to_string()
+        "grok CLI not found. Install or update Grok under \"Local CLI Runtime\" first, then sign in to your xAI account.".to_string()
     })?;
     if !grok_account_status().logged_in {
         return Err(LOGIN_HINT.into());
@@ -319,7 +319,7 @@ pub(super) fn parse_readonly_chat_line(value: &Value) -> Option<ReadonlyChatPiec
                     .map(str::trim)
                     .filter(|text| !text.is_empty())
                     .map(str::to_owned)
-                    .unwrap_or_else(|| "Grok 账号调用失败".into());
+                    .unwrap_or_else(|| "Grok account invocation failed".into());
                 return Some(ReadonlyChatPiece::Error(detail));
             }
             value
@@ -336,7 +336,7 @@ pub(super) fn parse_readonly_chat_line(value: &Value) -> Option<ReadonlyChatPiec
 #[tauri::command]
 pub(crate) async fn list_grok_account_models() -> Result<Vec<String>, String> {
     let binary = installed_binary().ok_or_else(|| {
-        "未找到 grok CLI。请先在「本机 CLI 运行时」里安装/更新 Grok。".to_string()
+        "grok CLI not found. Install or update Grok under \"Local CLI Runtime\" first.".to_string()
     })?;
     crate::native_background::run_bounded(
         crate::native_background::probe_lane(),

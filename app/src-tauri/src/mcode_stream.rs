@@ -98,7 +98,7 @@ impl McodeParser {
                 }
                 self.requesting_sent = true;
                 McodeStep {
-                    progress: "⏳ 正在请求模型…\n".to_string(),
+                    progress: "⏳ Requesting model…\n".to_string(),
                     ..McodeStep::default()
                 }
             }
@@ -110,7 +110,7 @@ impl McodeParser {
                 ..McodeStep::default()
             },
             "turn.failed" => McodeStep {
-                error: Some(failure_text(event.get("error"), "MiniMax Code 本轮失败")),
+                error: Some(failure_text(event.get("error"), "MiniMax Code turn failed")),
                 usage: event.get("usage").and_then(usage_json),
                 finished: true,
                 ..McodeStep::default()
@@ -170,7 +170,7 @@ impl McodeParser {
         let error = if status != "succeeded" {
             Some(failure_text(
                 result.get("error"),
-                &format!("MiniMax Code 本轮未成功（{status}）"),
+                &format!("MiniMax Code turn did not succeed ({status})"),
             ))
         } else {
             None
@@ -348,7 +348,7 @@ mod tests {
         ];
         let steps: Vec<McodeStep> = events.iter().filter_map(|line| parser.push_line(line)).collect();
         let progress: String = steps.iter().map(|step| step.progress.as_str()).collect();
-        assert_eq!(progress, "⏳ 正在请求模型…\n<think>想</think>你好");
+        assert_eq!(progress, "⏳ Requesting model…\n<think>想</think>你好");
         let tool = steps.iter().find_map(|step| step.tool.clone()).unwrap();
         assert_eq!(tool["name"], "bash");
         assert_eq!(tool["status"], "done");

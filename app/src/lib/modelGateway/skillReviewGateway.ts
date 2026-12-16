@@ -91,7 +91,7 @@ export function createSkillReviewModelPort(
 ): SkillReviewModelPort {
   void origin;
   const route = resolveSkillReviewGatewayRoute(selection, reviewTransport);
-  if (!route) throw new Error('SKILL_REVIEW_UNAVAILABLE: 复盘模型缺少明确的供应商、通道、模型或可用 API 地址/凭据，请在技能学习设置中选择复盘模型');
+  if (!route) throw new Error('SKILL_REVIEW_UNAVAILABLE: review model is missing a provider, channel, model, or valid API endpoint/credentials; select a review model in Skill Learning settings');
   return {
     capability: 'completion-only',
     async complete(request) {

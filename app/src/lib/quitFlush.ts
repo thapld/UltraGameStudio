@@ -84,11 +84,39 @@ export async function installQuitFlushHandler(): Promise<void> {
             // 托盘退出时主窗口可能隐藏，先恢复窗口，再等待原生对话框结果。
             await invoke("focus_main_window");
             const { confirm } = await import("@tauri-apps/plugin-dialog");
+            let resolvedLocale: unknown;
+            try {
+              const storeMod = (await import("@/store/useStore")) as {
+                useStore?: { getState?: () => { locale?: unknown } };
+              };
+              if (typeof storeMod.useStore?.getState === "function") {
+                resolvedLocale = storeMod.useStore.getState()?.locale;
+              }
+            } catch {
+              /* partial mock / unavailable store */
+            }
+            if (!resolvedLocale) {
+              try {
+                const { loadLocale } = await import("@/lib/composerStorage");
+                resolvedLocale = loadLocale();
+              } catch {
+                try {
+                  resolvedLocale = window.localStorage.getItem("ultragamestudio.locale.v2");
+                } catch {
+                  /* localStorage unavailable */
+                }
+              }
+            }
+            const isZh = resolvedLocale === "zh-CN";
             let ok = false;
             try {
               ok = await confirm(
-                `仍有 ${running} 个会话正在运行中，退出会强制中断它们。\n\n确认退出？`,
-                { title: "退出 UltraGameStudio", kind: "warning", okLabel: "退出", cancelLabel: "取消" },
+                isZh
+                  ? `仍有 ${running} 个会话正在运行中，退出会强制中断它们。\n\n确认退出？`
+                  : `${running} session${running === 1 ? " is" : "s are"} still running. Quitting will force-stop ${running === 1 ? "it" : "them"}.\n\nQuit anyway?`,
+                isZh
+                  ? { title: "退出 UltraGameStudio", kind: "warning", okLabel: "退出", cancelLabel: "取消" }
+                  : { title: "Quit UltraGameStudio", kind: "warning", okLabel: "Quit", cancelLabel: "Cancel" },
               );
             } catch (confirmError) {
               // 对话框不可用时按「取消退出」处理：不替用户做中断会话的决定。

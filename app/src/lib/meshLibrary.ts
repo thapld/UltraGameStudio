@@ -15,6 +15,7 @@
 //                   search page with the query so the user can browse there
 //                   (Fab, Unity Asset Store, CGTrader, TurboSquid, Free3D, ...).
 
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { tauriFetch } from '@/lib/tauri';
 import {
   readSettingsRaw,
@@ -151,9 +152,9 @@ const MESH_LIBRARY_CATEGORY_LABELS_EN: Record<MeshLibraryCategory, string> = {
 
 export function meshLibraryCategoryLabel(
   category: MeshLibraryCategory,
-  locale?: string,
+  locale: string = DEFAULT_LOCALE,
 ): string {
-  if (locale && locale !== 'zh-CN') return MESH_LIBRARY_CATEGORY_LABELS_EN[category];
+  if (locale !== 'zh-CN') return MESH_LIBRARY_CATEGORY_LABELS_EN[category];
   return MESH_LIBRARY_CATEGORY_LABELS[category];
 }
 
@@ -399,8 +400,8 @@ function normalizeCustomMeshLibrary(
       typeof source.note === 'string' && source.note.trim()
         ? source.note.trim()
         : category === 'free'
-          ? '自定义免费 3D 模型渠道（深链搜索）。'
-          : '自定义商用 3D 模型渠道（深链搜索）。',
+          ? 'Custom free 3D model channel (deep-link search).'
+          : 'Custom commercial 3D model channel (deep-link search).',
   };
 }
 
@@ -779,6 +780,7 @@ export async function searchMeshLibraries(
   query: string,
   settings = loadMeshLibrarySettings(),
   signal?: AbortSignal,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<MeshSearchResult> {
   const trimmed = query.trim();
   const enabled = meshLibraries(settings).filter((library) =>
@@ -819,7 +821,10 @@ export async function searchMeshLibraries(
               libraryId: library.id,
               libraryLabel: library.label,
               searchUrl,
-              reason: '未配置 API Key，已改为深链搜索页',
+              reason:
+                locale === 'zh-CN'
+                  ? '未配置 API Key，已改为深链搜索页'
+                  : 'API key not configured; switched to deep-link search page',
             });
             return;
           }
@@ -852,13 +857,77 @@ export async function searchMeshLibraries(
         libraryId: library.id,
         libraryLabel: library.label,
         searchUrl,
-        reason: '在线搜索失败，已改为深链搜索页',
+        reason:
+          locale === 'zh-CN'
+            ? '在线搜索失败，已改为深链搜索页'
+            : 'Online search failed; switched to deep-link search page',
       });
     }
   });
 
   await Promise.all(tasks);
   return { query: trimmed, items, linkOuts, errors };
+}
+
+const MESH_LIBRARY_EN_NOTES: Partial<Record<BuiltInMeshLibraryId, string>> = {
+  polyhaven: 'Completely free CC0 model library with a public API and direct glTF/glb downloads; no account required.',
+  sketchfab: 'Large community 3D catalog. Searching requires no token; add an API Token to download glb directly for downloadable models.',
+  'poly-pizza': 'Free low-poly model library requiring an API key; returns directly downloadable glb files.',
+  fab: 'Epic Fab asset marketplace. No public search API; deep-links by keyword to Fab search so downloads complete in your Fab/Epic account.',
+  'unity-asset-store': 'Official Unity Asset Store. Licensed assets are acquired via your Unity account / Package Manager; deep-links to store search.',
+  cgtrader: 'Commercial 3D model marketplace (including some free assets); deep-links by keyword to CGTrader search.',
+  turbosquid: 'Established commercial 3D model marketplace; deep-links by keyword to TurboSquid search.',
+  free3d: 'Mixed free and paid community 3D model site; deep-links by keyword to Free3D search.',
+  thingiverse: 'Community library focused on 3D-printable STL models; deep-links by keyword to Thingiverse search.',
+  quaternius: 'Free CC0 low-poly game asset packs (characters, environments, weapons, etc.) browsed and downloaded by pack.',
+};
+
+const MESH_LIBRARY_EN_KEY_LABELS: Partial<Record<BuiltInMeshLibraryId, string>> = {
+  fab: 'Epic Account Note',
+  'unity-asset-store': 'Unity Account Note',
+};
+
+const MESH_LIBRARY_EN_KEY_PLACEHOLDERS: Partial<Record<BuiltInMeshLibraryId, string>> = {
+  sketchfab: 'Optional; enables direct glb download for downloadable models',
+  'poly-pizza': 'Paste API Key',
+  fab: 'Optional; record the Epic account or note in use',
+  'unity-asset-store': 'Optional; record the Unity account or note in use',
+  thingiverse: 'Optional; record an App Token note',
+};
+
+export function meshLibraryDisplayLabel(
+  library: Pick<MeshLibraryDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  void locale;
+  return library.label;
+}
+
+export function meshLibraryDisplayNote(
+  library: Pick<MeshLibraryDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (library.custom || locale === 'zh-CN') return library.note;
+  return MESH_LIBRARY_EN_NOTES[library.id as BuiltInMeshLibraryId] ?? library.note;
+}
+
+export function meshLibraryDisplayKeyLabel(
+  library: Pick<MeshLibraryDefinition, 'id' | 'keyLabel' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (library.custom || locale === 'zh-CN') return library.keyLabel;
+  return MESH_LIBRARY_EN_KEY_LABELS[library.id as BuiltInMeshLibraryId] ?? library.keyLabel;
+}
+
+export function meshLibraryDisplayKeyPlaceholder(
+  library: Pick<MeshLibraryDefinition, 'id' | 'keyPlaceholder' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string | undefined {
+  if (library.custom || locale === 'zh-CN') return library.keyPlaceholder;
+  return (
+    MESH_LIBRARY_EN_KEY_PLACEHOLDERS[library.id as BuiltInMeshLibraryId] ??
+    library.keyPlaceholder
+  );
 }
 
 

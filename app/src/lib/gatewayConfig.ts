@@ -1,5 +1,6 @@
 import type { IRGraph } from '@/core/ir';
 import type { RuntimeAdapterId } from '@/lib/adapters';
+import { loadLocale } from '@/lib/composerStorage';
 import { tauriAvailable } from '@/lib/tauri';
 import {
   FREE_CHANNEL_PROVIDER_PREFIX,
@@ -539,7 +540,11 @@ export function saveGatewayConfig(config: GatewayConfig): void {
     return;
   }
   if (tauriAvailable() && (!secureStorageAvailable() || diskReadErrors.has(GATEWAY_CONFIG_STORAGE))) {
-    throw new Error('渠道安全存储尚未加载成功，已阻止覆盖网关配置。请重试后再保存。');
+    throw new Error(
+      loadLocale() === 'zh-CN'
+        ? '渠道安全存储尚未加载成功，已阻止覆盖网关配置。请重试后再保存。'
+        : 'Secure provider storage is not ready yet; blocked overwriting gateway configuration. Please retry and save again.',
+    );
   }
   if (secureStorageAvailable()) {
     // Merge, never replace: this runs on every boot-time sync from the

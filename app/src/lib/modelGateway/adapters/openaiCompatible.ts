@@ -13,6 +13,7 @@ import {
   stripResponseFormat,
 } from '@/lib/openaiPayloadGuard';
 import { tauriAvailable, tauriFetch } from '@/lib/tauri';
+import { createTraceId, redactLogSecrets } from '@/lib/traceId';
 import { delay } from '@/runtime/concurrency';
 
 export async function completeOpenAICompatible(
@@ -55,6 +56,8 @@ export async function completeOpenAICompatible(
     encodeImage: request.encodeImage,
   });
 
+  const traceId = createTraceId('llm');
+
   const dispatchOnce = async (
     payload: Record<string, unknown>,
   ): Promise<Response> => {
@@ -65,7 +68,7 @@ export async function completeOpenAICompatible(
       signal: request.signal,
     };
     if (isVisionOrJson && tauriAvailable()) {
-      return tauriFetch(endpoint, init);
+      return tauriFetch(endpoint, init, { traceId });
     }
     try {
       return await fetch(endpoint, init);
@@ -78,10 +81,14 @@ export async function completeOpenAICompatible(
           stream: false,
         };
         delete fallbackPayload.stream_options;
-        return tauriFetch(endpoint, {
-          ...init,
-          body: JSON.stringify(fallbackPayload),
-        });
+        return tauriFetch(
+          endpoint,
+          {
+            ...init,
+            body: JSON.stringify(fallbackPayload),
+          },
+          { traceId },
+        );
       }
       throw err;
     }
@@ -126,7 +133,9 @@ export async function completeOpenAICompatible(
       res = await send(currentBody);
       continue;
     }
-    throw new Error(`HTTP ${res.status}: ${detail}`);
+    throw new Error(
+      `HTTP ${res.status}: ${redactLogSecrets(detail, [apiKey])} [trace=${traceId}]`,
+    );
   }
 
   return readOpenAICompatibleResponse(res, request, Boolean(currentBody.stream));

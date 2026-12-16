@@ -37,6 +37,7 @@ mod preview_window;
 mod project_run;
 mod memory_transactions;
 mod skill_candidates;
+mod log_redact;
 mod proxy_http;
 mod secure_store;
 mod skills;
@@ -26457,6 +26458,99 @@ fn merge_windows_webview2_browser_args(existing: Option<&str>) -> String {
     kept_tokens.join(" ")
 }
 
+const LOG_MAX_FILE_SIZE_BYTES: u128 = 5 * 1024 * 1024;
+const LOG_ROTATION_KEEP_FILES: usize = 5;
+const LOG_NOISY_TARGETS: &[&str] = &[
+    "ureq",
+    "reqwest",
+    "hyper",
+    "hyper_util",
+    "rustls",
+    "tao",
+    "wry",
+];
+
+fn format_redacted_log_line(
+    timestamp: &str,
+    level: log::Level,
+    target: &str,
+    message: &str,
+) -> String {
+    let redacted = log_redact::redact_secrets(message);
+    format!("[{timestamp}][{level}][{target}] {redacted}")
+}
+
+fn build_tauri_log_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    let mut targets = vec![tauri_plugin_log::Target::new(
+        tauri_plugin_log::TargetKind::LogDir {
+            file_name: Some("ultragamestudio".into()),
+        },
+    )];
+    if cfg!(debug_assertions) {
+        targets.push(tauri_plugin_log::Target::new(
+            tauri_plugin_log::TargetKind::Stdout,
+        ));
+    }
+
+    let mut builder = tauri_plugin_log::Builder::default()
+        .level(log::LevelFilter::Info)
+        .max_file_size(LOG_MAX_FILE_SIZE_BYTES)
+        .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(
+            LOG_ROTATION_KEEP_FILES,
+        ))
+        .targets(targets);
+
+    for &noisy in LOG_NOISY_TARGETS {
+        builder = builder.level_for(noisy, log::LevelFilter::Warn);
+    }
+
+    // Register .format(...) last so .timezone_strategy() never overwrites redaction.
+    builder
+        .format(|out, message, record| {
+            let timestamp = log_redact::format_utc_timestamp(std::time::SystemTime::now());
+            let line = format_redacted_log_line(
+                &timestamp,
+                record.level(),
+                record.target(),
+                &message.to_string(),
+            );
+            out.finish(format_args!("{line}"));
+        })
+        .build()
+}
+
+#[cfg(test)]
+mod log_plugin_tests {
+    use super::*;
+
+    #[test]
+    fn release_log_policy_uses_5mb_keep_some_5_and_redacts_secrets() {
+        assert_eq!(LOG_MAX_FILE_SIZE_BYTES, 5 * 1024 * 1024);
+        assert_eq!(LOG_ROTATION_KEEP_FILES, 5);
+        assert!(LOG_NOISY_TARGETS.contains(&"ureq"));
+        assert!(LOG_NOISY_TARGETS.contains(&"reqwest"));
+        assert!(LOG_NOISY_TARGETS.contains(&"hyper"));
+        assert!(LOG_NOISY_TARGETS.contains(&"hyper_util"));
+        assert!(LOG_NOISY_TARGETS.contains(&"rustls"));
+        assert!(LOG_NOISY_TARGETS.contains(&"tao"));
+        assert!(LOG_NOISY_TARGETS.contains(&"wry"));
+
+        let line = format_redacted_log_line(
+            "2026-12-16T08:33:33.125Z",
+            log::Level::Info,
+            "app_lib::proxy_http",
+            "Authorization: Bearer tami_sk_live_999 FLOW_ROUTER_API_KEY=fr_secret_1",
+        );
+        assert!(!line.contains("tami_sk_live_999"), "{line}");
+        assert!(!line.contains("fr_secret_1"), "{line}");
+        assert!(line.starts_with("[2026-12-16T08:33:33.125Z][INFO][app_lib::proxy_http] "));
+        assert!(line.contains("Bearer [REDACTED]"), "{line}");
+        assert!(line.contains("FLOW_ROUTER_API_KEY=[REDACTED]"), "{line}");
+
+        let _plugin = build_tauri_log_plugin::<tauri::Wry>();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Windows/WebView2: disable native window occlusion detection and
@@ -26485,13 +26579,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
+            app.handle().plugin(build_tauri_log_plugin())?;
 
             start_slash_catalog_scan(app.handle().clone());
             performance::start(app.handle().clone());

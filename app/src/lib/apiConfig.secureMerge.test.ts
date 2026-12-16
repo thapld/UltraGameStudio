@@ -112,8 +112,26 @@ describe('apiConfig secure record merge semantics', () => {
     await secure.initializeSecureStorage();
     await secure.writeSecureRecordAwaited('providers.apiKeys.v1', { p1: 'new-p1', p2: 'k2' });
     await secure.writeSecureRecordAwaited('gateway.channelApiKeys.v1', { '["p1","default"]': 'new-p1', '["p2","default"]': 'k2' });
-    seedProviderList(['p1', 'p2']);
-    secure.flushSecretsToLocalStorageFallback();
+    // Seed a stale inline mirror directly so cleared-entry non-resurrection stays exercised.
+    window.localStorage.setItem(
+      PROVIDERS_KEY,
+      JSON.stringify([
+        {
+          id: 'p1',
+          kind: 'anthropic',
+          name: 'p1',
+          baseUrl: 'https://example.test',
+          apiKey: 'new-p1',
+        },
+        {
+          id: 'p2',
+          kind: 'anthropic',
+          name: 'p2',
+          baseUrl: 'https://example.test',
+          apiKey: 'k2',
+        },
+      ]),
+    );
     const mirror = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('quota exhausted', 'QuotaExceededError');
     });

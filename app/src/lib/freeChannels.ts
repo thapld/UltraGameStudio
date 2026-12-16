@@ -519,6 +519,9 @@ function removeBlob(key: string): void {
 function readRecord(key: string): Record<string, string> {
   try {
     if (!hasWindow()) return {};
+    if (key === KEYS_STORAGE && isTauri() && !secureStorageAvailable()) {
+      return {};
+    }
     const secureKeys = key === KEYS_STORAGE && secureStorageAvailable();
     const raw = readBlob(key);
     const out: Record<string, string> = {};
@@ -572,14 +575,19 @@ function writeRecord(key: string, value: Record<string, string>): boolean {
   try {
     if (!hasWindow()) return false;
     const next = JSON.stringify(value);
-    if (key === KEYS_STORAGE && secureStorageAvailable()) {
-      const changed = writeSecureRecord(FREE_CHANNEL_API_KEYS_SECRET, value);
-      window.localStorage.removeItem(key);
-      for (const legacyKey of LEGACY_RECORD_STORAGE[key] ?? []) {
-        window.localStorage.removeItem(legacyKey);
+    if (key === KEYS_STORAGE) {
+      if (secureStorageAvailable()) {
+        const changed = writeSecureRecord(FREE_CHANNEL_API_KEYS_SECRET, value);
+        window.localStorage.removeItem(key);
+        for (const legacyKey of LEGACY_RECORD_STORAGE[key] ?? []) {
+          window.localStorage.removeItem(legacyKey);
+        }
+        if (changed) window.dispatchEvent(new Event('ugs:gateway-config-changed'));
+        return changed;
       }
-      if (changed) window.dispatchEvent(new Event('ugs:gateway-config-changed'));
-      return changed;
+      if (isTauri()) {
+        return false;
+      }
     }
     if (readBlob(key) === next) return false;
     if (!writeBlob(key, next)) return false;
@@ -679,10 +687,10 @@ export function importFreeChannelsConfig(
     nextModels[id] = value;
   }
 
-  writeRecord(KEYS_STORAGE, nextKeys);
+  const keysImported = keys > 0 ? (writeRecord(KEYS_STORAGE, nextKeys) ? keys : 0) : 0;
   writeRecord(MODELS_STORAGE, nextModels);
 
-  return { keys, models, skipped: payload.skipped };
+  return { keys: keysImported, models, skipped: payload.skipped };
 }
 
 export function getFreeChannelKey(id: string): string {
@@ -810,6 +818,7 @@ function freeChannelReadyBase(channel: FreeChannel): boolean {
 }
 
 export function applyFreeChannelEnvKeys(keys: Record<string, string>): string[] {
+  if (isTauri() && !secureStorageAvailable()) return [];
   const imported: string[] = [];
   const next = readRecord(KEYS_STORAGE);
   for (const channel of FREE_CHANNELS) {
@@ -820,7 +829,7 @@ export function applyFreeChannelEnvKeys(keys: Record<string, string>): string[] 
     next[channel.id] = key;
     imported.push(channel.id);
   }
-  if (imported.length > 0) writeRecord(KEYS_STORAGE, next);
+  if (imported.length > 0 && !writeRecord(KEYS_STORAGE, next)) return [];
   return imported;
 }
 
@@ -890,6 +899,7 @@ function getCachedFreeProxyToken(): string {
     if (secureStorageAvailable()) {
       return readSecureSecret(FREE_PROXY_TOKEN_SECRET).trim();
     }
+    if (isTauri()) return '';
     return window.localStorage.getItem(TOKEN_STORAGE)?.trim() ?? '';
   } catch {
     return '';
@@ -904,6 +914,9 @@ function setCachedFreeProxyToken(token: string): void {
       const changed = writeSecureSecret(FREE_PROXY_TOKEN_SECRET, trimmed);
       window.localStorage.removeItem(TOKEN_STORAGE);
       if (changed) window.dispatchEvent(new Event('ugs:gateway-config-changed'));
+      return;
+    }
+    if (isTauri()) {
       return;
     }
     const prev = window.localStorage.getItem(TOKEN_STORAGE);

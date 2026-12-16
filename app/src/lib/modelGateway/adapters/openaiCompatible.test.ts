@@ -611,4 +611,48 @@ describe('completeOpenAICompatible', () => {
     ).rejects.toThrow('NO_BASE_URL');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('passes llm traceId to tauriFetch without mutating headers and redacts secrets on HTTP error', async () => {
+    tauriMocks.tauriAvailable.mockReturnValue(true);
+    tauriMocks.tauriFetch.mockResolvedValueOnce(
+      new Response('bad key Bearer sk-secret-llm and api_key=leak_llm', { status: 500 }),
+    );
+
+    await expect(
+      completeOpenAICompatible({
+        route: {
+          selection: { adapter: 'codex', modelClass: 'vlm' },
+          adapter: 'codex',
+          modelClass: 'vlm',
+          model: 'vlm',
+          transport: 'openai-compatible',
+          mode: 'direct',
+          apiKey: 'sk-secret-llm',
+          baseUrl: 'https://api-cdn.example.com/v1',
+          label: 'CDN',
+          source: 'global',
+        },
+        system: 's',
+        userContent: 'describe',
+        userImages: ['data:image/jpeg;base64,/9j/AAAA'],
+      }),
+    ).rejects.toSatisfy((err: Error) => {
+      expect(err.message).toMatch(/^HTTP 500: .*\[trace=llm-[0-9a-z]+-[0-9a-z]{6}\]$/);
+      expect(err.message).not.toContain('sk-secret-llm');
+      expect(err.message).not.toContain('leak_llm');
+      return true;
+    });
+
+    expect(tauriMocks.tauriFetch).toHaveBeenCalledOnce();
+    const call = tauriMocks.tauriFetch.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+      { traceId?: string }?,
+    ];
+    expect(call[2]?.traceId).toMatch(/^llm-/);
+    expect(call[1].headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer sk-secret-llm',
+    });
+  });
 });

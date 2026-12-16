@@ -676,7 +676,12 @@ function assistantHeaderLabel(message: Message, locale: Locale): string {
   if (!level) return route;
   const key = thinkingLevelLabelKey(level);
   const label = key ? t(locale, key) : level;
-  return [route, `${t(locale, "dock.thinkingTitle")}：${label}`].filter(Boolean).join(" · ");
+  return [
+    route,
+    `${t(locale, "dock.thinkingTitle")}${locale === "zh-CN" ? "：" : ": "}${label}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function translatedAnswerTitle(target: Locale, locale: Locale): string {
@@ -1911,7 +1916,11 @@ export default function AIDock({
         : locale.startsWith("zh")
           ? "文件处理失败"
           : "File handling failed";
-      setFileUploadTipText(detail ? `${prefix}：${detail}` : prefix);
+      setFileUploadTipText(
+        detail
+          ? `${prefix}${locale.startsWith("zh") ? "：" : ": "}${detail}`
+          : prefix,
+      );
     },
     [locale],
   );

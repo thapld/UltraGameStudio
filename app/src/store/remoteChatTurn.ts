@@ -105,24 +105,28 @@ function compactLog(line: RemoteJobLogLine): string {
   return `${phase}${stream}${text}`;
 }
 
-function statusLabel(status: RemoteJobStatus): string {
+function statusLabel(
+  status: RemoteJobStatus,
+  locale: string = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   switch (status) {
     case 'queued':
-      return '排队中';
+      return isZh ? '排队中' : 'Queued';
     case 'cloning':
-      return '克隆仓库';
+      return isZh ? '克隆仓库' : 'Cloning repo';
     case 'running':
-      return '远程执行';
+      return isZh ? '远程执行' : 'Running remotely';
     case 'diffing':
-      return '生成 diff';
+      return isZh ? '生成 diff' : 'Generating diff';
     case 'pushing':
-      return '推送分支';
+      return isZh ? '推送分支' : 'Pushing branch';
     case 'done':
-      return '完成';
+      return isZh ? '完成' : 'Completed';
     case 'error':
-      return '失败';
+      return isZh ? '失败' : 'Failed';
     case 'canceled':
-      return '已取消';
+      return isZh ? '已取消' : 'Canceled';
     default:
       return status;
   }
@@ -167,9 +171,12 @@ export function buildRemoteRouteLabel(args: {
   adapter: 'claude' | 'codex' | 'gemini' | undefined;
   providerName?: string;
   model?: string;
+  locale?: string;
 }): string {
+  const projectLabel =
+    (args.locale ?? DEFAULT_LOCALE) === 'zh-CN' ? '云端项目' : 'Remote project';
   const parts: string[] = [
-    args.config ? `云端项目 · ${args.config.label}` : '云端项目',
+    args.config ? `${projectLabel} · ${args.config.label}` : projectLabel,
     adapterDisplayLabel(args.adapter),
   ];
   if (args.providerName) parts.push(args.providerName);
@@ -361,10 +368,17 @@ export function fencedBlock(body: string, info: string): string {
   return `\n\n${fence}${info}\n${body}\n${fence}`;
 }
 
-function clipRemoteFinalOutput(text: string): string {
+function clipRemoteFinalOutput(
+  text: string,
+  locale: string = DEFAULT_LOCALE,
+): string {
   const trimmed = text.trim();
   if (trimmed.length <= MAX_REMOTE_FINAL_OUTPUT_CHARS) return trimmed;
-  return `${trimmed.slice(0, MAX_REMOTE_FINAL_OUTPUT_CHARS).trimEnd()}\n\n…（远程输出过长，已截断）`;
+  const suffix =
+    locale === 'zh-CN'
+      ? '…（远程输出过长，已截断）'
+      : '… (remote output too long, truncated)';
+  return `${trimmed.slice(0, MAX_REMOTE_FINAL_OUTPUT_CHARS).trimEnd()}\n\n${suffix}`;
 }
 
 function appendRemoteLogText(current: string, next: string): string {
@@ -473,14 +487,17 @@ function mergeRemoteLogs(
   return out;
 }
 
-function extractRemoteAssistantText(logs: readonly RemoteJobLogLine[]): string {
+function extractRemoteAssistantText(
+  logs: readonly RemoteJobLogLine[],
+  locale: string = DEFAULT_LOCALE,
+): string {
   const stdout = logs
     .filter((line) => line.phase === 'model' && line.stream !== 'stderr' && line.text)
     .map((line) => line.text ?? '')
     .join('');
   if (!stdout.trim()) return '';
   const parsed = parseAgentJsonOutput(stdout);
-  return clipRemoteFinalOutput(parsed || plainOutputFallback(stdout));
+  return clipRemoteFinalOutput(parsed || plainOutputFallback(stdout), locale);
 }
 
 function extractRemoteModelError(logs: readonly RemoteJobLogLine[]): string {
@@ -516,24 +533,29 @@ function extractRemoteModelError(logs: readonly RemoteJobLogLine[]): string {
 function remoteErrorTextForJob(
   job: RemoteJob,
   liveLogs: readonly RemoteJobLogLine[],
+  locale: string = DEFAULT_LOCALE,
 ): string {
+  const isZh = locale === 'zh-CN';
+  const errorPrefix = isZh ? '错误：' : 'Error: ';
+  const detailPrefix = isZh ? '详细原因：' : 'Details: ';
   const primary = job.error?.trim() ?? '';
   const detail = extractRemoteModelError(mergeRemoteLogs(liveLogs, job.logs));
   if (!primary && !detail) return '';
-  if (!detail || primary.includes(detail)) return `\n\n错误：${primary}`;
-  if (!primary) return `\n\n错误：${detail}`;
-  return `\n\n错误：${primary}\n详细原因：${detail}`;
+  if (!detail || primary.includes(detail)) return `\n\n${errorPrefix}${primary}`;
+  if (!primary) return `\n\n${errorPrefix}${detail}`;
+  return `\n\n${errorPrefix}${primary}\n${detailPrefix}${detail}`;
 }
 
 function remoteAssistantBlockForJob(
   job: RemoteJob,
   liveLogs: readonly RemoteJobLogLine[],
   liveMessages: readonly RemoteJobMessage[],
+  locale: string = DEFAULT_LOCALE,
 ): string {
   if (job.status !== 'done') return '';
-  const messageText = extractRemoteAssistantMessages(liveMessages, job.messages ?? []);
+  const messageText = extractRemoteAssistantMessages(liveMessages, job.messages ?? [], locale);
   const assistantText =
-    messageText || extractRemoteAssistantText(mergeRemoteLogs(liveLogs, job.logs));
+    messageText || extractRemoteAssistantText(mergeRemoteLogs(liveLogs, job.logs), locale);
   if (!assistantText || outputLooksLikeProtocolNoise(assistantText)) return '';
   return `\n\n${assistantText}`;
 }
@@ -556,11 +578,12 @@ function mergeRemoteMessages(
 function extractRemoteAssistantMessages(
   liveMessages: readonly RemoteJobMessage[],
   jobMessages: readonly RemoteJobMessage[],
+  locale: string = DEFAULT_LOCALE,
 ): string {
   const messages = mergeRemoteMessages(liveMessages, jobMessages)
     .filter((message) => message.role === 'assistant' && message.text)
     .map((message) => message.text ?? '');
-  return clipRemoteFinalOutput(messages.join('').trim());
+  return clipRemoteFinalOutput(messages.join('').trim(), locale);
 }
 
 async function buildRemotePrompt(options: StartRemoteChatTurnOptions): Promise<string> {
@@ -759,6 +782,7 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
   const secrets = readRemoteSecrets(workspaceId);
   const startedAt = Date.now();
   // 信息流头部先按当前选择估算渠道/模型；真正提交任务后再用解析出的模型刷新。
+  const isZh = options.locale === 'zh-CN';
   const initialRoute = resolveRemoteRoute(
     config,
     workspaceId,
@@ -769,6 +793,7 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
     adapter: initialRoute.adapter,
     providerName: initialRoute.providerName,
     model: initialRoute.model,
+    locale: options.locale,
   });
   const messageId = shortId('m');
   let currentStatus: RemoteJobStatus = 'queued';
@@ -804,8 +829,10 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
   };
 
   const render = (body: string): string => {
-    const elapsed = `${options.formatClock(startedAt)} → ${options.formatClock(Date.now())} · 耗时 ${options.formatDuration(Date.now() - startedAt)}`;
-    return `⏱ ${elapsed}\n⚙ 路由：${routeLabel}\n${body}`;
+    const elapsedLabel = isZh ? '耗时' : 'Elapsed';
+    const routeHeading = isZh ? '路由：' : 'Route: ';
+    const elapsed = `${options.formatClock(startedAt)} → ${options.formatClock(Date.now())} · ${elapsedLabel} ${options.formatDuration(Date.now() - startedAt)}`;
+    return `⏱ ${elapsed}\n⚙ ${routeHeading}${routeLabel}\n${body}`;
   };
   const setMessage = (text: string, persist: boolean, usage?: Message['usage']) => {
     options.ch.messages = options.ch.messages.map((message) =>
@@ -826,10 +853,10 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
     if (!text) return;
     logText = appendRemoteLogText(logText, text);
     const assistantBlock = assistantText.trim()
-      ? `\n\n${clipRemoteFinalOutput(assistantText)}`
+      ? `\n\n${clipRemoteFinalOutput(assistantText, options.locale)}`
       : '';
     setMessage(
-      render(`⟳ ${statusLabel(currentStatus)}…${assistantBlock}\n\n${logText}`),
+      render(`⟳ ${statusLabel(currentStatus, options.locale)}…${assistantBlock}\n\n${logText}`),
       false,
     );
   };
@@ -843,10 +870,10 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
       if (text) logText = appendRemoteLogText(logText, text);
     }
     const assistantBlock = assistantText.trim()
-      ? `\n\n${clipRemoteFinalOutput(assistantText)}`
+      ? `\n\n${clipRemoteFinalOutput(assistantText, options.locale)}`
       : '';
     setMessage(
-      render(`⟳ ${statusLabel(currentStatus)}…${assistantBlock}${logText ? `\n\n${logText}` : ''}`),
+      render(`⟳ ${statusLabel(currentStatus, options.locale)}…${assistantBlock}${logText ? `\n\n${logText}` : ''}`),
       false,
     );
   };
@@ -858,19 +885,25 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
     const status = job.status;
     const patch = job.result?.patch?.trim();
     const pushed = job.result?.pushed
-      ? `\n\n已推送分支：${job.result.pushBranch ?? config?.pushBranch ?? ''}`
+      ? `\n\n${isZh ? '已推送分支：' : 'Pushed branch: '}${job.result.pushBranch ?? config?.pushBranch ?? ''}`
       : '';
     const patchBlock = patch ? fencedBlock(patch, 'diff') : '';
-    const error = remoteErrorTextForJob(job, liveLogs);
-    const assistantBlock = remoteAssistantBlockForJob(job, liveLogs, liveMessages);
+    const error = remoteErrorTextForJob(job, liveLogs, options.locale);
+    const assistantBlock = remoteAssistantBlockForJob(job, liveLogs, liveMessages, options.locale);
     // A failed job may still have edited files; label the diff as a partial
     // result rather than presenting it as a clean change set.
     const patchSection =
-      patch && status !== 'done' ? `\n\n（任务未成功，以下为当前改动）${patchBlock}` : patchBlock;
+      patch && status !== 'done'
+        ? `\n\n${isZh ? '（任务未成功，以下为当前改动）' : '(Task did not succeed; partial changes below)'}${patchBlock}`
+        : patchBlock;
     const visibleBody =
       status === 'done'
-        ? `✓ 远程任务完成${assistantBlock}${pushed}${patchBlock}`
-        : `✗ 远程任务${status === 'canceled' ? '已取消' : '失败'}${error}${assistantBlock}${patchSection}`;
+        ? `${isZh ? '✓ 远程任务完成' : '✓ Remote task completed'}${assistantBlock}${pushed}${patchBlock}`
+        : `${
+            isZh
+              ? `✗ 远程任务${status === 'canceled' ? '已取消' : '失败'}`
+              : `✗ Remote task ${status === 'canceled' ? 'canceled' : 'failed'}`
+          }${error}${assistantBlock}${patchSection}`;
     const body = `${remoteSessionFileSentinelsForJob(job)}${visibleBody}`;
     setMessage(
       render(closeRunningRemoteToolCards(body, status === 'done' ? 'done' : 'error')),
@@ -901,7 +934,10 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
     foregroundEnded = true;
     try {
       const msg = err instanceof Error ? err.message : String(err);
-      setMessage(render(`✗ 远程任务启动失败：${msg}`), true);
+      setMessage(
+        render(`${isZh ? '✗ 远程任务启动失败：' : '✗ Failed to start remote task: '}${msg}`),
+        true,
+      );
       options.syncAndPersistSessionRunStatus(sourceSessionKey, 'error');
       options.removeAiEditChannel(options.ch);
     } finally {
@@ -917,7 +953,7 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
     finally { cleanupForeground(); }
     if (learningSource && job && !signal.aborted) {
       await finishRemoteLearning({ ...learningSource,
-        finalAnswer: extractRemoteAssistantMessages(liveMessages, job.messages ?? []) });
+        finalAnswer: extractRemoteAssistantMessages(liveMessages, job.messages ?? [], options.locale) });
     }
   })().catch(() => {
     // Learning is advisory and must not rewrite the actual task result.
@@ -929,7 +965,7 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
     {
       id: messageId,
       role: 'assistant',
-      text: render('⟳ 正在提交远程任务…'),
+      text: render(isZh ? '⟳ 正在提交远程任务…' : '⟳ Submitting remote task…'),
       routeLabel,
       createdAt: startedAt,
     },
@@ -938,10 +974,18 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
   options.aiEditCommitMessages(options.ch, false);
 
   void (async () => {
-    if (!config) throw new Error('云端项目不存在。');
+    if (!config) {
+      throw new Error(isZh ? '云端项目不存在。' : 'Remote project does not exist.');
+    }
     const connection = await resolveRemoteRunnerConnectionAsync(config);
     if (foregroundEnded) return;
-    if (!connection) throw new Error('云端服务未配置。请先配置服务器地址和访问 Token。');
+    if (!connection) {
+      throw new Error(
+        isZh
+          ? '云端服务未配置。请先配置服务器地址和访问 Token。'
+          : 'Remote service is not configured. Please configure the server URL and access token first.',
+      );
+    }
     const client = new RunnerClient(connection.serverUrl, connection.token);
     if (config.projectId || config.repoUrl) {
       config = await ensureRemoteWorkspaceProject(config, client);
@@ -978,6 +1022,7 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
       adapter: route.adapter,
       providerName: route.providerName,
       model: route.model,
+      locale: options.locale,
     });
     const prompt = await buildRemotePrompt({ ...options, prompt: skillContext.prompt });
     await sourceReady;
@@ -1020,7 +1065,10 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
       }
     }
     currentStatus = job.status;
-    setMessage(render(`⟳ ${statusLabel(job.status)}…\n任务 ID：${job.id}`), true);
+    setMessage(
+      render(`⟳ ${statusLabel(job.status, options.locale)}…\n${isZh ? '任务 ID：' : 'Task ID: '}${job.id}`),
+      true,
+    );
     unsubscribe = client.streamJob(job.id, {
       onLog: appendLog,
       onMessage: appendRemoteMessage,
@@ -1028,10 +1076,10 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
         currentStatus = status;
         if (!TERMINAL_STATUSES.has(status)) {
           const assistantBlock = assistantText.trim()
-            ? `\n\n${clipRemoteFinalOutput(assistantText)}`
+            ? `\n\n${clipRemoteFinalOutput(assistantText, options.locale)}`
             : '';
           setMessage(
-            render(`⟳ ${statusLabel(status)}…${assistantBlock}${logText ? `\n\n${logText}` : ''}`),
+            render(`⟳ ${statusLabel(status, options.locale)}…${assistantBlock}${logText ? `\n\n${logText}` : ''}`),
             false,
           );
         }
@@ -1045,7 +1093,13 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
         const lookup = new AbortController();
         const timeout = globalThis.setTimeout(() => {
           stopLookup();
-          fail(new Error('远程事件流已结束，读取任务终态超时。'));
+          fail(
+            new Error(
+              isZh
+                ? '远程事件流已结束，读取任务终态超时。'
+                : 'Remote event stream ended, and reading the final task status timed out.',
+            ),
+          );
         }, 10_000);
         const cleanupLookup = () => {
           globalThis.clearTimeout(timeout);
@@ -1058,7 +1112,13 @@ export function startRemoteChatTurn(options: StartRemoteChatTurnOptions): void {
             const savedJob = await client.getJob(job.id, { signal: lookup.signal });
             if (foregroundEnded) return;
             if (savedJob.id !== job.id || !TERMINAL_STATUSES.has(savedJob.status)) {
-              fail(new Error('远程事件流已结束，但未取得该任务的终态；请检查服务端任务记录。'));
+              fail(
+                new Error(
+                  isZh
+                    ? '远程事件流已结束，但未取得该任务的终态；请检查服务端任务记录。'
+                    : 'Remote event stream ended without a terminal task status; please check the server task logs.',
+                ),
+              );
               return;
             }
             finish(savedJob);

@@ -57,6 +57,7 @@ import {
   type RemoteWorkspaceConnectionState,
 } from '@/lib/remoteWorkspaceStatus';
 import {
+  formatWorkspaceDisplayName,
   uniqueWorkspaceHistory,
   workspacePathKey,
 } from '@/lib/workspaceHistory';
@@ -100,7 +101,7 @@ import {
 } from '@/lib/tauri';
 import { useResizableWidth } from '@/lib/useResizableWidth';
 import { useAutoHideScroll } from '@/hooks/useAutoHideScroll';
-import { t, tArgs } from '@/lib/i18n';
+import { DEFAULT_LOCALE, t, tArgs } from '@/lib/i18n';
 import {
   assetMatchesWorkspace,
   isOutputAsset,
@@ -325,15 +326,23 @@ function sessionMatchesSearch(
   workspace: Pick<WorkspaceSummary, 'name' | 'path'> | undefined,
   query: string,
   fullTextMatchIds: Set<string> | null,
+  locale: Locale = DEFAULT_LOCALE,
 ): boolean {
   if (!query) return true;
 
   // Summary fields (title / last-message preview / workspace identity) match
   // instantly without loading message bodies.
+  const formattedWorkspaceName = workspace
+    ? formatWorkspaceDisplayName(workspace.name, locale)
+    : undefined;
   if (
-    [session.title, session.preview, workspace?.name, workspace?.path].some(
-      (value) => value?.toLowerCase().includes(query) ?? false,
-    )
+    [
+      session.title,
+      session.preview,
+      workspace?.name,
+      formattedWorkspaceName,
+      workspace?.path,
+    ].some((value) => value?.toLowerCase().includes(query) ?? false)
   ) {
     return true;
   }
@@ -1297,7 +1306,7 @@ export default function Sidebar({
       window.alert(
         t(locale, 'workspaceList.alreadyExists').replace(
           '{name}',
-          existing.name,
+          formatWorkspaceDisplayName(existing.name, locale),
         ),
       );
     }
@@ -1537,6 +1546,7 @@ export default function Sidebar({
                   workspace,
                   normalizedQuery,
                   resolvedFullTextIds,
+                  locale,
                 ),
               )
             : forest;
@@ -1551,6 +1561,7 @@ export default function Sidebar({
                     workspace,
                     normalizedQuery,
                     resolvedFullTextIds,
+                    locale,
                   ),
                 )
               : tabSessions,
@@ -1579,6 +1590,7 @@ export default function Sidebar({
           return a.workspace.id.localeCompare(b.workspace.id);
         }),
     [
+      locale,
       selectedWorkspaceId,
       normalizedQuery,
       resolvedFullTextIds,
@@ -2295,10 +2307,11 @@ export default function Sidebar({
                   : '';
                 const remoteConnectionTitle =
                   remoteConnectionState?.detail && remoteConnectionLabel
-                    ? `${remoteConnectionLabel}：${remoteConnectionState.detail}`
+                    ? `${remoteConnectionLabel}${locale === 'zh-CN' ? '：' : ': '}${remoteConnectionState.detail}`
                     : remoteConnectionLabel;
                 const projectScan = projectScanCache[workspace.id]?.scan;
                 const projectState = projectHealth(workspace, projectScan, locale);
+                const workspaceDisplayName = formatWorkspaceDisplayName(workspace.name, locale);
                 const headerPaths = workspaceHeaderPaths(workspace);
                 const visibleHeaderPaths = headerPaths.slice(
                   0,
@@ -2338,7 +2351,7 @@ export default function Sidebar({
                         title={
                           headerPaths.length > 0
                             ? headerPaths.join('\n')
-                            : workspace.name
+                            : workspaceDisplayName
                         }
                         className="min-w-0 text-left"
                       >
@@ -2355,7 +2368,7 @@ export default function Sidebar({
                             title={
                               isRemoteWorkspace
                                 ? remoteConnectionTitle
-                                : `${projectState.label}：${projectState.detail}`
+                                : `${projectState.label}${locale === 'zh-CN' ? '：' : ': '}${projectState.detail}`
                             }
                             aria-label={
                               isRemoteWorkspace
@@ -2363,8 +2376,8 @@ export default function Sidebar({
                                 : projectState.label
                             }
                           />
-                          <span className="min-w-0 flex-1 truncate" title={workspace.name}>
-                            {workspace.name}
+                          <span className="min-w-0 flex-1 truncate" title={workspaceDisplayName}>
+                            {workspaceDisplayName}
                           </span>
                           {isRemoteWorkspace && (
                             <RemoteWorkspaceStatusBadge
@@ -2643,7 +2656,7 @@ function WorkspaceRemoveHistoryDialog({
   onConfirm: () => void;
 }) {
   const messageLines = t(locale, 'sidebar.removeWorkspaceHistoryConfirm')
-    .replace('{name}', workspace.name)
+    .replace('{name}', formatWorkspaceDisplayName(workspace.name, locale))
     .replace('{path}', workspace.path)
     .split('\n')
     .map((line) => line.trim())

@@ -56,7 +56,11 @@ import {
   type RemoteEnvironmentToolId,
   type RemoteWorkspaceConfig,
 } from '@/lib/remoteWorkspace';
-import { uniqueWorkspaceHistory, workspacePathKey } from '@/lib/workspaceHistory';
+import {
+  formatWorkspaceDisplayName,
+  uniqueWorkspaceHistory,
+  workspacePathKey,
+} from '@/lib/workspaceHistory';
 import {
   dedupeFolders,
   mergeRecommendedMcpServers,
@@ -3589,8 +3593,17 @@ function ProjectSettingsModalContent({
                           </form>
                         ) : (
                           <div className="flex min-w-0 items-center gap-1">
-                            <span className="truncate text-xs font-medium text-fg" title={isPrimary ? (record?.name ?? workspace.name) : path}>
-                              {isPrimary ? (record?.name ?? workspace.name) : (basename(path) || path)}
+                            <span
+                              className="truncate text-xs font-medium text-fg"
+                              title={
+                                isPrimary
+                                  ? formatWorkspaceDisplayName(record?.name ?? workspace.name, locale)
+                                  : path
+                              }
+                            >
+                              {isPrimary
+                                ? formatWorkspaceDisplayName(record?.name ?? workspace.name, locale)
+                                : (basename(path) || path)}
                             </span>
                             {isPrimary && (
                               <button
@@ -5582,7 +5595,7 @@ function ProjectSettingsModalContent({
             <div className="min-w-0 flex-1">
               <h2 id="project-settings-title" className="truncate text-base font-semibold text-fg">
                 {locale === 'zh-CN' ? '项目设置' : 'Project settings'} ·{' '}
-                {record?.name ?? workspace.name}
+                {formatWorkspaceDisplayName(record?.name ?? workspace.name, locale)}
               </h2>
               <p className="mt-1 truncate text-xs text-fg-faint" title={workspacePath}>
                 {workspacePath || tr('未指定工作区', locale)}

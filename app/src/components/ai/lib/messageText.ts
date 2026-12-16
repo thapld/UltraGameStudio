@@ -50,6 +50,77 @@ export function timingLineFromText(text: string): string {
   return match ? match[0] : '';
 }
 
+export function normalizeTimingLine(
+  line: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN' || !line) return line;
+  return line.replace(' · 耗时 ', ' · Elapsed ');
+}
+
+const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE_RE = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/;
+
+function normalizeLegacyStatusLine(line: string): string {
+  return line
+    .replace(/^⟳[ \t]*生成中(?:\.{3}|…)/, '⟳ Generating…')
+    .replace(/^[✗×][ \t]*调用失败[ \t]*[:：][ \t]*(?=[^\r\n])/, '✗ Call failed: ')
+    .replace(/^[✗×][ \t]*调用失败[ \t]*[:：]/, '✗ Call failed:')
+    .replace(/^⚙[ \t]*路由：/, '⚙ Route: ')
+    .replace(/^⚙[ \t]*模型：/, '⚙ Model: ')
+    .replace(/^(⚙ [^\r\n]*?) · 模型：/, '$1 · Model: ')
+    .replace(/^(⏱[^\r\n]*?) · 耗时 /, '$1 · Elapsed ');
+}
+
+/**
+ * Normalize legacy Chinese system status/timing prefixes at render time without
+ * mutating persisted history records. Preserves Markdown fenced code blocks
+ * (``` / ~~~) verbatim.
+ */
+export function normalizeLegacyStatusText(
+  text: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN' || !text) return text;
+
+  const lines = text.split('\n');
+  let activeFence: { char: '`' | '~'; len: number } | null = null;
+  let changed = false;
+
+  const out = lines.map((rawLine) => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+
+    if (activeFence) {
+      const closeMatch = line.match(FENCE_CLOSE_RE);
+      if (
+        closeMatch &&
+        closeMatch[1][0] === activeFence.char &&
+        closeMatch[1].length >= activeFence.len
+      ) {
+        activeFence = null;
+      }
+      return rawLine;
+    }
+
+    const openMatch = line.match(FENCE_OPEN_RE);
+    if (openMatch) {
+      const fence = openMatch[1];
+      const info = openMatch[2];
+      const fenceChar = fence[0] as '`' | '~';
+      if (!(fenceChar === '`' && info.includes('`'))) {
+        activeFence = { char: fenceChar, len: fence.length };
+        return rawLine;
+      }
+    }
+
+    const normalized = normalizeLegacyStatusLine(rawLine);
+    if (normalized !== rawLine) changed = true;
+    return normalized;
+  });
+
+  return changed ? out.join('\n') : text;
+}
+
 /**
  * Resolve a turn's `⏱ HH:MM:SS → HH:MM:SS · 耗时 …` label for a message.
  *
@@ -69,7 +140,7 @@ export function turnTimingFromMessage(
   locale: Locale = DEFAULT_LOCALE,
 ): string {
   const fromText = timingLineFromText(message.text);
-  if (fromText) return fromText;
+  if (fromText) return normalizeTimingLine(fromText, locale);
   const { createdAt, completedAt } = message;
   if (
     typeof createdAt !== 'number' ||

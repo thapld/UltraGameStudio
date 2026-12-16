@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
 import { isRemoteWorkspacePath } from '@/lib/remoteWorkspace';
 import type { RemoteWorkspaceConnectionState } from '@/lib/remoteWorkspaceStatus';
-import { workspacePathKey } from '@/lib/workspaceHistory';
+import { formatWorkspaceDisplayName, workspacePathKey } from '@/lib/workspaceHistory';
 import type { WorkspaceSummary } from '@/store/history/types';
 
 /**
@@ -62,7 +62,9 @@ export default function WorkspaceListSelect({
 
   const supportedWorkspaces = workspaces.filter((w) => isSupportedWorkspacePath(w.path));
   const active = supportedWorkspaces.find((w) => w.id === activeWorkspaceId) ?? null;
-  const label = active?.name ?? t(locale, 'workspaceList.title');
+  const label = active
+    ? formatWorkspaceDisplayName(active.name, locale)
+    : t(locale, 'workspaceList.title');
   const activeKey = active?.path ? workspacePathKey(active.path) : '';
   const activeIsRemote = isRemoteWorkspacePath(active?.path ?? '');
 
@@ -142,13 +144,14 @@ export default function WorkspaceListSelect({
                     workspace.path !== '' &&
                     workspacePathKey(workspace.path) === activeKey);
                 const isRemote = isRemoteWorkspacePath(workspace.path);
+                const displayName = formatWorkspaceDisplayName(workspace.name, locale);
                 return (
                   <li key={workspace.id}>
                     <button
                       type="button"
                       role="option"
                       aria-selected={isActive}
-                      title={workspace.path || workspace.name}
+                      title={workspace.path || displayName}
                       onClick={() => {
                         setOpen(false);
                         if (workspace.path) onSelect(workspace.path);
@@ -179,7 +182,7 @@ export default function WorkspaceListSelect({
                       )}
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate font-medium">
-                          {workspace.name}
+                          {displayName}
                         </span>
                         {workspace.path && !isRemote && (
                           <span className="truncate font-mono text-[9px] text-fg-faint">

@@ -3,6 +3,7 @@ import { historyStore } from '@/store/history/store';
 import { readPersistedSkillSourceSession } from '@/lib/skills';
 import { preparePendingMemoryConfirmation, confirmPendingMemorySource, type PendingMemoryConfirmationPreview } from '@/lib/memoryPending';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+import { formatWorkspaceDisplayName } from '@/lib/workspaceHistory';
 import type { Message } from '@/store/types';
 
 const control = 'min-h-11 max-w-full rounded border border-border bg-bg px-3 text-xs text-fg-dim focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40';
@@ -36,7 +37,7 @@ export default function MemoryLegacyConfirmation({ id, locale = DEFAULT_LOCALE, 
       <label className="block space-y-1">{workspaceLabel}<select aria-label={workspaceLabel} className={`${control} block w-full`} value={workspaceId} disabled={busy} onChange={(event) => {
         const value = event.target.value; setWorkspaceId(value); setSessionId(''); setSourceMessageId(''); setSessions([]); setMessages([]); reset();
         if (value) void run(async () => { setSessions(await historyStore.listSessions(value)); });
-      }}><option value="">{isZh ? '选择原项目' : 'Select original project'}</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.id}</option>)}</select></label>
+      }}><option value="">{isZh ? '选择原项目' : 'Select original project'}</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{formatWorkspaceDisplayName(workspace.name, locale)} · {workspace.id}</option>)}</select></label>
       <label className="block space-y-1">{sessionLabel}<select aria-label={sessionLabel} className={`${control} block w-full`} value={sessionId} disabled={busy || !workspaceId} onChange={(event) => {
         const value = event.target.value; setSessionId(value); setSourceMessageId(''); setMessages([]); reset();
         if (value) void run(async () => { const record = await readPersistedSkillSourceSession(workspaceId, value); if (!record || record.workspaceId !== workspaceId || (record.sessionId ?? record.id) !== value || record.deletedAt) throw new Error(isZh ? '来源会话未持久保存' : 'Source session is not persisted'); setMessages(record.messages.filter((message) => message.role === 'user')); });

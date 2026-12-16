@@ -324,6 +324,8 @@ export interface RunGateway {
 export interface RunContext {
   /** The run's default gateway selection (adapter / model / provider). */
   selection: GatewaySelection;
+  /** Host UI locale (e.g. 'en-US' | 'zh-CN') for formatting user-facing run logs. */
+  locale?: string;
   /** User-authored long-lived instructions injected into each model call. */
   personalInstructions?: string;
   /** Same instructions, keyed by adapter/provider/channel/model selection. */

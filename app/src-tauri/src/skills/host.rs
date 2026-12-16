@@ -315,8 +315,10 @@ fn persisted_origin(global: &Path, origin: &SkillOrigin) -> Result<(), String> {
     } else {
         workspace.join("workspace.json")
     };
-    if origin.workspace_id == "__default__" && origin.cwd.is_none() {
-        // The unbound workspace deliberately has no filesystem project root.
+    if matches!(origin.workspace_id.as_str(), "__default__" | "__unassigned__")
+        && origin.cwd.is_none()
+    {
+        // The unbound/unassigned workspace deliberately has no filesystem project root.
     } else {
         let meta = history_json(&meta_path)?;
         if meta
@@ -1280,5 +1282,122 @@ mod tests {
                 "Read all original requirements before changing files."
             )
         );
+    }
+
+    struct TempSkillRoot(std::path::PathBuf);
+    impl TempSkillRoot {
+        fn new(label: &str) -> Self {
+            let base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+            let path = base.join(format!(
+                "ugs-{label}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(path.join("project")).unwrap();
+            std::fs::create_dir_all(path.join("global")).unwrap();
+            Self(path)
+        }
+        fn project(&self) -> std::path::PathBuf {
+            self.0.join("project")
+        }
+        fn global(&self) -> std::path::PathBuf {
+            self.0.join("global")
+        }
+        fn write(&self, rel: &str, text: &str) {
+            let p = self.0.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+    }
+    impl Drop for TempSkillRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn unassigned_workspace_origin_allows_missing_cwd_while_project_requires_frozen_cwd() {
+        let root = TempSkillRoot::new("host-unassigned");
+        root.write(
+            "global/workspaces/__unassigned__/sessions/session-unassigned.json",
+            &serde_json::json!({
+                "id": "session-unassigned",
+                "workspaceId": "__unassigned__",
+                "messages": [{ "id": "turn-u", "role": "user", "text": "Use global skills." }]
+            })
+            .to_string(),
+        );
+        let host = SkillDesktopHost::new(root.global());
+        let unassigned = SkillOrigin {
+            host_id: "local".into(),
+            workspace_id: "__unassigned__".into(),
+            session_id: "session-unassigned".into(),
+            turn_id: "turn-u".into(),
+            run_id: "run-u".into(),
+            cwd: None,
+        };
+        host.bind(SkillHostBindingRequest {
+            origin: unassigned.clone(),
+            mode: LearningMode::AutoSafe,
+            actor: SkillHostActor::Background,
+            evidence: vec![],
+        })
+        .expect("__unassigned__ with cwd: None must succeed against persisted session");
+        assert!(host.background.list(&unassigned).is_ok());
+
+        let wrong_session = SkillOrigin {
+            session_id: "missing-session".into(),
+            run_id: "run-u-wrong".into(),
+            ..unassigned
+        };
+        assert!(
+            host.bind(SkillHostBindingRequest {
+                origin: wrong_session,
+                mode: LearningMode::AutoSafe,
+                actor: SkillHostActor::Background,
+                evidence: vec![],
+            })
+            .is_err(),
+            "__unassigned__ must still enforce persisted session verification"
+        );
+
+        root.write(
+            "global/workspaces/workspace-real/meta.json",
+            &serde_json::json!({
+                "id": "workspace-real",
+                "path": root.project().to_string_lossy(),
+                "name": "Real Project"
+            })
+            .to_string(),
+        );
+        root.write(
+            "global/workspaces/workspace-real/sessions/session-real.json",
+            &serde_json::json!({
+                "id": "session-real",
+                "workspaceId": "workspace-real",
+                "messages": [{ "id": "turn-r", "role": "user", "text": "Real task." }]
+            })
+            .to_string(),
+        );
+        let real_missing_cwd = SkillOrigin {
+            host_id: "local".into(),
+            workspace_id: "workspace-real".into(),
+            session_id: "session-real".into(),
+            turn_id: "turn-r".into(),
+            run_id: "run-r".into(),
+            cwd: None,
+        };
+        let err = host
+            .bind(SkillHostBindingRequest {
+                origin: real_missing_cwd,
+                mode: LearningMode::AutoSafe,
+                actor: SkillHostActor::Background,
+                evidence: vec![],
+            })
+            .expect_err("real project workspace without cwd must still be rejected");
+        assert_eq!(err, "project origin requires frozen cwd");
     }
 }

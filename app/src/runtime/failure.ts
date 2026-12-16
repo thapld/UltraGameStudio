@@ -179,35 +179,40 @@ export function isRetryable(failure: RunFailure): boolean {
   return RETRYABLE_FAILURE_CODES.has(failure.code);
 }
 
-export function failureTitle(failure: RunFailure): string {
+export function failureTitle(failure: RunFailure, locale?: string): string {
+  const isZh = locale === undefined || locale === 'zh-CN';
   switch (failure.code) {
     case 'timeout':
-      return '超时';
+      return isZh ? '超时' : 'Timed out';
     case 'idle_timeout':
-      return '空转超时';
+      return isZh ? '空转超时' : 'Idle timeout';
     case 'startup_timeout':
-      return '启动超时';
+      return isZh ? '启动超时' : 'Startup timeout';
     case 'first_event_timeout':
-      return '首事件超时';
+      return isZh ? '首事件超时' : 'First-event timeout';
     case 'protocol':
-      return '协议失败';
+      return isZh ? '协议失败' : 'Protocol error';
     case 'interrupted':
-      return '已中断';
+      return isZh ? '已中断' : 'Interrupted';
     case 'exit':
-      return '执行失败';
+      return isZh ? '执行失败' : 'Execution failed';
     case 'spawn':
-      return '启动失败';
+      return isZh ? '启动失败' : 'Launch failed';
     case 'backend':
-      return '后端不可用';
+      return isZh ? '后端不可用' : 'Backend unavailable';
     case 'wait':
-      return '等待失败';
+      return isZh ? '等待失败' : 'Wait failed';
     default:
-      return '失败';
+      return isZh ? '失败' : 'Failed';
   }
 }
 
-export function formatFailureLine(label: string, failure: RunFailure): string {
-  return `✗ ${label} ${failureTitle(failure)}: ${failure.message}`;
+export function formatFailureLine(
+  label: string,
+  failure: RunFailure,
+  locale?: string,
+): string {
+  return `✗ ${label} ${failureTitle(failure, locale)}: ${failure.message}`;
 }
 
 export function runFailureMeta(

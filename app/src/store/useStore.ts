@@ -6737,8 +6737,16 @@ export const useStore = create<StoreState>((set, get) => ({
       const key = { workspaceId: target.workspaceId, sessionId: target.sessionId };
       const stored = state.composerBySession[workflowSessionKeyId(key)]?.composer;
       const composer = normalizeComposerSettings({ ...(stored ?? state.composer), workspace: workspace?.path ?? stored?.workspace ?? '' });
+      const externalSessionTitle =
+        state.locale === 'zh-CN'
+          ? target.workspaceId === SCHEDULED_TASK_SCOPE
+            ? '定时任务'
+            : '消息平台会话'
+          : target.workspaceId === SCHEDULED_TASK_SCOPE
+            ? 'Scheduled task'
+            : 'Messaging session';
       state = { ...state, activeWorkspaceId: target.workspaceId, activeSessionId: target.sessionId,
-        composer, workflow: withSessionGatewayDefaults(chatWorkflow(target.workspaceId === SCHEDULED_TASK_SCOPE ? '定时任务' : '消息平台会话', state.locale),
+        composer, workflow: withSessionGatewayDefaults(chatWorkflow(externalSessionTitle, state.locale),
           state.composerBySession[workflowSessionKeyId(key)]?.gatewaySelection ?? getExplicitActiveGatewaySelection()),
         messages: target.messages, mode: 'design' };
     }
@@ -13105,6 +13113,7 @@ function buildGuiRunContext(ch: RunChannel, workflow: IRGraph): RuntimeRunContex
   };
   return {
     selection: runGlobalGatewaySelection(ch, workflow),
+    locale: state.locale ?? DEFAULT_LOCALE,
     personalInstructions,
     personalInstructionsByModel,
     globalInstructions:

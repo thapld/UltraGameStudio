@@ -874,4 +874,118 @@ describe('MessageContent integration', () => {
     expect(html).toMatch(/ai-plain-block/); // plain-text fences render as lightweight text
     expect(html).not.toMatch(/ai-code__folded/); // not a code block anymore
   });
+
+  it('normalizes legacy Chinese status lines in English under en-US and preserves Chinese under zh-CN', async () => {
+    const legacyText = [
+      '⚙ 路由：Remote · 模型：gpt-5',
+      '⟳ 生成中…',
+      '× 调用失败: network error',
+    ].join('\n\n');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        useStore.setState({ locale: 'en-US' });
+        root.render(createElement(MessageContent, { text: legacyText, streaming: false }));
+      });
+      const enText = container.textContent ?? '';
+      expect(enText).toContain('⚙ Route: Remote · Model: gpt-5');
+      expect(enText).toContain('⟳ Generating…');
+      expect(enText).toContain('✗ Call failed: network error');
+      expect(enText).not.toContain('路由：');
+      expect(enText).not.toContain('生成中');
+      expect(enText).not.toContain('调用失败');
+
+      await act(async () => {
+        useStore.setState({ locale: 'zh-CN' });
+        root.render(createElement(MessageContent, { text: legacyText, streaming: false }));
+      });
+      const zhText = container.textContent ?? '';
+      expect(zhText).toContain('⚙ 路由：Remote · 模型：gpt-5');
+      expect(zhText).toContain('⟳ 生成中…');
+      expect(zhText).toContain('× 调用失败: network error');
+      // Original string reference stays unmutated.
+      expect(legacyText).toContain('路由：');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it('preserves backtick and tilde fenced code blocks verbatim under en-US in rendered output and copyText', async () => {
+    const textWithFences = [
+      '⚙ 路由：Remote · 模型：gpt-5',
+      '',
+      '```text',
+      '⏱ 10:00:00 → 10:00:05 · 耗时 5s',
+      '⚙ 路由：Codex · 模型：gpt-5',
+      '⟳ 生成中…',
+      '× 调用失败: timeout',
+      '```',
+      '',
+      '~~~text',
+      '⚙ 模型：claude-sonnet',
+      '✗ 调用失败：rate limited',
+      '~~~',
+      '',
+      '⟳ 生成中…',
+    ].join('\n');
+
+    const clipboardWrites: string[] = [];
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          clipboardWrites.push(value);
+        },
+      },
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        useStore.setState({ locale: 'en-US' });
+        root.render(createElement(MessageContent, { text: textWithFences, streaming: false, showActions: true }));
+      });
+
+      const rendered = container.textContent ?? '';
+      // Outside fences: normalized to English
+      expect(rendered).toContain('⚙ Route: Remote · Model: gpt-5');
+      expect(rendered).toContain('⟳ Generating…');
+      // Inside backtick & tilde fences: preserved verbatim
+      expect(rendered).toContain('⏱ 10:00:00 → 10:00:05 · 耗时 5s');
+      expect(rendered).toContain('⚙ 路由：Codex · 模型：gpt-5');
+      expect(rendered).toContain('⟳ 生成中…');
+      expect(rendered).toContain('× 调用失败: timeout');
+      expect(rendered).toContain('⚙ 模型：claude-sonnet');
+      expect(rendered).toContain('✗ 调用失败：rate limited');
+
+      const copyButton = container.querySelector<HTMLButtonElement>('button[aria-label="Copy"], button[title="Copy"]');
+      expect(copyButton).not.toBeNull();
+      await act(async () => {
+        copyButton!.click();
+      });
+      expect(clipboardWrites).toHaveLength(1);
+      expect(clipboardWrites[0]).toContain('⏱ 10:00:00 → 10:00:05 · 耗时 5s');
+      expect(clipboardWrites[0]).toContain('⚙ 路由：Codex · 模型：gpt-5');
+      expect(clipboardWrites[0]).toContain('⚙ 模型：claude-sonnet');
+      expect(clipboardWrites[0]).toContain('✗ 调用失败：rate limited');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
+  });
 });

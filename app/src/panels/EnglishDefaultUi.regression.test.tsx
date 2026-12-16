@@ -106,12 +106,21 @@ vi.mock('@/lib/modelRankings', async (importOriginal) => {
 import { MainSurfaceProvider } from '@/components/MainSurface';
 import ProjectRunToolbar from '@/components/ProjectRunToolbar';
 import { TitleBarContent, TitleBarLayout } from '@/components/TitleBar';
+import WorkspaceListSelect from '@/components/WorkspaceListSelect';
 import ImageComparePane from '@/components/ai/ImageComparePane';
+import MessageContent from '@/components/ai/MessageContent';
+import { turnTimingFromMessage } from '@/components/ai/lib/messageText';
 import { ToolCatalogPanel } from '@/components/ai/ToolCatalogPanel';
 import DownloadsModal from '@/panels/DownloadsModal';
 import MessagePlatformsPanel from '@/panels/MessagePlatformsPanel';
 import { PluginStorePanel } from '@/panels/PluginStorePanel';
 import Sidebar from '@/panels/Sidebar';
+import {
+  DEFAULT_WORKSPACE_ID,
+  DEFAULT_WORKSPACE_NAME,
+  UNASSIGNED_WORKSPACE_ID,
+  UNASSIGNED_WORKSPACE_NAME,
+} from '@/store/history/constants';
 import { useStore } from '@/store/useStore';
 
 describe('English default UI regression suite', () => {
@@ -293,5 +302,126 @@ describe('English default UI regression suite', () => {
       viewHost.remove();
     }
     expect(allLeaks, 'Core views rendered non-English CJK/Vietnamese text under en-US').toEqual([]);
+  });
+
+  it('normalizes sentinel workspace names and legacy Chinese history status/timing under en-US', async () => {
+    const sentinelWorkspaces = [
+      {
+        id: UNASSIGNED_WORKSPACE_ID,
+        name: UNASSIGNED_WORKSPACE_NAME,
+        path: 'E:/UnassignedSentinel',
+        updatedAt: 1_700_000_000_000,
+        sessionCount: 1,
+      },
+      {
+        id: DEFAULT_WORKSPACE_ID,
+        name: DEFAULT_WORKSPACE_NAME,
+        path: 'E:/DefaultSentinel',
+        updatedAt: 1_700_000_000_000,
+        sessionCount: 1,
+      },
+    ];
+    useStore.setState({
+      locale: DEFAULT_LOCALE,
+      activeWorkspaceId: UNASSIGNED_WORKSPACE_ID,
+      selectedWorkspaceId: UNASSIGNED_WORKSPACE_ID,
+      workspaces: sentinelWorkspaces,
+      sessions: [
+        {
+          id: 'sess-unassigned',
+          workspaceId: UNASSIGNED_WORKSPACE_ID,
+          title: 'Legacy English Session',
+          isWorkflow: false,
+          createdAt: 1_700_000_000_000,
+          updatedAt: 1_700_000_000_000,
+        },
+      ],
+      sessionTree: {
+        [UNASSIGNED_WORKSPACE_ID]: [
+          {
+            id: 'sess-unassigned',
+            workspaceId: UNASSIGNED_WORKSPACE_ID,
+            title: 'Legacy English Session',
+            isWorkflow: false,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_000_000,
+          },
+        ],
+        [DEFAULT_WORKSPACE_ID]: [
+          {
+            id: 'sess-default',
+            workspaceId: DEFAULT_WORKSPACE_ID,
+            title: 'Default English Session',
+            isWorkflow: false,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_000_000,
+          },
+        ],
+      },
+    });
+
+    const timing = turnTimingFromMessage(
+      {
+        text: '⏱ 10:00:00 → 10:00:05 · 耗时 5s\nReply body',
+        createdAt: 1_000,
+        completedAt: 6_000,
+      },
+      DEFAULT_LOCALE,
+    );
+    expect(timing).toBe('⏱ 10:00:00 → 10:00:05 · Elapsed 5s');
+    expect(CJK_RE.test(timing)).toBe(false);
+
+    const legacyViews: Array<{ name: string; element: JSX.Element }> = [
+      {
+        name: 'WorkspaceListSelect (sentinels)',
+        element: (
+          <WorkspaceListSelect
+            workspaces={sentinelWorkspaces}
+            activeWorkspaceId={UNASSIGNED_WORKSPACE_ID}
+            locale={DEFAULT_LOCALE}
+            onSelect={() => {}}
+            onBrowseLocal={() => {}}
+          />
+        ),
+      },
+      {
+        name: 'Sidebar (sentinels)',
+        element: <Sidebar />,
+      },
+      {
+        name: 'MessageContent (legacy status)',
+        element: (
+          <MessageContent
+            text={[
+              '⏱ 10:00:00 → 10:00:05 · 耗时 5s',
+              '⚙ 路由：Remote · 模型：gpt-5',
+              '⟳ 生成中…',
+              '× 调用失败: timed out',
+            ].join('\n\n')}
+          />
+        ),
+      },
+    ];
+
+    const allLeaks: string[] = [];
+    for (const view of legacyViews) {
+      const viewHost = document.createElement('div');
+      document.body.appendChild(viewHost);
+      const viewRoot = createRoot(viewHost);
+      await act(async () => {
+        viewRoot.render(view.element);
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const leak of collectLocaleLeaks(viewHost)) {
+        allLeaks.push(`[${view.name}] ${leak}`);
+      }
+      await act(async () => {
+        viewRoot.unmount();
+      });
+      viewHost.remove();
+    }
+    expect(allLeaks, 'Sentinel workspace / legacy history views leaked CJK under en-US').toEqual([]);
   });
 });

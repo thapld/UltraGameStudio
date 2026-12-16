@@ -1,3 +1,23 @@
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+import {
+  DEFAULT_WORKSPACE_NAME,
+  UNASSIGNED_WORKSPACE_NAME,
+} from '@/store/history/constants';
+
+/**
+ * Format persisted sentinel workspace names for display without mutating
+ * on-disk history buckets or workspace records.
+ */
+export function formatWorkspaceDisplayName(
+  name: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'zh-CN') return name;
+  if (name === UNASSIGNED_WORKSPACE_NAME) return 'No workspace';
+  if (name === DEFAULT_WORKSPACE_NAME) return 'Default workspace';
+  return name;
+}
+
 export function normalizeWorkspacePath(path: string): string {
   const trimmed = path.trim();
   if (!trimmed) return '';

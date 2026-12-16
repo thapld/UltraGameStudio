@@ -12027,7 +12027,7 @@ fn office_sorted_entries(
 /// Text runs of a slide, one paragraph per `<a:t>` run group. PowerPoint keeps
 /// no paragraph boundary we can trust, so runs become lines.
 fn pptx_page_html(slide_xml: &str, index: u32, images: &[String], skipped_images: bool) -> String {
-    let mut html = format!("<h2>第 {index} 页</h2>");
+    let mut html = format!("<h2>Slide {index}</h2>");
     let mut wrote = false;
     for run in collect_element_inner(slide_xml, "a:t") {
         let text = unescape_ooxml_text(run);
@@ -12041,16 +12041,16 @@ fn pptx_page_html(slide_xml: &str, index: u32, images: &[String], skipped_images
         wrote = true;
     }
     for image in images {
-        html.push_str("<p><img alt=\"幻灯片图片\" src=\"");
+        html.push_str("<p><img alt=\"Slide image\" src=\"");
         html.push_str(image);
         html.push_str("\"></p>");
         wrote = true;
     }
     if skipped_images {
-        html.push_str("<p class=\"preview-empty\">部分图片因格式或大小限制无法预览。</p>");
+        html.push_str("<p class=\"preview-empty\">Some images could not be previewed due to format or size limits.</p>");
     }
     if !wrote && !skipped_images {
-        html.push_str("<p class=\"preview-empty\">本页没有可提取的文本（可能是图片或图表）。</p>");
+        html.push_str("<p class=\"preview-empty\">No extractable text on this slide (it may contain only images or charts).</p>");
     }
     html
 }
@@ -12145,7 +12145,7 @@ fn xlsx_cell_text(inner: &str, opener: &str, shared: &[String]) -> String {
 fn xlsx_page_html(sheet_xml: &str, shared: &[String], index: u32, max_rows: usize) -> String {
     let rows = collect_elements(sheet_xml, "row");
     let total_rows = rows.len();
-    let mut html = format!("<h2>工作表 {index}</h2><table><tbody>");
+    let mut html = format!("<h2>Sheet {index}</h2><table><tbody>");
     for (row_index, (_, row_inner)) in rows.iter().take(max_rows).enumerate() {
         html.push_str("<tr><th class=\"preview-row-number\">");
         html.push_str(&(row_index + 1).to_string());
@@ -12161,7 +12161,7 @@ fn xlsx_page_html(sheet_xml: &str, shared: &[String], index: u32, max_rows: usiz
     html.push_str("</tbody></table>");
     if total_rows > max_rows {
         html.push_str(&format!(
-            "<p class=\"preview-empty\">仅显示前 {max_rows} 行，共 {total_rows} 行。</p>"
+            "<p class=\"preview-empty\">Showing first {max_rows} rows of {total_rows} total.</p>"
         ));
     }
     html
@@ -22597,7 +22597,7 @@ mod tests {
         let preview = preview_office_document_blocking(pptx.to_string_lossy().to_string(), None, None).unwrap();
         let html = &preview.pages[0].html;
         assert!(html.contains("data:image/png;base64,c2FtcGxlIGltYWdl"));
-        assert!(html.contains("部分图片因格式或大小限制无法预览"));
+        assert!(html.contains("Some images could not be previewed due to format or size limits."));
         assert!(!html.contains("https://example.com"));
     }
 
@@ -26514,10 +26514,10 @@ pub fn run() {
             }
 
             let tray_menu = MenuBuilder::new(app)
-                .text(TRAY_MENU_SHOW_ID, "打开主界面")
-                .text(TRAY_MENU_GITHUB_ID, "打开github")
+                .text(TRAY_MENU_SHOW_ID, "Show Main Window")
+                .text(TRAY_MENU_GITHUB_ID, "Open GitHub")
                 .separator()
-                .text(TRAY_MENU_QUIT_ID, "退出")
+                .text(TRAY_MENU_QUIT_ID, "Quit")
                 .build()?;
 
             let mut tray = TrayIconBuilder::with_id("main-tray");

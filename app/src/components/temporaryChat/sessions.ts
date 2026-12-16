@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { loadLocale } from '@/lib/composerStorage';
 import { tauriAvailable } from '@/lib/tauri';
 import type { ChatTurn } from './chat';
 
@@ -8,20 +9,26 @@ type Running = { stop: () => void };
 const PREFIX = 'ultragamestudio.temporaryChat.sessions.v1:';
 const shared = new Map<string, ChatSessions>();
 
+function isZhLocale(): boolean {
+  return loadLocale() === 'zh-CN';
+}
+
 function restoreTurn(turn: ChatTurn): ChatTurn {
   if (turn.assistant.trimStart().startsWith('<｜｜DSML｜｜')) {
-    return { ...turn, assistant: '', status: 'error', error: '项目工具调用未执行。' };
+    return { ...turn, assistant: '', status: 'error', error: isZhLocale() ? '项目工具调用未执行。' : 'Project tool call was not executed.' };
   }
   return turn.status === 'running' ? { ...turn, status: 'stopped' } : turn;
 }
 
 function newSession(): ChatSession {
-  return { id: crypto.randomUUID(), title: '新会话', updatedAt: Date.now(), turns: [] };
+  return { id: crypto.randomUUID(), title: isZhLocale() ? '新会话' : 'New chat', updatedAt: Date.now(), turns: [] };
 }
 
 function storageFailure(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
-  return `随手聊历史保存失败：${detail || '未知错误'}`;
+  return isZhLocale()
+    ? `随手聊历史保存失败：${detail || '未知错误'}`
+    : `Failed to save Quick Chat history: ${detail || 'unknown error'}`;
 }
 
 async function historyPath(key: string): Promise<string> {
@@ -67,7 +74,7 @@ export class ChatSessions {
 
   private restore(raw: string) {
     const data = JSON.parse(raw) as { sessions?: ChatSession[]; selectedId?: string };
-    if (!Array.isArray(data.sessions)) throw new Error('会话格式无效');
+    if (!Array.isArray(data.sessions)) throw new Error(isZhLocale() ? '会话格式无效' : 'Invalid session format');
     const sessions = data.sessions.filter(s => s && typeof s.id === 'string' && typeof s.title === 'string' && Array.isArray(s.turns))
       .map(s => ({ ...s, scrollTop: typeof s.scrollTop === 'number' && Number.isFinite(s.scrollTop) && s.scrollTop >= 0 ? s.scrollTop : undefined,
         turns: s.turns.filter(t => t && typeof t.user === 'string' && typeof t.assistant === 'string')
@@ -79,7 +86,9 @@ export class ChatSessions {
 
   private protectHistory() {
     this.canWrite = false;
-    this.storageError = '无法读取随手聊历史，已停止写入以保护原记录。';
+    this.storageError = isZhLocale()
+      ? '无法读取随手聊历史，已停止写入以保护原记录。'
+      : 'Unable to read Quick Chat history; writes paused to protect existing records.';
   }
 
   private async loadDesktop(key: string) {
@@ -134,7 +143,8 @@ export class ChatSessions {
           this.unsaved = false; this.storageError = '';
         } catch (error) {
           this.storageError = error instanceof DOMException && error.name === 'QuotaExceededError'
-            ? '随手聊历史保存失败：浏览器本地存储已满。' : storageFailure(error);
+            ? (isZhLocale() ? '随手聊历史保存失败：浏览器本地存储已满。' : 'Failed to save Quick Chat history: browser local storage is full.')
+            : storageFailure(error);
         }
       }
     }
@@ -189,5 +199,5 @@ export async function flushTemporaryChatSessions(): Promise<void> {
     if (group.running.size || group.hasUnsavedChanges()) group.notify(true);
     await group.flush();
   }));
-  if (groups.some(group => group.hasUnsavedChanges())) throw new Error('随手聊历史尚未保存');
+  if (groups.some(group => group.hasUnsavedChanges())) throw new Error(isZhLocale() ? '随手聊历史尚未保存' : 'Quick Chat history has unsaved changes');
 }

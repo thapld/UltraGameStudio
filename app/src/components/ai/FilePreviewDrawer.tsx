@@ -45,6 +45,8 @@ import {
   isDirectImageSource,
   type ImageDimensions,
 } from '@/lib/reskinCompare';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 import { useFilePreviewTabs } from '@/store/filePreviewTabs';
 import { cn } from '@/lib/cn';
 import { createObjectUrlFromBase64, revokeObjectUrl } from '@/lib/objectUrl';
@@ -213,9 +215,11 @@ function formatBytes(bytes: number): string {
   return `${(mb / 1024).toFixed(1)} GB`;
 }
 
-function errorMessage(err: unknown): string {
+function errorMessage(err: unknown, isZh = false): string {
   if (err instanceof Error && err.message === 'NO_BACKEND') {
-    return '当前浏览器模式不能读取本机文件。请使用桌面端预览。';
+    return isZh
+      ? '当前浏览器模式不能读取本机文件。请使用桌面端预览。'
+      : 'Local files cannot be read in browser mode. Use the desktop app to preview.';
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -384,6 +388,7 @@ function DiffCodePreview({
   targetStartLine,
   targetEndLine,
   jumpKey,
+  isZh = false,
 }: {
   filePath: string;
   text: string;
@@ -394,6 +399,7 @@ function DiffCodePreview({
   targetStartLine?: number;
   targetEndLine?: number;
   jumpKey?: number;
+  isZh?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useCtrlWheelZoom(scrollRef, zoom, onZoom);
@@ -474,7 +480,7 @@ function DiffCodePreview({
         </div>
       </div>
       {markers.length > 0 && (
-        <div className="ai-file-preview-diff__minimap" aria-label="差异缩略条">
+        <div className="ai-file-preview-diff__minimap" aria-label={isZh ? '差异缩略条' : 'Diff minimap'}>
           {markers.map((row, index) => (
             <button
               key={`${row.key}:marker:${index}`}
@@ -484,8 +490,8 @@ function DiffCodePreview({
                 (row.tone ? `ai-file-preview-diff__minimap-mark--${row.tone}` : '')
               }
               style={{ top: minimapTop(row.anchorLine, totalLines) }}
-              title={`跳转到第 ${row.anchorLine} 行`}
-              aria-label={`跳转到第 ${row.anchorLine} 行`}
+              title={isZh ? `跳转到第 ${row.anchorLine} 行` : `Jump to line ${row.anchorLine}`}
+              aria-label={isZh ? `跳转到第 ${row.anchorLine} 行` : `Jump to line ${row.anchorLine}`}
               onClick={() => scrollToLine(row.anchorLine)}
             />
           ))}
@@ -499,11 +505,14 @@ function MarkdownFilePreview({
   file,
   cwd,
   onOpenFile,
+  locale,
 }: {
   file: LocalFilePreview;
   cwd?: string;
   onOpenFile: OpenFileFn;
+  locale: Locale;
 }) {
+  const isZh = locale === 'zh-CN';
   const { zoom, setZoom } = usePreviewZoom(file.path);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
@@ -521,21 +530,21 @@ function MarkdownFilePreview({
   return <div className="relative flex min-h-0 flex-1 flex-col bg-bg">
     <div className="flex shrink-0 items-center gap-2 border-b border-border-soft px-3 py-1.5 font-mono text-[10px] text-fg-faint">
       <FileText size={12} />{file.mime ?? 'text/markdown'} · {formatBytes(file.sizeBytes)}
-      <div className="ml-auto"><PreviewZoomControls zoom={zoom} onZoom={setZoom} /></div>
+      <div className="ml-auto"><PreviewZoomControls zoom={zoom} onZoom={setZoom} locale={locale} /></div>
     </div>
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto p-4">
       <div style={{ zoom }} onClickCapture={(event) => {
         const target = event.target;
         if (!(target instanceof HTMLImageElement) || !(target.currentSrc || target.src)) return;
         event.preventDefault(); event.stopPropagation();
-        setImage({ src: target.currentSrc || target.src, alt: target.alt || '图片预览' });
+        setImage({ src: target.currentSrc || target.src, alt: target.alt || (isZh ? '图片预览' : 'Image preview') });
       }}>
         <Markdown text={file.text ?? ''} cwd={docDir} onOpenFile={onOpenFile} />
       </div>
     </div>
-    {image && <div role="dialog" aria-label="图片查看" className="absolute inset-0 z-10 flex flex-col bg-bg">
-      <div className="flex justify-end border-b border-border-soft px-3 py-1.5" onClick={(event) => { if (event.target === event.currentTarget) setImage(null); }}><button type="button" onClick={() => setImage(null)} className="rounded px-2 py-1 text-xs text-fg-dim hover:bg-panel-2">关闭</button></div>
-      <ImagePreviewPane src={image.src} alt={image.alt} onDismiss={() => setImage(null)} />
+    {image && <div role="dialog" aria-label={isZh ? '图片查看' : 'Image viewer'} className="absolute inset-0 z-10 flex flex-col bg-bg">
+      <div className="flex justify-end border-b border-border-soft px-3 py-1.5" onClick={(event) => { if (event.target === event.currentTarget) setImage(null); }}><button type="button" onClick={() => setImage(null)} className="rounded px-2 py-1 text-xs text-fg-dim hover:bg-panel-2">{isZh ? '关闭' : 'Close'}</button></div>
+      <ImagePreviewPane src={image.src} alt={image.alt} locale={locale} onDismiss={() => setImage(null)} />
     </div>}
   </div>;
 }
@@ -550,6 +559,7 @@ function ImageCompareToolbar({
   onToggleCompare,
   onPickCompare,
   onClearCompare,
+  isZh = false,
 }: {
   beforeStatus: PreviewState['status'];
   beforeError?: string;
@@ -560,17 +570,18 @@ function ImageCompareToolbar({
   onToggleCompare: () => void;
   onPickCompare: () => void;
   onClearCompare: () => void;
+  isZh?: boolean;
 }) {
   return (
     <>
       {beforeStatus === 'loading' && (
         <span className="ml-2 inline-flex items-center gap-1 text-accent">
-          <Loader2 size={10} className="animate-spin" />加载对比原图中…
+          <Loader2 size={10} className="animate-spin" />{isZh ? '加载对比原图中…' : 'Loading Before image…'}
         </span>
       )}
       {beforeStatus === 'error' && beforeError && (
         <span role="status" className="ml-2 text-status-error">
-          对比原图读取失败：{beforeError}
+          {isZh ? `对比原图读取失败：${beforeError}` : `Failed to load Before image: ${beforeError}`}
         </span>
       )}
       <div className="ml-auto flex items-center gap-1.5">
@@ -582,7 +593,7 @@ function ImageCompareToolbar({
             className="inline-flex items-center gap-1 rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-dim hover:border-accent hover:text-fg"
           >
             <Columns2 size={11} />
-            {compareViewActive ? '单图视图' : 'Before/After 对比'}
+            {compareViewActive ? (isZh ? '单图视图' : 'Single View') : (isZh ? 'Before/After 对比' : 'Before/After Compare')}
           </button>
         )}
         {tauriAvailable() && (
@@ -591,7 +602,7 @@ function ImageCompareToolbar({
             onClick={onPickCompare}
             className="rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-dim hover:border-accent hover:text-fg"
           >
-            {hasCompareSource ? '更换原图…' : '对比原图…'}
+            {hasCompareSource ? (isZh ? '更换原图…' : 'Change Before…') : (isZh ? '对比原图…' : 'Compare Before…')}
           </button>
         )}
         {hasManualCompare && (
@@ -600,7 +611,7 @@ function ImageCompareToolbar({
             onClick={onClearCompare}
             className="rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-dim hover:border-accent hover:text-fg"
           >
-            清除对比
+            {isZh ? '清除对比' : 'Clear Compare'}
           </button>
         )}
       </div>
@@ -633,6 +644,7 @@ export default function FilePreviewDrawer({
   onNavigateFile,
   onOpenChat,
   onClose,
+  locale: localeProp,
 }: {
   refData: FileRef | null;
   customContent?: FilePreviewCustomContent | null;
@@ -652,7 +664,10 @@ export default function FilePreviewDrawer({
   onNavigateFile?: (ref: FileRef, cwd?: string) => void;
   onOpenChat?: () => void;
   onClose: () => void;
+  locale?: Locale;
 }) {
+  const locale = useLocale(localeProp);
+  const isZh = locale === 'zh-CN';
   const drawerId = useId();
   const embedded = variant !== 'overlay';
   const main = variant === 'main';
@@ -737,12 +752,12 @@ export default function FilePreviewDrawer({
         if (!disposed) setState({ status: 'ready', file });
       })
       .catch((err) => {
-        if (!disposed) setState({ status: 'error', message: errorMessage(err) });
+        if (!disposed) setState({ status: 'error', message: errorMessage(err, isZh) });
       });
     return () => {
       disposed = true;
     };
-  }, [customContent, cwd, directImageSource, main, previewFile, refPath]);
+  }, [customContent, cwd, directImageSource, isZh, main, previewFile, refPath]);
 
   useEffect(() => {
     if (!refPath || !cwd || customContent || directImageSource || !diffEnabled) {
@@ -757,12 +772,12 @@ export default function FilePreviewDrawer({
         if (!disposed) setDiffState({ status: 'ready', diff });
       })
       .catch((err) => {
-        if (!disposed) setDiffState({ status: 'error', message: errorMessage(err) });
+        if (!disposed) setDiffState({ status: 'error', message: errorMessage(err, isZh) });
       });
     return () => {
       disposed = true;
     };
-  }, [customContent, cwd, diffEnabled, directImageSource, refPath]);
+  }, [customContent, cwd, diffEnabled, directImageSource, isZh, refPath]);
 
   useEffect(() => {
     if (!open || !active || nestedPreview) return;
@@ -877,12 +892,12 @@ export default function FilePreviewDrawer({
         if (!disposed) setBeforeFileState({ status: 'ready', file: loaded });
       })
       .catch((err) => {
-        if (!disposed) setBeforeFileState({ status: 'error', message: errorMessage(err) });
+        if (!disposed) setBeforeFileState({ status: 'error', message: errorMessage(err, isZh) });
       });
     return () => {
       disposed = true;
     };
-  }, [cwd, effectiveBeforePath, effectiveBeforeUrl, isImagePreview, previewFile]);
+  }, [cwd, effectiveBeforePath, effectiveBeforeUrl, isImagePreview, isZh, previewFile]);
   const beforeFile = beforeFileState.status === 'ready' ? beforeFileState.file : null;
   const beforeObjectUrl = useBase64ObjectUrl(
     beforeFile?.kind === 'image' ? beforeFile.base64 : null,
@@ -903,14 +918,14 @@ export default function FilePreviewDrawer({
     const { open } = await import('@tauri-apps/plugin-dialog');
     const picked = await open({
       multiple: false,
-      title: '选择对比原图 (Before)',
-      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] }],
+      title: isZh ? '选择对比原图 (Before)' : 'Select Original Image (Before)',
+      filters: [{ name: isZh ? '图片' : 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] }],
     });
     const selected = typeof picked === 'string' ? picked.trim() : '';
     if (!selected) return;
     setManualComparePath(selected);
     setCompareViewActive(true);
-  }, []);
+  }, [isZh]);
   const handleClearCompareBefore = useCallback(() => {
     setManualComparePath(null);
     setDetachedComparePath(null);
@@ -959,7 +974,7 @@ export default function FilePreviewDrawer({
     },
     [cwd, docDir, handleNestedNavigate, onNavigateFile],
   );
-  const label = customContent?.label ?? file?.fileName ?? refData?.basename ?? '文件预览';
+  const label = customContent?.label ?? file?.fileName ?? refData?.basename ?? (isZh ? '文件预览' : 'File Preview');
   const path =
     customContent?.path ??
     file?.path ??
@@ -983,8 +998,8 @@ export default function FilePreviewDrawer({
         {!embedded && !isExpanded && (
           <div
             onMouseDown={onResizeStart}
-            title="拖动调整预览宽度"
-            aria-label="拖动调整预览宽度"
+            title={isZh ? '拖动调整预览宽度' : 'Drag to resize preview width'}
+            aria-label={isZh ? '拖动调整预览宽度' : 'Drag to resize preview width'}
             className="group absolute -left-1 bottom-0 top-0 z-20 flex w-2 cursor-col-resize items-center justify-center"
           >
             <div className="h-full w-0.5 bg-transparent transition-colors group-hover:bg-accent/50" />
@@ -1015,8 +1030,8 @@ export default function FilePreviewDrawer({
                 setSurface('chat');
                 onClose();
               }}
-              title="在主区域预览"
-              aria-label="在主区域预览"
+              title={isZh ? '在主区域预览' : 'Preview in main area'}
+              aria-label={isZh ? '在主区域预览' : 'Preview in main area'}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 text-fg-dim transition-colors hover:border-accent hover:text-fg"
             >
               <Maximize2 size={14} />
@@ -1026,8 +1041,8 @@ export default function FilePreviewDrawer({
             <button
               type="button"
               onClick={() => setIsExpanded((value) => !value)}
-              title={isExpanded ? '还原预览宽度' : overlayContainerRef ? '占满区域' : '占满窗口'}
-              aria-label={isExpanded ? '还原预览宽度' : overlayContainerRef ? '占满区域' : '占满窗口'}
+              title={isExpanded ? (isZh ? '还原预览宽度' : 'Restore preview width') : overlayContainerRef ? (isZh ? '占满区域' : 'Fill pane') : (isZh ? '占满窗口' : 'Fill window')}
+              aria-label={isExpanded ? (isZh ? '还原预览宽度' : 'Restore preview width') : overlayContainerRef ? (isZh ? '占满区域' : 'Fill pane') : (isZh ? '占满窗口' : 'Fill window')}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 text-fg-dim transition-colors hover:border-accent hover:text-fg"
             >
               {isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
@@ -1043,12 +1058,12 @@ export default function FilePreviewDrawer({
                 // located on disk from inside the preview.
                 void openLocalPath(externalPath, { reveal: true }).then((opened) => {
                   if (!opened && typeof window !== 'undefined') {
-                    window.alert(`无法在文件管理器中定位该文件：\n${externalPath}`);
+                    window.alert(isZh ? `无法在文件管理器中定位该文件：\n${externalPath}` : `Unable to reveal file in folder:\n${externalPath}`);
                   }
                 });
               }}
-              title="在文件夹中显示"
-              aria-label="在文件夹中显示"
+              title={isZh ? '在文件夹中显示' : 'Reveal in folder'}
+              aria-label={isZh ? '在文件夹中显示' : 'Reveal in folder'}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 text-fg-dim transition-colors hover:border-accent hover:text-fg"
             >
               <FolderOpen size={14} />
@@ -1060,12 +1075,12 @@ export default function FilePreviewDrawer({
               onClick={() => {
                 void openLocalPath(externalPath).then((opened) => {
                   if (!opened && typeof window !== 'undefined') {
-                    window.alert(`无法用系统默认程序打开该文件：\n${externalPath}`);
+                    window.alert(isZh ? `无法用系统默认程序打开该文件：\n${externalPath}` : `Unable to open file with system default app:\n${externalPath}`);
                   }
                 });
               }}
-              title="用系统默认程序打开"
-              aria-label="用系统默认程序打开"
+              title={isZh ? '用系统默认程序打开' : 'Open with default app'}
+              aria-label={isZh ? '用系统默认程序打开' : 'Open with default app'}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 text-fg-dim transition-colors hover:border-accent hover:text-fg"
             >
               <ExternalLink size={14} />
@@ -1074,15 +1089,15 @@ export default function FilePreviewDrawer({
           <button
             type="button"
             onClick={onClose}
-            title="关闭"
-            aria-label="关闭"
+            title={isZh ? '关闭' : 'Close'}
+            aria-label={isZh ? '关闭' : 'Close'}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-faint transition-colors hover:bg-border-soft hover:text-fg"
           >
             <X size={15} />
           </button>
         </header>}
         {!browser && refData && !customContent && !directImageSource && active && (
-          <PreviewFloatingTools label="针对当前文件随手聊" source={() => fileSource(refData, cwd)} onOpen={main ? onOpenChat : undefined}
+          <PreviewFloatingTools label={isZh ? '针对当前文件随手聊' : 'Quick Chat about this file'} source={() => fileSource(refData, cwd)} onOpen={main ? onOpenChat : undefined}
             className="ugs-file-preview-floating-tools" />
         )}
 
@@ -1101,7 +1116,7 @@ export default function FilePreviewDrawer({
         {!customContent && state.status === 'loading' && (
           <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-fg-dim">
             <Loader2 size={16} className="animate-spin text-accent" />
-            读取中
+            {isZh ? '读取中' : 'Loading'}
           </div>
         )}
 
@@ -1109,7 +1124,7 @@ export default function FilePreviewDrawer({
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-2 border-b border-border-soft px-3 py-1.5 font-mono text-[10px] text-fg-faint">
               <ImageIcon size={12} />
-              {directImageSource.startsWith('data:') ? '嵌入图片' : '远程图片'}
+              {directImageSource.startsWith('data:') ? (isZh ? '嵌入图片' : 'Embedded image') : (isZh ? '远程图片' : 'Remote image')}
               <ImageCompareToolbar
                 beforeStatus={beforeFileState.status}
                 beforeError={beforeFileState.status === 'error' ? beforeFileState.message : undefined}
@@ -1120,20 +1135,21 @@ export default function FilePreviewDrawer({
                 onToggleCompare={() => setCompareViewActive((prev) => !prev)}
                 onPickCompare={() => void handlePickCompareBefore()}
                 onClearCompare={handleClearCompareBefore}
+                isZh={isZh}
               />
             </div>
             {compareViewActive && beforeImageSrc ? (
               <ImageComparePane
                 beforeSrc={beforeImageSrc}
                 afterSrc={directImageSource}
-                beforeAlt={assetCompareMeta.compareBeforeLabel ?? '原图 (Before)'}
-                afterAlt={refData?.basename ?? '图片预览'}
+                beforeAlt={assetCompareMeta.compareBeforeLabel ?? (isZh ? '原图 (Before)' : 'Original (Before)')}
+                afterAlt={refData?.basename ?? (isZh ? '图片预览' : 'Image preview')}
                 beforeDimensions={resolvedBeforeDimensions}
                 afterDimensions={resolvedAfterDimensions}
                 onClearCompare={() => setCompareViewActive(false)}
               />
             ) : (
-              <ImagePreviewPane src={directImageSource} alt={refData?.basename ?? '图片预览'} />
+              <ImagePreviewPane src={directImageSource} alt={refData?.basename ?? (isZh ? '图片预览' : 'Image preview')} locale={locale} />
             )}
           </div>
         )}
@@ -1143,14 +1159,14 @@ export default function FilePreviewDrawer({
             <div className="max-w-md rounded-md border border-status-error/40 bg-status-error/10 p-4 text-sm leading-relaxed text-fg-dim">
               <div className="mb-2 flex items-center gap-2 font-medium text-status-error">
                 <FileWarning size={16} />
-                无法预览
+                {isZh ? '无法预览' : 'Unable to preview'}
               </div>
               <div className="mb-3">{state.message}</div>
               {refData && (
                 <CopyButton
                   value={displayFileRefPath(refData, cwd)}
-                  title="复制路径"
-                  label="复制路径"
+                  title={isZh ? '复制路径' : 'Copy path'}
+                  label={isZh ? '复制路径' : 'Copy path'}
                   className="text-xs"
                 />
               )}
@@ -1160,7 +1176,7 @@ export default function FilePreviewDrawer({
 
         {!customContent && file?.truncated && (
           <div className="shrink-0 border-b border-accent-3/30 bg-accent-3/10 px-3 py-1.5 text-xs text-accent-3">
-            文件较大，已截断显示。原始大小 {formatBytes(file.sizeBytes)}。
+            {isZh ? `文件较大，已截断显示。原始大小 ${formatBytes(file.sizeBytes)}。` : `File is large and has been truncated. Original size ${formatBytes(file.sizeBytes)}.`}
           </div>
         )}
 
@@ -1179,13 +1195,14 @@ export default function FilePreviewDrawer({
                 onToggleCompare={() => setCompareViewActive((prev) => !prev)}
                 onPickCompare={() => void handlePickCompareBefore()}
                 onClearCompare={handleClearCompareBefore}
+                isZh={isZh}
               />
             </div>
             {compareViewActive && beforeImageSrc ? (
               <ImageComparePane
                 beforeSrc={beforeImageSrc}
                 afterSrc={file.streamPath ? convertFileSrc(file.streamPath) : (imageUrl ?? '')}
-                beforeAlt={assetCompareMeta.compareBeforeLabel ?? '原图 (Before)'}
+                beforeAlt={assetCompareMeta.compareBeforeLabel ?? (isZh ? '原图 (Before)' : 'Original (Before)')}
                 afterAlt={file.fileName}
                 beforeDimensions={resolvedBeforeDimensions}
                 afterDimensions={resolvedAfterDimensions}
@@ -1195,6 +1212,7 @@ export default function FilePreviewDrawer({
               <ImagePreviewPane
                 src={file.streamPath ? convertFileSrc(file.streamPath) : (imageUrl ?? '')}
                 alt={file.fileName}
+                locale={locale}
               />
             )}
           </div>
@@ -1223,12 +1241,12 @@ export default function FilePreviewDrawer({
               <Globe2 size={12} />
               {file.mime ?? 'text/html'} · {formatBytes(file.sizeBytes)}
             </div>
-            <HtmlPreviewPane file={file} openLinksExternally={main} />
+            <HtmlPreviewPane file={file} openLinksExternally={main} locale={locale} />
           </div>
         )}
 
         {file?.kind === 'text' && textPreviewMode === 'markdown' && (
-          <MarkdownFilePreview file={file} cwd={cwd} onOpenFile={handleOpenMarkdownFile} />
+          <MarkdownFilePreview file={file} cwd={cwd} onOpenFile={handleOpenMarkdownFile} locale={locale} />
         )}
 
         {file?.kind === 'text' && textPreviewMode === 'code' && (
@@ -1240,23 +1258,23 @@ export default function FilePreviewDrawer({
                 <button
                   type="button"
                   onClick={() => setManualJumpCount((count) => count + 1)}
-                  title={`定位到第 ${refData.startLine}${refData.endLine ? `-${refData.endLine}` : ''} 行`}
+                  title={isZh ? `定位到第 ${refData.startLine}${refData.endLine ? `-${refData.endLine}` : ''} 行` : `Jump to line ${refData.startLine}${refData.endLine ? `-${refData.endLine}` : ''}`}
                   className="rounded border border-accent/35 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent transition-colors hover:bg-accent/20"
                 >
-                  第 {refData.startLine}{refData.endLine ? `-${refData.endLine}` : ''} 行
+                  {isZh ? `第 ${refData.startLine}${refData.endLine ? `-${refData.endLine}` : ''} 行` : `Line ${refData.startLine}${refData.endLine ? `-${refData.endLine}` : ''}`}
                 </button>
               )}
               {diffEnabled && diffState.status === 'loading' && (
-                <span className="flex items-center gap-1"><Loader2 size={10} className="animate-spin" />读取差异中</span>
+                <span className="flex items-center gap-1"><Loader2 size={10} className="animate-spin" />{isZh ? '读取差异中' : 'Loading diff'}</span>
               )}
               {diffEnabled && diffState.status === 'ready' && vcsDiff && (
-                <span className="text-fg-dim">相对版本库 · +{vcsDiff.lines.filter((line) => isAddedDiffKind(line.kind)).length} / -{vcsDiff.lines.filter((line) => isDeletedDiffKind(line.kind)).length}</span>
+                <span className="text-fg-dim">{isZh ? '相对版本库' : 'vs VCS'} · +{vcsDiff.lines.filter((line) => isAddedDiffKind(line.kind)).length} / -{vcsDiff.lines.filter((line) => isDeletedDiffKind(line.kind)).length}</span>
               )}
-              <div className="ml-auto"><PreviewZoomControls zoom={textZoom} onZoom={setTextZoom} /></div>
+              <div className="ml-auto"><PreviewZoomControls zoom={textZoom} onZoom={setTextZoom} locale={locale} /></div>
             </div>
             {diffEnabled && diffState.status === 'error' && (
               <div role="status" className="shrink-0 border-b border-status-error/30 bg-status-error/10 px-3 py-1.5 text-xs text-status-error">
-                差异读取失败：{diffState.message}
+                {isZh ? `差异读取失败：${diffState.message}` : `Failed to load diff: ${diffState.message}`}
               </div>
             )}
             <DiffCodePreview
@@ -1269,6 +1287,7 @@ export default function FilePreviewDrawer({
               targetStartLine={refData?.startLine}
               targetEndLine={refData?.endLine}
               jumpKey={(jumpKey ?? 0) + manualJumpCount}
+              isZh={isZh}
             />
           </div>
         )}
@@ -1278,13 +1297,13 @@ export default function FilePreviewDrawer({
             <div className="flex shrink-0 items-center gap-2 border-b border-border-soft px-3 py-1.5 font-mono text-[10px] text-fg-faint">
               <FileText size={12} />
               {file.mime} · {formatBytes(file.sizeBytes)}
-              {file.pageCount ? ` · ${file.pageCount} 页` : ''}
+              {file.pageCount ? (isZh ? ` · ${file.pageCount} 页` : ` · ${file.pageCount} pages`) : ''}
             </div>
             {file.streamPath ? (
               <PdfPreview url={convertFileSrc(file.streamPath)} />
             ) : (
               <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-fg-dim">
-                无法获取 PDF 的流式路径。
+                {isZh ? '无法获取 PDF 的流式路径。' : 'Unable to obtain PDF stream path.'}
               </div>
             )}
           </div>
@@ -1295,7 +1314,7 @@ export default function FilePreviewDrawer({
             <div className="flex shrink-0 items-center gap-2 border-b border-border-soft px-3 py-1.5 font-mono text-[10px] text-fg-faint">
               <FileText size={12} />
               {file.mime} · {formatBytes(file.sizeBytes)}
-              {file.pageCount ? ` · ${file.pageCount} 页` : ''}
+              {file.pageCount ? (isZh ? ` · ${file.pageCount} 页` : ` · ${file.pageCount} pages`) : ''}
             </div>
             <OfficePreviewPane
               path={file.path}
@@ -1311,9 +1330,11 @@ export default function FilePreviewDrawer({
             <div className="max-w-md rounded-md border border-border bg-panel-2 p-4 text-sm leading-relaxed text-fg-dim">
               <div className="mb-2 flex items-center gap-2 font-medium text-fg">
                 <FileWarning size={16} />
-                二进制文件
+                {isZh ? '二进制文件' : 'Binary File'}
               </div>
-              系统未提供此文件的缩略图。可用右上角按钮打开默认程序。大小 {formatBytes(file.sizeBytes)}。
+              {isZh
+                ? `系统未提供此文件的缩略图。可用右上角按钮打开默认程序。大小 ${formatBytes(file.sizeBytes)}。`
+                : `No thumbnail is available for this file. Use the top-right button to open it with the default app. Size ${formatBytes(file.sizeBytes)}.`}
             </div>
           </div>
         )}
@@ -1332,6 +1353,7 @@ export default function FilePreviewDrawer({
       jumpKey={nestedPreview.jumpKey}
       onNavigateFile={handleNestedNavigate}
       onClose={handleCloseNested}
+      locale={locale}
     />
   );
 

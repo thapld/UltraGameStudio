@@ -200,7 +200,7 @@ describe('DetachedFilePreviewWindow multi-tab docking', () => {
     expect(mocks.invoke).toHaveBeenCalledWith('preview_window_select_tab', { id: 'p1', tabId: 't2' });
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
 
-    const reattachBtn = host.querySelector<HTMLButtonElement>('[aria-label="移回主窗口"]')!;
+    const reattachBtn = host.querySelector<HTMLButtonElement>('[aria-label="Move to main window"]')!;
     await act(async () => {
       reattachBtn.click();
     });
@@ -332,11 +332,11 @@ describe('DetachedFilePreviewWindow multi-tab docking', () => {
     expect(chatSection).not.toBeNull();
     expect(chatSection?.hidden).toBe(false);
     const frame = chatSection?.querySelector<HTMLElement>('[data-testid="temporary-chat-frame"]');
-    expect(frame?.getAttribute('data-title')).toBe('文件随手聊：ChannelFlow.md');
+    expect(frame?.getAttribute('data-title')).toBe('File Quick Chat: ChannelFlow.md');
     expect(frame?.getAttribute('data-source-cwd')).toBe('E:/Docs');
     expect(frame?.getAttribute('data-file-tab')).toBe('true');
 
-    const closeBtn = chatSection?.querySelector<HTMLButtonElement>('[aria-label="关闭文件随手聊"]');
+    const closeBtn = chatSection?.querySelector<HTMLButtonElement>('[aria-label="Close file Quick Chat"]');
     await act(async () => {
       closeBtn?.click();
     });

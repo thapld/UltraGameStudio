@@ -80,6 +80,7 @@ import { verifyAsset, canVerifyAsset } from '@/lib/assetVerify';
 import { markAssetDone, markAssetFailed } from '@/lib/downloadRegistry';
 import { ensureFreeProxy, isFreeChannelSelection } from '@/lib/freeChannels';
 import { shortId } from '@/lib/id';
+import { DEFAULT_LOCALE } from '@/lib/i18n';
 import { translatePublicText } from '@/lib/publicTranslation';
 import { formatGameTemplateCatalogForPrompt } from '@/lib/gameTemplateProfiles';
 import { aiEditViaCli, isTauri } from '@/lib/tauri';
@@ -1295,14 +1296,22 @@ export function startImageGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripImageCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的生图提示词。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的生图提示词。' : 'Empty image prompt.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'image', prompt);
@@ -1317,19 +1326,24 @@ export function startImageGenerationTurn(
       ? requestedProviderId
       : preferredReadyImageProviderIdForProfile(settings, settingsProfile);
   if (options.strictProvider && providerId !== requestedProviderId) {
-    options.onSettled?.({ ok: false, error: '原渠道不适用于当前项目，未切换渠道。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh
+        ? '原渠道不适用于当前项目，未切换渠道。'
+        : 'Original provider does not apply to the current project; provider was not switched.',
+    });
     return;
   }
 
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: friendlyImageGenerationError('NO_READY_IMAGE_PROVIDER'),
+      error: friendlyImageGenerationError('NO_READY_IMAGE_PROVIDER', locale),
     });
     useStore
       .getState()
       .appendChatNote(
-        `✗ ${friendlyImageGenerationError('NO_READY_IMAGE_PROVIDER')}`,
+        `✗ ${friendlyImageGenerationError('NO_READY_IMAGE_PROVIDER', locale)}`,
         'system',
       );
     return;
@@ -1337,12 +1351,12 @@ export function startImageGenerationTurn(
   if (!imageProviderReady(providerId, settings)) {
     options.onSettled?.({
       ok: false,
-      error: friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`),
+      error: friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`, locale),
     });
     useStore
       .getState()
       .appendChatNote(
-        `✗ ${friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`)}`,
+        `✗ ${friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`, locale)}`,
         'system',
       );
     return;
@@ -1379,7 +1393,9 @@ export function startImageGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 出图：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写生图提示词…`,
+    text: isZh
+      ? `⚙ 出图：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写生图提示词…`
+      : `⚙ Image: ${providerLabel}${model ? ` · Model: ${model}` : ''}\n1. Drafting image prompt…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -1443,9 +1459,9 @@ export function startImageGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       // ── Step ① — ask the selected coding/text model to author the image
@@ -1463,7 +1479,9 @@ export function startImageGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写生图提示词中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写生图提示词中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting image prompt…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -1483,7 +1501,9 @@ export function startImageGenerationTurn(
       // ── Step ② — feed the authored prompt to the image model. `text:false`
       // skips stripImageCommand inside generateImage (already a clean prompt).
       const promptModelLine = refineHeader
-        ? `✎ 提示词模型：${refineHeader}\n`
+        ? isZh
+          ? `✎ 提示词模型：${refineHeader}\n`
+          : `✎ Prompt model: ${refineHeader}\n`
         : '';
       pendingAssetId = registerPendingGeneratedAsset({
         kind: 'image',
@@ -1497,7 +1517,9 @@ export function startImageGenerationTurn(
         titlePrefix: 'image',
       });
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 已生成提示词，正在出图…\n\n生图提示词：${imagePrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 已生成提示词，正在出图…\n\n生图提示词：${imagePrompt}`
+          : `${elapsed()}\n${promptModelLine}2. Prompt ready; generating image…\n\nImage Prompt: ${imagePrompt}`,
         false,
       );
       // ── Step ③ — generate, then run the visual-QA closed loop: a vision model
@@ -1517,7 +1539,9 @@ export function startImageGenerationTurn(
       for (let attempt = 1; verifyOn && attempt <= maxAttempts; attempt += 1) {
         if (!aiEditRegistered(ch) || ch.abortController.signal.aborted) return;
         setAssistant(
-          `${elapsed()}\n${promptModelLine}③ 正在视觉验证第 ${attempt} 版…`,
+          isZh
+            ? `${elapsed()}\n${promptModelLine}③ 正在视觉验证第 ${attempt} 版…`
+            : `${elapsed()}\n${promptModelLine}3. Verifying visual quality (attempt ${attempt})…`,
           false,
         );
         let verdict;
@@ -1542,15 +1566,23 @@ export function startImageGenerationTurn(
         }
         if (!verdict) break;
         const defectLine = verdict.defects.length
-          ? `；问题：${verdict.defects.join('、')}`
+          ? isZh
+            ? `；问题：${verdict.defects.join('、')}`
+            : `; issues: ${verdict.defects.join(', ')}`
           : '';
         if (verdict.pass || attempt >= maxAttempts || !verdict.promptPatch) {
           verifyNote = verdict.pass
-            ? `\n✓ 视觉验证通过（评分 ${verdict.score}，第 ${attempt} 版）`
-            : `\n⚠ 已达重生成上限，采用第 ${attempt} 版（评分 ${verdict.score}${defectLine}）`;
+            ? isZh
+              ? `\n✓ 视觉验证通过（评分 ${verdict.score}，第 ${attempt} 版）`
+              : `\n✓ Visual QA passed (score ${verdict.score}, attempt ${attempt})`
+            : isZh
+              ? `\n⚠ 已达重生成上限，采用第 ${attempt} 版（评分 ${verdict.score}${defectLine}）`
+              : `\n⚠ Reached retry limit; using attempt ${attempt} (score ${verdict.score}${defectLine})`;
           break;
         }
-        verifyNote = `\n🔎 第 ${attempt} 版评分 ${verdict.score}${defectLine}，按反馈修正后重生成…`;
+        verifyNote = isZh
+          ? `\n🔎 第 ${attempt} 版评分 ${verdict.score}${defectLine}，按反馈修正后重生成…`
+          : `\n🔎 Attempt ${attempt} scored ${verdict.score}${defectLine}; refining prompt and regenerating…`;
         setAssistant(`${elapsed()}\n${promptModelLine}${verifyNote.trim()}`, false);
         attemptPrompt = `${imagePrompt}\n\n【质检修正】${verdict.promptPatch}`;
         result = await generateImage(
@@ -1558,7 +1590,7 @@ export function startImageGenerationTurn(
           settings,
         );
       }
-      const body = imageResultMarkdown(result);
+      const body = imageResultMarkdown(result, locale);
       setAssistant(`${elapsed()}\n${promptModelLine}${body}${verifyNote}`, true);
       const capturePendingAssetId = pendingAssetId;
       pendingAssetId = null;
@@ -1582,14 +1614,19 @@ export function startImageGenerationTurn(
     } catch (err) {
       if (!aiEditRegistered(ch)) return;
       if (ch.abortController.signal.aborted) {
-        options.onSettled?.({ ok: false, error: '生成已取消。' });
+        options.onSettled?.({
+          ok: false,
+          error: isZh ? '生成已取消。' : 'Generation cancelled.',
+        });
         return;
       }
       const rawMsg = err instanceof Error ? err.message : String(err);
-      const msg = friendlyImageGenerationError(rawMsg);
+      const msg = friendlyImageGenerationError(rawMsg, locale);
       if (pendingAssetId) markAssetFailed(pendingAssetId, msg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 图片生成失败: ${msg}\n\n请在设置 > 生图中配置可用的图片 Provider，或切换到本地 ComfyUI。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 图片生成失败: ${msg}\n\n请在设置 > 生图中配置可用的图片 Provider，或切换到本地 ComfyUI。`
+          : `${elapsed()} · Failed\n✗ Image generation failed: ${msg}\n\nConfigure an available image provider in Settings > Image Generation, or switch to local ComfyUI.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -1612,14 +1649,22 @@ export function startMusicGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripMusicCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的音乐提示词。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的音乐提示词。' : 'Empty music prompt.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'music', prompt);
@@ -1634,18 +1679,30 @@ export function startMusicGenerationTurn(
       ? requestedProviderId
       : preferredReadyMusicProviderIdForProfile(settings, settingsProfile);
   if (options.strictProvider && providerId !== requestedProviderId) {
-    options.onSettled?.({ ok: false, error: '原渠道不适用于当前项目，未切换渠道。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh
+        ? '原渠道不适用于当前项目，未切换渠道。'
+        : 'Original provider does not apply to the current project; provider was not switched.',
+    });
     return;
   }
 
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: '当前项目没有可用的音乐生成渠道。',
+      error: isZh
+        ? '当前项目没有可用的音乐生成渠道。'
+        : 'No ready music generation provider is available for this project.',
     });
     useStore
       .getState()
-      .appendChatNote('✗ 当前项目没有可用的音乐生成渠道。请在设置中为当前项目配置在线渠道。', 'system');
+      .appendChatNote(
+        isZh
+          ? '✗ 当前项目没有可用的音乐生成渠道。请在设置中为当前项目配置在线渠道。'
+          : '✗ No ready music generation provider is configured for this project. Configure an online provider in Settings.',
+        'system',
+      );
     return;
   }
   const codingSelection = workflowDefaultGatewaySelection(
@@ -1675,7 +1732,9 @@ export function startMusicGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 作曲：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写音乐提示词…`,
+    text: isZh
+      ? `⚙ 作曲：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写音乐提示词…`
+      : `⚙ Music: ${providerLabel}${model ? ` · Model: ${model}` : ''}\n1. Drafting music prompt…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -1739,9 +1798,9 @@ export function startMusicGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       let musicPrompt = generationPrompt;
@@ -1755,7 +1814,9 @@ export function startMusicGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写音乐提示词中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写音乐提示词中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting music prompt…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -1770,7 +1831,9 @@ export function startMusicGenerationTurn(
       }
       if (!aiEditRegistered(ch)) return;
       const promptModelLine = refineHeader
-        ? `✎ 提示词模型：${refineHeader}\n`
+        ? isZh
+          ? `✎ 提示词模型：${refineHeader}\n`
+          : `✎ Prompt model: ${refineHeader}\n`
         : '';
       pendingAssetId = registerPendingGeneratedAsset({
         kind: 'music',
@@ -1784,9 +1847,13 @@ export function startMusicGenerationTurn(
         titlePrefix: 'music',
       });
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用${
-          provider?.local ? '本地音乐模型' : '音乐 API'
-        }…\n\n音乐提示词：${musicPrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用${
+              provider?.local ? '本地音乐模型' : '音乐 API'
+            }…\n\n音乐提示词：${musicPrompt}`
+          : `${elapsed()}\n${promptModelLine}2. Prompt ready; calling ${
+              provider?.local ? 'local music model' : 'music API'
+            }…\n\nMusic Prompt: ${musicPrompt}`,
         false,
       );
       const result = await generateMusic(
@@ -1800,7 +1867,10 @@ export function startMusicGenerationTurn(
         },
         settings,
       );
-      setAssistant(`${elapsed()}\n${promptModelLine}${musicResultMarkdown(result)}`, true);
+      setAssistant(
+        `${elapsed()}\n${promptModelLine}${musicResultMarkdown(result, locale)}`,
+        true,
+      );
       const capturePendingAssetId = pendingAssetId;
       pendingAssetId = null;
       const locations = await captureGeneratedAssets({
@@ -1825,7 +1895,9 @@ export function startMusicGenerationTurn(
       const msg = err instanceof Error ? err.message : String(err);
       if (pendingAssetId) markAssetFailed(pendingAssetId, msg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 音乐生成失败: ${msg}\n\n请在设置 > 音乐渠道中配置可用的商用或免费 Provider。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 音乐生成失败: ${msg}\n\n请在设置 > 音乐渠道中配置可用的商用或免费 Provider。`
+          : `${elapsed()} · Failed\n✗ Music generation failed: ${msg}\n\nConfigure a commercial or free provider in Settings > Music Providers.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -1848,14 +1920,22 @@ export function startThreeDGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripThreeDCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的建模提示词。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的建模提示词。' : 'Empty 3D prompt.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'threeD', prompt);
@@ -1870,18 +1950,30 @@ export function startThreeDGenerationTurn(
       ? requestedProviderId
       : preferredReadyThreeDProviderIdForProfile(settings, settingsProfile);
   if (options.strictProvider && providerId !== requestedProviderId) {
-    options.onSettled?.({ ok: false, error: '原渠道不适用于当前项目，未切换渠道。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh
+        ? '原渠道不适用于当前项目，未切换渠道。'
+        : 'Original provider does not apply to the current project; provider was not switched.',
+    });
     return;
   }
 
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: '当前项目没有可用的 3D 生成渠道。',
+      error: isZh
+        ? '当前项目没有可用的 3D 生成渠道。'
+        : 'No ready 3D generation provider is available for this project.',
     });
     useStore
       .getState()
-      .appendChatNote('✗ 当前项目没有可用的 3D 生成渠道。请在设置中为当前项目配置在线渠道。', 'system');
+      .appendChatNote(
+        isZh
+          ? '✗ 当前项目没有可用的 3D 生成渠道。请在设置中为当前项目配置在线渠道。'
+          : '✗ No ready 3D generation provider is configured for this project. Configure an online provider in Settings.',
+        'system',
+      );
     return;
   }
   const codingSelection = workflowDefaultGatewaySelection(
@@ -1912,17 +2004,29 @@ export function startThreeDGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 3D：${providerLabel}${model ? ` · 模型：${model}` : ''}\n骨骼：${
-      rigging.enabled
-        ? `可绑骨资产，默认预览 ${rigging.defaultAnimations.join('、')}${
-            rigging.requestedAnimations.length
-              ? `，额外动作 ${rigging.requestedAnimations.join('、')}${
-                  rigging.needsAnimationSearch ? ' 需匹配动画库' : ''
-                }`
-              : ''
-          }`
-        : '静态资产，跳过'
-    }\n① 正在让模型撰写 3D 提示词…`,
+    text: isZh
+      ? `⚙ 3D：${providerLabel}${model ? ` · 模型：${model}` : ''}\n骨骼：${
+          rigging.enabled
+            ? `可绑骨资产，默认预览 ${rigging.defaultAnimations.join('、')}${
+                rigging.requestedAnimations.length
+                  ? `，额外动作 ${rigging.requestedAnimations.join('、')}${
+                      rigging.needsAnimationSearch ? ' 需匹配动画库' : ''
+                    }`
+                  : ''
+              }`
+            : '静态资产，跳过'
+        }\n① 正在让模型撰写 3D 提示词…`
+      : `⚙ 3D: ${providerLabel}${model ? ` · Model: ${model}` : ''}\nRigging: ${
+          rigging.enabled
+            ? `riggable asset, default preview ${rigging.defaultAnimations.join(', ')}${
+                rigging.requestedAnimations.length
+                  ? `, extra animations ${rigging.requestedAnimations.join(', ')}${
+                      rigging.needsAnimationSearch ? ' (requires motion library match)' : ''
+                    }`
+                  : ''
+              }`
+            : 'static asset, skipped'
+        }\n1. Drafting 3D prompt…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -1986,9 +2090,9 @@ export function startThreeDGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       let threeDPrompt = generationPrompt;
@@ -2002,7 +2106,9 @@ export function startThreeDGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写 3D 提示词中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写 3D 提示词中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting 3D prompt…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -2017,7 +2123,9 @@ export function startThreeDGenerationTurn(
       }
       if (!aiEditRegistered(ch)) return;
       const promptModelLine = refineHeader
-        ? `✎ 提示词模型：${refineHeader}\n`
+        ? isZh
+          ? `✎ 提示词模型：${refineHeader}\n`
+          : `✎ Prompt model: ${refineHeader}\n`
         : '';
       pendingAssetId = registerPendingGeneratedAsset({
         kind: 'mesh',
@@ -2032,9 +2140,13 @@ export function startThreeDGenerationTurn(
         meta: { rigging },
       });
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用${
-          provider?.local ? '本地 3D 模型' : '3D API'
-        }…\n\n3D 提示词：${threeDPrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用${
+              provider?.local ? '本地 3D 模型' : '3D API'
+            }…\n\n3D 提示词：${threeDPrompt}`
+          : `${elapsed()}\n${promptModelLine}2. Prompt ready; calling ${
+              provider?.local ? 'local 3D model' : '3D API'
+            }…\n\n3D Prompt: ${threeDPrompt}`,
         false,
       );
       const result = await generateThreeD(
@@ -2047,7 +2159,9 @@ export function startThreeDGenerationTurn(
         settings,
       );
       setAssistant(
-        `${elapsed()}\n${promptModelLine}③ 3D 模型已生成，正在下载到本地缓存…\n\n3D 提示词：${threeDPrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}③ 3D 模型已生成，正在下载到本地缓存…\n\n3D 提示词：${threeDPrompt}`
+          : `${elapsed()}\n${promptModelLine}3. 3D model generated; downloading to local cache…\n\n3D Prompt: ${threeDPrompt}`,
         false,
       );
       const downloads = await downloadThreeDAssets(
@@ -2073,10 +2187,13 @@ export function startThreeDGenerationTurn(
         pendingAssetId = null;
       }
       setAssistant(
-        `${elapsed()}\n${promptModelLine}${threeDResultMarkdown({
-          ...result,
-          ...downloads,
-        })}`,
+        `${elapsed()}\n${promptModelLine}${threeDResultMarkdown(
+          {
+            ...result,
+            ...downloads,
+          },
+          locale,
+        )}`,
         true,
       );
       commitAiChannelBlueprint(ch, appendStartUserInputs(ch.workflow, [text]));
@@ -2095,7 +2212,9 @@ export function startThreeDGenerationTurn(
       const msg = err instanceof Error ? err.message : String(err);
       if (pendingAssetId) markAssetFailed(pendingAssetId, msg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 3D 模型生成失败: ${msg}\n\n${threeDFailureHint(msg)}`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 3D 模型生成失败: ${msg}\n\n${threeDFailureHint(msg, locale)}`
+          : `${elapsed()} · Failed\n✗ 3D model generation failed: ${msg}\n\n${threeDFailureHint(msg, locale)}`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -2113,6 +2232,8 @@ export function startWorldModelGenerationTurn(
   const prompt = stripWorldModelCommand(text);
   if (!prompt) return;
   const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   if (isWorkflowReadOnly(state)) return;
   const generationPrompt = modeContextPrompt(state, 'world', prompt);
   const sessionKey = options.sessionKey ?? activeWorkflowSessionKey(state);
@@ -2129,7 +2250,7 @@ export function startWorldModelGenerationTurn(
     useStore
       .getState()
       .appendChatNote(
-        `✗ ${friendlyWorldModelGenerationError('NO_READY_WORLD_MODEL_PROVIDER')}`,
+        `✗ ${friendlyWorldModelGenerationError('NO_READY_WORLD_MODEL_PROVIDER', locale)}`,
         'system',
       );
     return;
@@ -2138,7 +2259,7 @@ export function startWorldModelGenerationTurn(
     useStore
       .getState()
       .appendChatNote(
-        `✗ ${friendlyWorldModelGenerationError(`WORLD_MODEL_PROVIDER_NOT_READY:${providerId}`)}`,
+        `✗ ${friendlyWorldModelGenerationError(`WORLD_MODEL_PROVIDER_NOT_READY:${providerId}`, locale)}`,
         'system',
       );
     return;
@@ -2161,7 +2282,9 @@ export function startWorldModelGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 世界模型：${providerLabel}${model ? ` · 模型：${model}` : ''}\n正在调用世界模型 API…`,
+    text: isZh
+      ? `⚙ 世界模型：${providerLabel}${model ? ` · 模型：${model}` : ''}\n正在调用世界模型 API…`
+      : `⚙ World Model: ${providerLabel}${model ? ` · Model: ${model}` : ''}\nCalling world model API…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -2225,9 +2348,9 @@ export function startWorldModelGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       pendingAssetId = registerPendingGeneratedAsset({
@@ -2243,9 +2366,13 @@ export function startWorldModelGenerationTurn(
         meta: { interactivity: provider.interactivity },
       });
       setAssistant(
-        `${elapsed()}\n正在调用${
-          provider.local ? '本地世界模型服务' : '世界模型 API'
-        }…\n\n世界描述：${generationPrompt}`,
+        isZh
+          ? `${elapsed()}\n正在调用${
+              provider.local ? '本地世界模型服务' : '世界模型 API'
+            }…\n\n世界描述：${generationPrompt}`
+          : `${elapsed()}\nCalling ${
+              provider.local ? 'local world model service' : 'world model API'
+            }…\n\nWorld Prompt: ${generationPrompt}`,
         false,
       );
       const result = await generateWorldModel(
@@ -2271,13 +2398,16 @@ export function startWorldModelGenerationTurn(
         pendingAssetId = null;
       }
       setAssistant(
-        `${elapsed()}\n${worldModelResultMarkdown({
-          providerLabel: result.providerLabel,
-          model: result.model,
-          prompt: result.prompt,
-          specBody: serializeWorldModelSpec(result.spec),
-          assets: result.assets,
-        })}`,
+        `${elapsed()}\n${worldModelResultMarkdown(
+          {
+            providerLabel: result.providerLabel,
+            model: result.model,
+            prompt: result.prompt,
+            specBody: serializeWorldModelSpec(result.spec),
+            assets: result.assets,
+          },
+          locale,
+        )}`,
         true,
       );
       commitAiChannelBlueprint(ch, appendStartUserInputs(ch.workflow, [text]));
@@ -2286,10 +2416,12 @@ export function startWorldModelGenerationTurn(
       if (!aiEditRegistered(ch)) return;
       if (ch.abortController.signal.aborted) return;
       const rawMsg = err instanceof Error ? err.message : String(err);
-      const msg = friendlyWorldModelGenerationError(rawMsg);
+      const msg = friendlyWorldModelGenerationError(rawMsg, locale);
       if (pendingAssetId) markAssetFailed(pendingAssetId, msg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 世界模型生成失败: ${msg}\n\n请在设置 > 世界模型中配置可用 Provider；World Labs Marble 需要 API Key，返回的是 Marble 页面/SPZ 资源，当前不会被普通 GLB 查看器硬预览。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 世界模型生成失败: ${msg}\n\n请在设置 > 世界模型中配置可用 Provider；World Labs Marble 需要 API Key，返回的是 Marble 页面/SPZ 资源，当前不会被普通 GLB 查看器硬预览。`
+          : `${elapsed()} · Failed\n✗ World model generation failed: ${msg}\n\nConfigure an available provider in Settings > World Model. World Labs Marble requires an API Key and returns Marble pages/SPZ assets rather than standard GLB previews.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -2311,14 +2443,22 @@ export function startVideoGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripVideoCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的视频提示词。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的视频提示词。' : 'Empty video prompt.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'video', prompt);
@@ -2333,18 +2473,30 @@ export function startVideoGenerationTurn(
       ? requestedProviderId
       : preferredReadyVideoProviderIdForProfile(settings, settingsProfile);
   if (options.strictProvider && providerId !== requestedProviderId) {
-    options.onSettled?.({ ok: false, error: '原渠道不适用于当前项目，未切换渠道。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh
+        ? '原渠道不适用于当前项目，未切换渠道。'
+        : 'Original provider does not apply to the current project; provider was not switched.',
+    });
     return;
   }
 
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: '当前项目没有可用的视频生成渠道。',
+      error: isZh
+        ? '当前项目没有可用的视频生成渠道。'
+        : 'No ready video generation provider is available for this project.',
     });
     useStore
       .getState()
-      .appendChatNote('✗ 当前项目没有可用的视频生成渠道。请在设置中为当前项目配置在线渠道。', 'system');
+      .appendChatNote(
+        isZh
+          ? '✗ 当前项目没有可用的视频生成渠道。请在设置中为当前项目配置在线渠道。'
+          : '✗ No ready video generation provider is configured for this project. Configure an online provider in Settings.',
+        'system',
+      );
     return;
   }
   const codingSelection = workflowDefaultGatewaySelection(
@@ -2374,7 +2526,9 @@ export function startVideoGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 生视频：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写视频提示词…`,
+    text: isZh
+      ? `⚙ 生视频：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写视频提示词…`
+      : `⚙ Video: ${providerLabel}${model ? ` · Model: ${model}` : ''}\n1. Drafting video prompt…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -2438,9 +2592,9 @@ export function startVideoGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       let videoPrompt = generationPrompt;
@@ -2454,7 +2608,9 @@ export function startVideoGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写视频提示词中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写视频提示词中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting video prompt…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -2469,7 +2625,9 @@ export function startVideoGenerationTurn(
       }
       if (!aiEditRegistered(ch)) return;
       const promptModelLine = refineHeader
-        ? `✎ 提示词模型：${refineHeader}\n`
+        ? isZh
+          ? `✎ 提示词模型：${refineHeader}\n`
+          : `✎ Prompt model: ${refineHeader}\n`
         : '';
       pendingAssetId = registerPendingGeneratedAsset({
         kind: 'video',
@@ -2483,9 +2641,13 @@ export function startVideoGenerationTurn(
         titlePrefix: 'video',
       });
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用${
-          provider?.local ? '本地视频模型' : '视频 API'
-        }（视频生成耗时较长，请耐心等待）…\n\n视频提示词：${videoPrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用${
+              provider?.local ? '本地视频模型' : '视频 API'
+            }（视频生成耗时较长，请耐心等待）…\n\n视频提示词：${videoPrompt}`
+          : `${elapsed()}\n${promptModelLine}2. Prompt ready; calling ${
+              provider?.local ? 'local video model' : 'video API'
+            } (video generation can take a while)…\n\nVideo Prompt: ${videoPrompt}`,
         false,
       );
       const result = await generateVideo(
@@ -2499,7 +2661,10 @@ export function startVideoGenerationTurn(
         },
         settings,
       );
-      setAssistant(`${elapsed()}\n${promptModelLine}${videoResultMarkdown(result)}`, true);
+      setAssistant(
+        `${elapsed()}\n${promptModelLine}${videoResultMarkdown(result, locale)}`,
+        true,
+      );
       const capturePendingAssetId = pendingAssetId;
       pendingAssetId = null;
       const locations = await captureGeneratedAssets({
@@ -2524,7 +2689,9 @@ export function startVideoGenerationTurn(
       const msg = err instanceof Error ? err.message : String(err);
       if (pendingAssetId) markAssetFailed(pendingAssetId, msg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 视频生成失败: ${msg}\n\n请在设置 > 视频渠道中配置可用的商用或免费 Provider。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 视频生成失败: ${msg}\n\n请在设置 > 视频渠道中配置可用的商用或免费 Provider。`
+          : `${elapsed()} · Failed\n✗ Video generation failed: ${msg}\n\nConfigure a commercial or free provider in Settings > Video Providers.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -2546,14 +2713,22 @@ export function startAnimationGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripAnimationCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的动画提示词。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的动画提示词。' : 'Empty animation prompt.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'animation', prompt);
@@ -2577,11 +2752,18 @@ export function startAnimationGenerationTurn(
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: '当前项目没有可用的动画渠道。',
+      error: isZh
+        ? '当前项目没有可用的动画渠道。'
+        : 'No ready animation provider is available for this project.',
     });
     useStore
       .getState()
-      .appendChatNote('✗ 当前项目没有可用的动画渠道。请在设置 > 动画渠道中启用 Mixamo 或配置 AI 动画 Provider。', 'system');
+      .appendChatNote(
+        isZh
+          ? '✗ 当前项目没有可用的动画渠道。请在设置 > 动画渠道中启用 Mixamo 或配置 AI 动画 Provider。'
+          : '✗ No ready animation provider is configured for this project. Enable Mixamo or configure an AI animation provider in Settings > Animation Providers.',
+        'system',
+      );
     return;
   }
   const codingSelection = workflowDefaultGatewaySelection(
@@ -2607,7 +2789,9 @@ export function startAnimationGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 动画：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在整理动作提示词…`,
+    text: isZh
+      ? `⚙ 动画：${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在整理动作提示词…`
+      : `⚙ Animation: ${providerLabel}${model ? ` · Model: ${model}` : ''}\n1. Organizing animation prompt…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -2671,9 +2855,9 @@ export function startAnimationGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     try {
       let animationPrompt = generationPrompt;
       let refineHeader = '';
@@ -2686,7 +2870,9 @@ export function startAnimationGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写动画提示词中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写动画提示词中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting animation prompt…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -2702,16 +2888,26 @@ export function startAnimationGenerationTurn(
       if (!aiEditRegistered(ch)) return;
       const mode = inferredMode;
       const promptModelLine = refineHeader
-        ? `✎ 提示词模型：${refineHeader}\n`
+        ? isZh
+          ? `✎ 提示词模型：${refineHeader}\n`
+          : `✎ Prompt model: ${refineHeader}\n`
         : '';
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 正在${
-          mode === 'search'
-            ? '搜索动作库'
-            : provider.local
-              ? '调用本地动画模型'
-              : '调用动画 API'
-        }…\n\n动画需求：${animationPrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 正在${
+              mode === 'search'
+                ? '搜索动作库'
+                : provider.local
+                  ? '调用本地动画模型'
+                  : '调用动画 API'
+            }…\n\n动画需求：${animationPrompt}`
+          : `${elapsed()}\n${promptModelLine}2. ${
+              mode === 'search'
+                ? 'Searching motion library'
+                : provider.local
+                  ? 'Calling local animation model'
+                  : 'Calling animation API'
+            }…\n\nAnimation Prompt: ${animationPrompt}`,
         false,
       );
       const result = await generateAnimation(
@@ -2725,7 +2921,7 @@ export function startAnimationGenerationTurn(
         settings,
       );
       setAssistant(
-        `${elapsed()}\n${promptModelLine}${animationResultMarkdown(result)}`,
+        `${elapsed()}\n${promptModelLine}${animationResultMarkdown(result, locale)}`,
         true,
       );
       const origin = animationProviderById(result.providerId).local ? 'local' : 'remote';
@@ -2785,7 +2981,9 @@ export function startAnimationGenerationTurn(
       if (!aiEditRegistered(ch)) return;
       const msg = err instanceof Error ? err.message : String(err);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 动画处理失败: ${msg}\n\n请在设置 > 动画渠道中启用 Mixamo 搜索，或配置 KIMODO / Meshy / DeepMotion / 本地动画服务。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 动画处理失败: ${msg}\n\n请在设置 > 动画渠道中启用 Mixamo 搜索，或配置 KIMODO / Meshy / DeepMotion / 本地动画服务。`
+          : `${elapsed()} · Failed\n✗ Animation processing failed: ${msg}\n\nEnable Mixamo search or configure KIMODO / Meshy / DeepMotion / local animation service in Settings > Animation Providers.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -2809,14 +3007,22 @@ export function startSpeechGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripSpeechCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的语音文本。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的语音文本。' : 'Empty speech text.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'speech', prompt);
@@ -2831,18 +3037,30 @@ export function startSpeechGenerationTurn(
       ? requestedProviderId
       : preferredReadySpeechProviderIdForProfile(settings, settingsProfile);
   if (options.strictProvider && providerId !== requestedProviderId) {
-    options.onSettled?.({ ok: false, error: '原渠道不适用于当前项目，未切换渠道。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh
+        ? '原渠道不适用于当前项目，未切换渠道。'
+        : 'Original provider does not apply to the current project; provider was not switched.',
+    });
     return;
   }
 
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: '当前项目没有可用的语音生成渠道。',
+      error: isZh
+        ? '当前项目没有可用的语音生成渠道。'
+        : 'No ready speech provider is available for this project.',
     });
     useStore
       .getState()
-      .appendChatNote('✗ 当前项目没有可用的语音生成渠道。请在设置中为当前项目配置在线渠道。', 'system');
+      .appendChatNote(
+        isZh
+          ? '✗ 当前项目没有可用的语音生成渠道。请在设置中为当前项目配置在线渠道。'
+          : '✗ No ready speech provider is configured for this project. Configure an online provider in Settings.',
+        'system',
+      );
     return;
   }
   const codingSelection = workflowDefaultGatewaySelection(
@@ -2875,9 +3093,13 @@ export function startSpeechGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ 文本转语音：${providerLabel}${model ? ` · 模型：${model}` : ''}${
-      voice ? ` · 音色：${voice}` : ''
-    }\n① 正在让模型撰写配音文案…`,
+    text: isZh
+      ? `⚙ 文本转语音：${providerLabel}${model ? ` · 模型：${model}` : ''}${
+          voice ? ` · 音色：${voice}` : ''
+        }\n① 正在让模型撰写配音文案…`
+      : `⚙ Speech: ${providerLabel}${model ? ` · Model: ${model}` : ''}${
+          voice ? ` · Voice: ${voice}` : ''
+        }\n1. Drafting voice-over copy…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -2941,9 +3163,9 @@ export function startSpeechGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       let speechText = generationPrompt;
@@ -2958,7 +3180,9 @@ export function startSpeechGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写配音文案中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写配音文案中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting voice-over copy…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -2971,8 +3195,9 @@ export function startSpeechGenerationTurn(
           // usable CLI). Surface this so the user knows the spoken text is
           // their raw input rather than model-authored copy.
           speechText = generationPrompt;
-          refineNote =
-            '⚠ 未能调用文本模型撰写配音文案，已直接朗读原始输入。请在设置中为编码/文本渠道配置可用的 API Key 或 CLI。\n';
+          refineNote = isZh
+            ? '⚠ 未能调用文本模型撰写配音文案，已直接朗读原始输入。请在设置中为编码/文本渠道配置可用的 API Key 或 CLI。\n'
+            : '⚠ Text model unavailable for copywriting; reading raw input directly. Configure an API Key or CLI for coding/text providers in Settings.\n';
         }
       } catch (err) {
         if (ch.abortController.signal.aborted || !aiEditRegistered(ch)) return;
@@ -2981,11 +3206,18 @@ export function startSpeechGenerationTurn(
         // it succeeded.
         speechText = generationPrompt;
         const reason = err instanceof Error ? err.message : String(err);
-        refineNote = `⚠ 撰写配音文案失败（${reason}），已直接朗读原始输入。\n`;
+        refineNote = isZh
+          ? `⚠ 撰写配音文案失败（${reason}），已直接朗读原始输入。\n`
+          : `⚠ Voice-over copywriting failed (${reason}); reading raw input directly.\n`;
       }
       if (!aiEditRegistered(ch)) return;
       const promptModelLine =
-        refineNote || (refineHeader ? `✎ 文案模型：${refineHeader}\n` : '');
+        refineNote ||
+        (refineHeader
+          ? isZh
+            ? `✎ 文案模型：${refineHeader}\n`
+            : `✎ Copy model: ${refineHeader}\n`
+          : '');
       pendingAssetId = registerPendingGeneratedAsset({
         kind: 'speech',
         origin: provider?.local ? 'local' : 'remote',
@@ -2998,9 +3230,13 @@ export function startSpeechGenerationTurn(
         titlePrefix: 'speech',
       });
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 已生成配音文案，正在调用${
-          provider?.local ? '本地语音模型' : '语音 API'
-        }合成…\n\n文本：${speechText}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 已生成配音文案，正在调用${
+              provider?.local ? '本地语音模型' : '语音 API'
+            }合成…\n\n文本：${speechText}`
+          : `${elapsed()}\n${promptModelLine}2. Copy ready; synthesizing via ${
+              provider?.local ? 'local speech model' : 'speech API'
+            }…\n\nText: ${speechText}`,
         false,
       );
       const result = await generateSpeech(
@@ -3013,7 +3249,10 @@ export function startSpeechGenerationTurn(
         },
         settings,
       );
-      setAssistant(`${elapsed()}\n${promptModelLine}${speechResultMarkdown(result)}`, true);
+      setAssistant(
+        `${elapsed()}\n${promptModelLine}${speechResultMarkdown(result, locale)}`,
+        true,
+      );
       const capturePendingAssetId = pendingAssetId;
       pendingAssetId = null;
       const locations = await captureGeneratedAssets({
@@ -3038,7 +3277,9 @@ export function startSpeechGenerationTurn(
       const msg = err instanceof Error ? err.message : String(err);
       if (pendingAssetId) markAssetFailed(pendingAssetId, msg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 语音合成失败: ${msg}\n\n请在设置 > 语音渠道中配置可用的商用或免费 Provider。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 语音合成失败: ${msg}\n\n请在设置 > 语音渠道中配置可用的商用或免费 Provider。`
+          : `${elapsed()} · Failed\n✗ Speech synthesis failed: ${msg}\n\nConfigure a commercial or free provider in Settings > Speech Providers.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -3061,14 +3302,22 @@ export function startSpriteGenerationTurn(
     baseMessages?: Message[];
   } = {},
 ): void {
+  const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const prompt = stripSpriteCommand(text);
   if (!prompt) {
-    options.onSettled?.({ ok: false, error: '空的精灵图提示词。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '空的精灵图提示词。' : 'Empty sprite prompt.',
+    });
     return;
   }
-  const state = useStore.getState();
   if (isWorkflowReadOnly(state)) {
-    options.onSettled?.({ ok: false, error: '当前工作流只读，无法生成。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh ? '当前工作流只读，无法生成。' : 'Current workflow is read-only; cannot generate.',
+    });
     return;
   }
   const generationPrompt = modeContextPrompt(state, 'sprite', prompt);
@@ -3084,29 +3333,41 @@ export function startSpriteGenerationTurn(
       ? requestedProviderId
       : preferredReadyImageProviderIdForProfile(imageSettings, settingsProfile);
   if (options.strictProvider && providerId !== requestedProviderId) {
-    options.onSettled?.({ ok: false, error: '原渠道不适用于当前项目，未切换渠道。' });
+    options.onSettled?.({
+      ok: false,
+      error: isZh
+        ? '原渠道不适用于当前项目，未切换渠道。'
+        : 'Original provider does not apply to the current project; provider was not switched.',
+    });
     return;
   }
 
   if (!providerId) {
     options.onSettled?.({
       ok: false,
-      error: '当前项目没有可用的 Sprite 生图渠道。',
+      error: isZh
+        ? '当前项目没有可用的 Sprite 生图渠道。'
+        : 'No ready image provider is available for sprites in this project.',
     });
     useStore
       .getState()
-      .appendChatNote('✗ 当前项目没有可用的 Sprite 生图渠道。请在设置中为当前项目配置在线生图渠道。', 'system');
+      .appendChatNote(
+        isZh
+          ? '✗ 当前项目没有可用的 Sprite 生图渠道。请在设置中为当前项目配置在线生图渠道。'
+          : '✗ No ready image provider for sprites is configured for this project. Configure an online image provider in Settings.',
+        'system',
+      );
     return;
   }
   if (!imageProviderReady(providerId, imageSettings)) {
     options.onSettled?.({
       ok: false,
-      error: friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`),
+      error: friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`, locale),
     });
     useStore
       .getState()
       .appendChatNote(
-        `✗ ${friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`)}`,
+        `✗ ${friendlyImageGenerationError(`IMAGE_PROVIDER_NOT_READY:${providerId}`, locale)}`,
         'system',
       );
     return;
@@ -3122,7 +3383,9 @@ export function startSpriteGenerationTurn(
   const now = Date.now();
   const providerLabel = providerId
     ? imageProviderById(providerId, imageSettings).label
-    : '图片 Provider';
+    : isZh
+      ? '图片 Provider'
+      : 'Image provider';
   const model = providerId
     ? options.model?.trim() || imageProviderModel(providerId, imageSettings)
     : options.model?.trim() || '';
@@ -3137,7 +3400,9 @@ export function startSpriteGenerationTurn(
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
-    text: `⚙ Sprite 动画：复用生图渠道 ${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写 Sprite 提示词…`,
+    text: isZh
+      ? `⚙ Sprite 动画：复用生图渠道 ${providerLabel}${model ? ` · 模型：${model}` : ''}\n① 正在让模型撰写 Sprite 提示词…`
+      : `⚙ Sprite Animation: ${providerLabel}${model ? ` · Model: ${model}` : ''}\n1. Drafting sprite prompt…`,
     routeLabel: model ? `${providerLabel} · ${model}` : providerLabel,
     createdAt: now + 1,
   };
@@ -3201,9 +3466,9 @@ export function startSpriteGenerationTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     let pendingAssetId: string | null = null;
     try {
       let spritePrompt = generationPrompt;
@@ -3217,7 +3482,9 @@ export function startSpriteGenerationTurn(
           (live) => {
             if (!aiEditRegistered(ch)) return;
             setAssistant(
-              `${elapsed()}\n① 撰写 Sprite 提示词中…\n\n${live.trim() || '⟳ 生成中…'}`,
+              isZh
+                ? `${elapsed()}\n① 撰写 Sprite 提示词中…\n\n${live.trim() || '⟳ 生成中…'}`
+                : `${elapsed()}\n1. Drafting sprite prompt…\n\n${live.trim() || '⟳ Generating…'}`,
               false,
             );
           },
@@ -3232,7 +3499,9 @@ export function startSpriteGenerationTurn(
       }
       if (!aiEditRegistered(ch)) return;
       const promptModelLine = refineHeader
-        ? `✎ 提示词模型：${refineHeader}\n`
+        ? isZh
+          ? `✎ 提示词模型：${refineHeader}\n`
+          : `✎ Prompt model: ${refineHeader}\n`
         : '';
       pendingAssetId = registerPendingGeneratedAsset({
         kind: 'sprite',
@@ -3247,7 +3516,9 @@ export function startSpriteGenerationTurn(
         titlePrefix: 'sprite',
       });
       setAssistant(
-        `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用生图渠道生成 raw spritesheet…\n\nSprite 提示词：${spritePrompt}`,
+        isZh
+          ? `${elapsed()}\n${promptModelLine}② 已生成提示词，正在调用生图渠道生成 raw spritesheet…\n\nSprite 提示词：${spritePrompt}`
+          : `${elapsed()}\n${promptModelLine}2. Prompt ready; calling image provider to generate raw spritesheet…\n\nSprite Prompt: ${spritePrompt}`,
         false,
       );
       const result = await generateSprite(
@@ -3261,7 +3532,7 @@ export function startSpriteGenerationTurn(
         imageSettings,
       );
       setAssistant(
-        `${elapsed()}\n${promptModelLine}${spriteResultMarkdown(result)}`,
+        `${elapsed()}\n${promptModelLine}${spriteResultMarkdown(result, locale)}`,
         true,
       );
       const spriteLocations: CapturedAssetLocation[] = [];
@@ -3322,10 +3593,12 @@ export function startSpriteGenerationTurn(
     } catch (err) {
       if (!aiEditRegistered(ch)) return;
       const msg = err instanceof Error ? err.message : String(err);
-      const friendlyMsg = friendlyImageGenerationError(msg);
+      const friendlyMsg = friendlyImageGenerationError(msg, locale);
       if (pendingAssetId) markAssetFailed(pendingAssetId, friendlyMsg);
       setAssistant(
-        `${elapsed()} · 失败\n✗ Sprite 动画生成失败: ${friendlyMsg}\n\nSprite 复用设置 > 生图 的 Provider，请先配置可用生图渠道。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ Sprite 动画生成失败: ${friendlyMsg}\n\nSprite 复用设置 > 生图 的 Provider，请先配置可用生图渠道。`
+          : `${elapsed()} · Failed\n✗ Sprite animation generation failed: ${friendlyMsg}\n\nSprites reuse your Settings > Image Generation provider; configure one first.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');
@@ -3342,6 +3615,8 @@ export function startMeshSearchTurn(
 ): void {
   const query = stripMeshSearchCommand(text);
   const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   if (isWorkflowReadOnly(state)) return;
   const sessionKey = options.sessionKey ?? activeWorkflowSessionKey(state);
   const settingsProfile = generationSettingsProfileForState(state);
@@ -3361,18 +3636,29 @@ export function startMeshSearchTurn(
   };
   linkMessageManagedAssets(userMsg, sessionKey);
   const assistantId = shortId('m');
+  const routeLabelText = isZh ? '在线模型库' : 'Online Model Libraries';
   const assistantMsg: Message = {
     id: assistantId,
     role: 'assistant',
     text: query
-      ? `🔎 在线模型库搜索：${query}\n库：${
-          enabledLabels.length ? enabledLabels.join('、') : '未启用任何模型库'
-        }\n① ${meshSearchQueryNeedsEnglish(query) ? '正在准备英文搜索词…' : '正在搜索…'}`
-      : '🔎 在线模型库搜索\n请在 /mesh-search 后输入要搜索的关键字。',
-    routeLabel: '在线模型库',
+      ? isZh
+        ? `🔎 在线模型库搜索：${query}\n库：${
+            enabledLabels.length ? enabledLabels.join('、') : '未启用任何模型库'
+          }\n① ${meshSearchQueryNeedsEnglish(query) ? '正在准备英文搜索词…' : '正在搜索…'}`
+        : `🔎 Online Model Library Search: ${query}\nLibraries: ${
+            enabledLabels.length ? enabledLabels.join(', ') : 'No libraries enabled'
+          }\n1. ${meshSearchQueryNeedsEnglish(query) ? 'Preparing English search query…' : 'Searching…'}`
+      : isZh
+        ? '🔎 在线模型库搜索\n请在 /mesh-search 后输入要搜索的关键字。'
+        : '🔎 Online Model Library Search\nEnter search keywords after /mesh-search.',
+    routeLabel: routeLabelText,
     createdAt: now + 1,
   };
-  const promptUpdate = applyPromptTitle(state, query || '在线模型库搜索', now);
+  const promptUpdate = applyPromptTitle(
+    state,
+    query || (isZh ? '在线模型库搜索' : 'Online Model Library Search'),
+    now,
+  );
   const activeSession = sessionForKey(state, sessionKey);
   const simpleMode = promptUpdate.workflow.meta?.simple === true;
   const baseMessages = options.baseMessages ?? state.messages;
@@ -3398,7 +3684,7 @@ export function startMeshSearchTurn(
     if (!aiEditRegistered(ch)) return;
     ch.messages = ch.messages.map((message) =>
       message.id === assistantId
-        ? { ...message, text: textValue, routeLabel: '在线模型库' }
+        ? { ...message, text: textValue, routeLabel: routeLabelText }
         : message,
     );
     aiEditCommitMessages(ch, persist);
@@ -3417,7 +3703,9 @@ export function startMeshSearchTurn(
 
   if (!query) {
     setAssistant(
-      '🔎 在线模型库搜索\n请在 /mesh-search 后输入要搜索的关键字，例如 `/mesh-search 低多边形宝箱`。',
+      isZh
+        ? '🔎 在线模型库搜索\n请在 /mesh-search 后输入要搜索的关键字，例如 `/mesh-search 低多边形宝箱`。'
+        : '🔎 Online Model Library Search\nEnter keywords after /mesh-search, for example `/mesh-search low poly treasure chest`.',
       true,
     );
     commitAiChannelBlueprint(ch, appendStartUserInputs(ch.workflow, [text]));
@@ -3439,13 +3727,15 @@ export function startMeshSearchTurn(
   void (async () => {
     const startedAt = Date.now();
     const elapsed = () =>
-      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · 耗时 ${formatDuration(
-        Date.now() - startedAt,
-      )}`;
+      `⏱ ${formatClock(startedAt)} → ${formatClock(Date.now())} · ${
+        isZh ? '耗时' : 'Elapsed'
+      } ${formatDuration(Date.now() - startedAt)}`;
     try {
       if (meshSearchQueryNeedsEnglish(query)) {
         setAssistant(
-          `${elapsed()}\n① 正在整理成更适合模型库搜索的英文词…`,
+          isZh
+            ? `${elapsed()}\n① 正在整理成更适合模型库搜索的英文词…`
+            : `${elapsed()}\n1. Preparing an English query better suited for model libraries…`,
           false,
         );
       }
@@ -3456,12 +3746,16 @@ export function startMeshSearchTurn(
       const searchQuery = queryResolution.searchQuery || query;
       if (queryResolution.translated && searchQuery !== query) {
         setAssistant(
-          `${elapsed()}\n① 已转成英文搜索词：${searchQuery}\n② 正在搜索…`,
+          isZh
+            ? `${elapsed()}\n① 已转成英文搜索词：${searchQuery}\n② 正在搜索…`
+            : `${elapsed()}\n1. Translated search query: ${searchQuery}\n2. Searching…`,
           false,
         );
       } else if (queryResolution.translationError) {
         setAssistant(
-          `${elapsed()}\n① 英文化搜索词失败，已改用原词搜索。\n② 正在搜索…`,
+          isZh
+            ? `${elapsed()}\n① 英文化搜索词失败，已改用原词搜索。\n② 正在搜索…`
+            : `${elapsed()}\n1. Query translation failed; searching with the original query.\n2. Searching…`,
           false,
         );
       }
@@ -3475,11 +3769,17 @@ export function startMeshSearchTurn(
         (item) => item.downloadUrl && item.libraryId !== 'sketchfab',
       ).length;
       setAssistant(
-        `${elapsed()}\n② 找到 ${result.items.length} 个可预览结果${
-          downloadable > 0 && settings.autoDownload
-            ? `，正在下载 ${downloadable} 个可直接下载的模型…`
-            : '…'
-        }`,
+        isZh
+          ? `${elapsed()}\n② 找到 ${result.items.length} 个可预览结果${
+              downloadable > 0 && settings.autoDownload
+                ? `，正在下载 ${downloadable} 个可直接下载的模型…`
+                : '…'
+            }`
+          : `${elapsed()}\n2. Found ${result.items.length} previewable results${
+              downloadable > 0 && settings.autoDownload
+                ? `; downloading ${downloadable} directly downloadable models…`
+                : '…'
+            }`,
         false,
       );
       const downloaded = await downloadMeshSearchAssets(
@@ -3499,6 +3799,7 @@ export function startMeshSearchTurn(
           downloaded,
           settings,
           queryResolution,
+          locale,
         )}`,
         true,
       );
@@ -3508,7 +3809,9 @@ export function startMeshSearchTurn(
       if (!aiEditRegistered(ch)) return;
       const msg = err instanceof Error ? err.message : String(err);
       setAssistant(
-        `${elapsed()} · 失败\n✗ 在线模型库搜索失败: ${msg}\n\n请检查网络，或在设置 > 在线模型库中配置账号 API Key 后重试。`,
+        isZh
+          ? `${elapsed()} · 失败\n✗ 在线模型库搜索失败: ${msg}\n\n请检查网络，或在设置 > 在线模型库中配置账号 API Key 后重试。`
+          : `${elapsed()} · Failed\n✗ Online model library search failed: ${msg}\n\nCheck your network or configure account API keys in Settings > Online Model Libraries and retry.`,
         true,
       );
       syncAndPersistSessionRunStatus(sessionKey, 'error');

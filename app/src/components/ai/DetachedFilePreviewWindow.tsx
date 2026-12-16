@@ -27,6 +27,8 @@ import {
   type PreviewDockTargetEvent,
   type PreviewWindowState,
 } from '@/lib/previewWindow';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 import { previewLocalFile, tauriAvailable } from '@/lib/tauri';
 import { displayFileRefPath } from './lib/filePath';
 import FilePreviewDrawer from './FilePreviewDrawer';
@@ -70,12 +72,12 @@ export function shouldExtractDetachedTab(
   );
 }
 
-function payloadTitle(payload: DetachedPreviewPayload | null): string {
-  if (!payload) return '预览';
+function payloadTitle(payload: DetachedPreviewPayload | null, isZh = false): string {
+  if (!payload) return isZh ? '预览' : 'Preview';
   if (payload.kind === 'file') {
-    return payload.ref.basename || payload.ref.path || '文件预览';
+    return payload.ref.basename || payload.ref.path || (isZh ? '文件预览' : 'File Preview');
   }
-  return payload.file?.basename || payload.title?.trim() || payload.url?.trim() || '浏览器预览';
+  return payload.file?.basename || payload.title?.trim() || payload.url?.trim() || (isZh ? '浏览器预览' : 'Browser Preview');
 }
 
 function payloadSubtitle(payload: DetachedPreviewPayload | null): string {
@@ -100,7 +102,8 @@ interface ActiveDetachedTabDrag {
   lastHoverPollAt: number;
 }
 
-export default function DetachedFilePreviewWindow({ id }: { id: string }) {
+export default function DetachedFilePreviewWindow({ id, locale: localeProp }: { id: string; locale?: Locale }) {
+  const isZh = useLocale(localeProp) === 'zh-CN';
   const [windowState, setWindowState] = useState<PreviewWindowState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -140,19 +143,19 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
       if (!state) return;
       const active =
         state.tabs.find((tab) => tab.tabId === state.activeTabId) ?? state.tabs[0] ?? null;
-      const title = active?.title || payloadTitle(active?.payload ?? null);
+      const title = active?.title || payloadTitle(active?.payload ?? null, isZh);
       document.title = `${title} - UltraGameStudio`;
       if (desktop) {
         void getCurrentWindow().setTitle(title).catch(() => {});
       }
     },
-    [desktop],
+    [desktop, isZh],
   );
 
   useEffect(() => {
     let disposed = false;
     if (!id.trim()) {
-      setError('缺少预览窗口标识');
+      setError(isZh ? '缺少预览窗口标识' : 'Missing preview window ID');
       setLoading(false);
       return;
     }
@@ -173,7 +176,7 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
     return () => {
       disposed = true;
     };
-  }, [id, syncDocumentTitle]);
+  }, [id, isZh, syncDocumentTitle]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -515,7 +518,7 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
           ref={tabStripRef}
           className="ugs-detached-tab-strip"
           role="tablist"
-          aria-label="独立预览标签栏"
+          aria-label={isZh ? '独立预览标签栏' : 'Detached preview tabs'}
           onDoubleClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -544,7 +547,7 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
               dragVisual.reorderIndex === index &&
               dragVisual.tabId !== tab.tabId;
             const subtitle = payloadSubtitle(tab.payload);
-            const titleText = tab.title || payloadTitle(tab.payload);
+            const titleText = tab.title || payloadTitle(tab.payload, isZh);
             return (
               <div
                 key={tab.tabId}
@@ -584,8 +587,8 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
                 <button
                   type="button"
                   className="ugs-detached-tab-close"
-                  aria-label={`关闭标签：${titleText}`}
-                  title="关闭标签"
+                  aria-label={isZh ? `关闭标签：${titleText}` : `Close tab: ${titleText}`}
+                  title={isZh ? '关闭标签' : 'Close tab'}
                   onClick={() => closeTab(tab.tabId)}
                 >
                   <X size={12} />
@@ -601,28 +604,32 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
             <button
               type="button"
               className="ugs-detached-preview-reattach"
-              title={hasMultipleTabs ? '将当前标签移回 UltraGameStudio 主窗口' : '移回 UltraGameStudio 主窗口'}
-              aria-label="移回主窗口"
+              title={
+                hasMultipleTabs
+                  ? (isZh ? '将当前标签移回 UltraGameStudio 主窗口' : 'Move current tab back to main UltraGameStudio window')
+                  : (isZh ? '移回 UltraGameStudio 主窗口' : 'Move back to main UltraGameStudio window')
+              }
+              aria-label={isZh ? '移回主窗口' : 'Move to main window'}
               onClick={reattachActiveToMain}
             >
               <PanelTop size={13} aria-hidden="true" />
-              <span>移回主窗口</span>
+              <span>{isZh ? '移回主窗口' : 'Move to Main Window'}</span>
             </button>
           )}
           {desktop && !nativeMac && (
-            <div className="ugs-detached-preview-controls" aria-label="窗口控制">
+            <div className="ugs-detached-preview-controls" aria-label={isZh ? '窗口控制' : 'Window controls'}>
               <button
                 type="button"
-                aria-label="最小化"
-                title="最小化"
+                aria-label={isZh ? '最小化' : 'Minimize'}
+                title={isZh ? '最小化' : 'Minimize'}
                 onClick={() => runWindowAction(() => getCurrentWindow().minimize())}
               >
                 <Minus size={14} strokeWidth={1.5} />
               </button>
               <button
                 type="button"
-                aria-label={maximized ? '还原窗口' : '最大化'}
-                title={maximized ? '还原窗口' : '最大化'}
+                aria-label={maximized ? (isZh ? '还原窗口' : 'Restore window') : (isZh ? '最大化' : 'Maximize')}
+                title={maximized ? (isZh ? '还原窗口' : 'Restore window') : (isZh ? '最大化' : 'Maximize')}
                 onClick={() => runWindowAction(() => getCurrentWindow().toggleMaximize())}
               >
                 {maximized ? <Copy size={12} strokeWidth={1.5} /> : <Square size={12} strokeWidth={1.5} />}
@@ -630,8 +637,8 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
               <button
                 type="button"
                 className="ugs-detached-preview-close"
-                aria-label="关闭窗口"
-                title="关闭窗口"
+                aria-label={isZh ? '关闭窗口' : 'Close window'}
+                title={isZh ? '关闭窗口' : 'Close window'}
                 onClick={closeWindow}
               >
                 <X size={16} strokeWidth={1.5} />
@@ -645,8 +652,8 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
         <div className="ugs-detached-dock-banner" role="status" aria-live="polite">
           <span>
             {dockTarget.tabCount > 1
-              ? `松开以停靠 ${dockTarget.tabCount} 个标签页到此窗口`
-              : `松开以停靠「${dockTarget.sourceTitle || '预览标签'}」到此窗口`}
+              ? (isZh ? `松开以停靠 ${dockTarget.tabCount} 个标签页到此窗口` : `Release to dock ${dockTarget.tabCount} tabs into this window`)
+              : (isZh ? `松开以停靠「${dockTarget.sourceTitle || '预览标签'}」到此窗口` : `Release to dock "${dockTarget.sourceTitle || 'Preview tab'}" into this window`)}
           </span>
         </div>
       )}
@@ -655,7 +662,7 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
         {loading && (
           <div className="ugs-detached-preview-state">
             <Loader2 size={20} className="spin" />
-            <span>正在加载预览...</span>
+            <span>{isZh ? '正在加载预览...' : 'Loading preview...'}</span>
           </div>
         )}
         {!loading && error && (
@@ -680,6 +687,7 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
                   onOpenChat={() => setChatOpen(true)}
                   onCloseChat={() => setChatOpen(false)}
                   onClose={() => closeTab(tab.tabId)}
+                  isZh={isZh}
                 />
               );
             }
@@ -688,7 +696,7 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
                 key={tab.tabId}
                 className="ugs-detached-tab-pane"
                 role="tabpanel"
-                aria-label={`浏览器预览：${tab.title}`}
+                aria-label={isZh ? `浏览器预览：${tab.title}` : `Browser preview: ${tab.title}`}
                 hidden={!isActive}
               >
                 <BrowserPane
@@ -724,10 +732,10 @@ export default function DetachedFilePreviewWindow({ id }: { id: string }) {
             <span className="ugs-detached-tab-drag-label">{dragVisual.label}</span>
             <span className="ugs-detached-tab-drag-hint">
               {dragVisual.dockingIntoWindow
-                ? '松开以停靠到目标窗口'
+                ? (isZh ? '松开以停靠到目标窗口' : 'Release to dock into target window')
                 : dragVisual.willExtract
-                  ? '松开以拆分为独立窗口'
-                  : '左右拖动排序，拖出可停靠或拆分'}
+                  ? (isZh ? '松开以拆分为独立窗口' : 'Release to detach into separate window')
+                  : (isZh ? '左右拖动排序，拖出可停靠或拆分' : 'Drag horizontally to reorder, or drag out to dock/detach')}
             </span>
           </div>,
           document.body,
@@ -746,6 +754,7 @@ function DetachedFileTabPane({
   onOpenChat,
   onCloseChat,
   onClose,
+  isZh,
 }: {
   tab: DetachedPreviewTab;
   payload: Extract<DetachedPreviewPayload, { kind: 'file' }>;
@@ -756,6 +765,7 @@ function DetachedFileTabPane({
   onOpenChat: () => void;
   onCloseChat: () => void;
   onClose: () => void;
+  isZh: boolean;
 }) {
   const [chatStarted, setChatStarted] = useState(false);
   useEffect(() => {
@@ -766,7 +776,7 @@ function DetachedFileTabPane({
     <div
       className="ugs-detached-tab-pane"
       role="tabpanel"
-      aria-label={`文件预览：${tab.title}`}
+      aria-label={isZh ? `文件预览：${tab.title}` : `File preview: ${tab.title}`}
       hidden={!active}
     >
       <FilePreviewDrawer
@@ -790,16 +800,16 @@ function DetachedFileTabPane({
               ? undefined
               : ({ '--ugs-preview-chat-width': `${Math.max(0, chatWidth)}px` } as CSSProperties)
           }
-          aria-label={`文件随手聊：${payload.ref.basename}`}
+          aria-label={isZh ? `文件随手聊：${payload.ref.basename}` : `File Quick Chat: ${payload.ref.basename}`}
         >
           <PreviewChatResizeHandle onResize={onResizeChat} />
           <div className="ugs-preview-chat-heading">
             <span className="ugs-preview-chat-mark" aria-hidden="true">✦</span>
-            <span>随手聊</span>
+            <span>{isZh ? '随手聊' : 'Quick Chat'}</span>
             <button
               type="button"
-              aria-label="关闭文件随手聊"
-              title="关闭随手聊"
+              aria-label={isZh ? '关闭文件随手聊' : 'Close file Quick Chat'}
+              title={isZh ? '关闭随手聊' : 'Close Quick Chat'}
               onClick={onCloseChat}
             >
               <X size={15} />
@@ -807,7 +817,7 @@ function DetachedFileTabPane({
           </div>
           <TemporaryChatFrame
             source={fileSource(payload.ref, payload.cwd)}
-            title={`文件随手聊：${payload.ref.basename}`}
+            title={isZh ? `文件随手聊：${payload.ref.basename}` : `File Quick Chat: ${payload.ref.basename}`}
             fileTab
           />
         </section>

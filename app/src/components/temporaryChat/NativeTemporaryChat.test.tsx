@@ -9,12 +9,12 @@ const native = vi.hoisted(() => ({
   emitTo: vi.fn(async () => undefined),
   window: {
     startDragging: vi.fn(async () => undefined),
-    startResizeDragging: vi.fn(async (_direction: string) => undefined),
+    startResizeDragging: vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined),
     close: vi.fn(async () => undefined),
     innerSize: vi.fn(async () => ({ width: 540, height: 630 })),
     scaleFactor: vi.fn(async () => 1.5),
-    setSize: vi.fn(async (_size: unknown) => undefined),
-    setMinSize: vi.fn(async (_size: unknown) => undefined),
+    setSize: vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined),
+    setMinSize: vi.fn<(...args: unknown[]) => Promise<undefined>>(async () => undefined),
   },
 }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen, emitTo: native.emitTo }));
@@ -73,12 +73,12 @@ it('标题栏拖动系统窗口，按钮不触发拖动', async () => {
 
 it('收起后恢复原尺寸，关闭使用系统窗口', async () => {
   await render();
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="收起临时聊天 1"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Collapse Quick Chat 1"]')!.click());
   expect(host.querySelector('iframe')?.hidden).toBe(true);
   expect(native.window.setSize.mock.calls[0][0]).toMatchObject({ width: 360, height: 40 });
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="恢复临时聊天 1"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Expand Quick Chat 1"]')!.click());
   expect(host.querySelector('iframe')?.hidden).toBe(false);
   expect(native.window.setSize.mock.calls[1][0]).toMatchObject({ width: 540, height: 630 });
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="关闭临时聊天 1"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close Quick Chat 1"]')!.click());
   expect(native.window.close).toHaveBeenCalledOnce();
 });

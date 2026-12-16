@@ -944,7 +944,7 @@ function runtimeAdapterFromProviderKind(kind: unknown): GatewaySelection['adapte
 }
 
 const HISTORICAL_ROUTE_LINE_RE =
-  /^⚙ (?:(?:路由：(?<route>.*?)(?: · 模型：(?<model>.*))?)|(?:模型：(?<modelOnly>.*)))$/m;
+  /^⚙ (?:(?:(?:路由：|Route:\s*)(?<route>.*?)(?: · (?:模型：|Model:\s*)(?<model>.*))?)|(?:(?:模型：|Model:\s*)(?<modelOnly>.*)))$/m;
 
 function sameRouteLabel(a: string | undefined, b: string | undefined): boolean {
   return (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
@@ -1589,31 +1589,51 @@ export function chatWorkflow(title: string | undefined, locale: Locale): IRGraph
   return withNewSessionGatewayDefaults(simpleBlueprint(title, locale));
 }
 
-export function imageResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  images: string[];
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
+export function imageResultMarkdown(
+  result: {
+    providerLabel: string;
+    model: string;
+    prompt: string;
+    images: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
   const imageLines = result.images
-    .map((src, index) => `![生成图片 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh
+        ? `![生成图片 ${index + 1}](${src})`
+        : `![Generated Image ${index + 1}](${src})`,
+    )
     .join('\n\n');
-  return `${routeLine}\n✓ 图片生成完成\n\n提示词：${result.prompt}\n\n${imageLines}`;
+  return isZh
+    ? `${routeLine}\n✓ 图片生成完成\n\n提示词：${result.prompt}\n\n${imageLines}`
+    : `${routeLine}\n✓ Image generation complete\n\nPrompt: ${result.prompt}\n\n${imageLines}`;
 }
 
 /**
  * Translate the internal image-generation error codes / raw provider errors
- * into actionable Chinese guidance. `generateImage` throws sentinel strings
+ * into actionable user guidance. `generateImage` throws sentinel strings
  * like `NO_READY_IMAGE_PROVIDER` or `IMAGE_PROVIDER_NOT_READY:<id>` that mean
  * nothing to a user; surface them as concrete next steps instead.
  */
-export function friendlyImageGenerationError(message: string): string {
+export function friendlyImageGenerationError(
+  message: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   if (message === 'IMAGE_GENERATION_DISABLED') {
-    return '生图功能已关闭。请在 设置 > 生图 中打开“启用生图”开关。';
+    return isZh
+      ? '生图功能已关闭。请在 设置 > 生图 中打开“启用生图”开关。'
+      : 'Image generation is disabled. Turn on "Enable image generation" in Settings > Image Generation.';
   }
   if (message === 'NO_READY_IMAGE_PROVIDER') {
-    return '尚未配置可用的图片 Provider。请在 设置 > 生图 中选择一个图片模型渠道，并填写对应的 API Key / Base URL。';
+    return isZh
+      ? '尚未配置可用的图片 Provider。请在 设置 > 生图 中选择一个图片模型渠道，并填写对应的 API Key / Base URL。'
+      : 'No ready image provider is configured. Select an image provider in Settings > Image Generation and fill in its API key / Base URL.';
   }
   if (message.startsWith('IMAGE_PROVIDER_NOT_READY:')) {
     const providerId = message.slice('IMAGE_PROVIDER_NOT_READY:'.length);
@@ -1621,7 +1641,9 @@ export function friendlyImageGenerationError(message: string): string {
     const label = isImageProviderId(providerId, settings)
       ? imageProviderById(providerId, settings).label
       : providerId;
-    return `图片 Provider「${label}」尚未配置完整（缺少 API Key、Account ID 或 Base URL）。请在 设置 > 生图 中补全后重试。`;
+    return isZh
+      ? `图片 Provider「${label}」尚未配置完整（缺少 API Key、Account ID 或 Base URL）。请在 设置 > 生图 中补全后重试。`
+      : `Image provider "${label}" is incomplete (missing API Key, Account ID, or Base URL). Complete the settings in Settings > Image Generation and retry.`;
   }
   return message;
 }
@@ -1636,137 +1658,227 @@ function isImageProviderId(
   );
 }
 
-export function musicResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  audios: string[];
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
-  const audioLines = result.audios
-    .map((src, index) => `[播放音频 ${index + 1}](${src})`)
-    .join('\n\n');
-  return `${routeLine}\n✓ 音乐生成完成\n\n提示词：${result.prompt}\n\n${audioLines}`;
-}
-
-export function videoResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  videos: string[];
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
-  const videoLines = result.videos
-    .map((src, index) => `[播放视频 ${index + 1}](${src})`)
-    .join('\n\n');
-  return `${routeLine}\n✓ 视频生成完成\n\n提示词：${result.prompt}\n\n${videoLines}`;
-}
-
-export function animationResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  mode: string;
-  fallbackReason?: string;
-  videos: string[];
-  models: string[];
-  clips: string[];
-  metadata: string[];
-  searchResults: Array<{
+export function musicResultMarkdown(
+  result: {
     providerLabel: string;
-    title: string;
-    url: string;
-    use?: string;
-    targets: string[];
-    formats: string[];
-  }>;
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
-  const modeLine = result.mode === 'search' ? '动作库搜索完成' : '动画生成完成';
+    model: string;
+    prompt: string;
+    audios: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
+  const audioLines = result.audios
+    .map((src, index) =>
+      isZh ? `[播放音频 ${index + 1}](${src})` : `[Play Audio ${index + 1}](${src})`,
+    )
+    .join('\n\n');
+  return isZh
+    ? `${routeLine}\n✓ 音乐生成完成\n\n提示词：${result.prompt}\n\n${audioLines}`
+    : `${routeLine}\n✓ Music generation complete\n\nPrompt: ${result.prompt}\n\n${audioLines}`;
+}
+
+export function videoResultMarkdown(
+  result: {
+    providerLabel: string;
+    model: string;
+    prompt: string;
+    videos: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
+  const videoLines = result.videos
+    .map((src, index) =>
+      isZh ? `[播放视频 ${index + 1}](${src})` : `[Play Video ${index + 1}](${src})`,
+    )
+    .join('\n\n');
+  return isZh
+    ? `${routeLine}\n✓ 视频生成完成\n\n提示词：${result.prompt}\n\n${videoLines}`
+    : `${routeLine}\n✓ Video generation complete\n\nPrompt: ${result.prompt}\n\n${videoLines}`;
+}
+
+export function animationResultMarkdown(
+  result: {
+    providerLabel: string;
+    model: string;
+    prompt: string;
+    mode: string;
+    fallbackReason?: string;
+    videos: string[];
+    models: string[];
+    clips: string[];
+    metadata: string[];
+    searchResults: Array<{
+      providerLabel: string;
+      title: string;
+      url: string;
+      use?: string;
+      targets: string[];
+      formats: string[];
+    }>;
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
+  const modeLine = isZh
+    ? result.mode === 'search'
+      ? '动作库搜索完成'
+      : '动画生成完成'
+    : result.mode === 'search'
+      ? 'Motion library search complete'
+      : 'Animation generation complete';
   const fallbackLine = result.fallbackReason ? `\n⚠ ${result.fallbackReason}` : '';
   const videoLines = result.videos
-    .map((src, index) => `[播放动画预览 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh
+        ? `[播放动画预览 ${index + 1}](${src})`
+        : `[Play Animation Preview ${index + 1}](${src})`,
+    )
     .join('\n\n');
   const modelLines = result.models
-    .map((src, index) => `[预览动画模型 ${index + 1}](${modelAssetHref(src)})`)
+    .map((src, index) =>
+      isZh
+        ? `[预览动画模型 ${index + 1}](${modelAssetHref(src)})`
+        : `[Preview Animation Model ${index + 1}](${modelAssetHref(src)})`,
+    )
     .join('\n\n');
   const clipLines = result.clips
-    .map((src, index) => `[动画剪辑 ${index + 1}](${modelAssetHref(src)})`)
+    .map((src, index) =>
+      isZh
+        ? `[动画剪辑 ${index + 1}](${modelAssetHref(src)})`
+        : `[Animation Clip ${index + 1}](${modelAssetHref(src)})`,
+    )
     .join('\n\n');
   const metadataLines = result.metadata
-    .map((src, index) => `[动画元数据 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh
+        ? `[动画元数据 ${index + 1}](${src})`
+        : `[Animation Metadata ${index + 1}](${src})`,
+    )
     .join('\n\n');
   const searchLines = result.searchResults
     .map((item) => {
-      const target = item.targets.length ? ` · 目标：${item.targets.join(', ')}` : '';
-      const formats = item.formats.length ? ` · 格式：${item.formats.join(', ')}` : '';
-      const note = item.use ? ` · 说明：${item.use}` : '';
+      const target = item.targets.length
+        ? isZh
+          ? ` · 目标：${item.targets.join(', ')}`
+          : ` · Target: ${item.targets.join(', ')}`
+        : '';
+      const formats = item.formats.length
+        ? isZh
+          ? ` · 格式：${item.formats.join(', ')}`
+          : ` · Format: ${item.formats.join(', ')}`
+        : '';
+      const note = item.use ? (isZh ? ` · 说明：${item.use}` : ` · Notes: ${item.use}`) : '';
       return `- [${item.title}](${item.url})${target}${formats}${note}`;
     })
     .join('\n');
   const assets = [
-    videoLines ? `预览：\n\n${videoLines}` : '',
-    modelLines ? `模型：\n\n${modelLines}` : '',
-    clipLines ? `剪辑：\n\n${clipLines}` : '',
-    metadataLines ? `元数据：\n\n${metadataLines}` : '',
-    searchLines ? `搜索结果：\n${searchLines}` : '',
+    videoLines ? `${isZh ? '预览：' : 'Preview:'}\n\n${videoLines}` : '',
+    modelLines ? `${isZh ? '模型：' : 'Models:'}\n\n${modelLines}` : '',
+    clipLines ? `${isZh ? '剪辑：' : 'Clips:'}\n\n${clipLines}` : '',
+    metadataLines ? `${isZh ? '元数据：' : 'Metadata:'}\n\n${metadataLines}` : '',
+    searchLines ? `${isZh ? '搜索结果：' : 'Search Results:'}\n${searchLines}` : '',
   ].filter(Boolean);
-  return `${routeLine}\n✓ ${modeLine}${fallbackLine}\n\n需求：${result.prompt}\n\n${assets.join('\n\n')}`;
+  return isZh
+    ? `${routeLine}\n✓ ${modeLine}${fallbackLine}\n\n需求：${result.prompt}\n\n${assets.join('\n\n')}`
+    : `${routeLine}\n✓ ${modeLine}${fallbackLine}\n\nPrompt: ${result.prompt}\n\n${assets.join('\n\n')}`;
 }
 
-export function speechResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  voice: string;
-  prompt: string;
-  audios: string[];
-}): string {
-  const voicePart = result.voice ? ` · 音色：${result.voice}` : '';
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}${voicePart}`;
+export function speechResultMarkdown(
+  result: {
+    providerLabel: string;
+    model: string;
+    voice: string;
+    prompt: string;
+    audios: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const voicePart = result.voice
+    ? isZh
+      ? ` · 音色：${result.voice}`
+      : ` · Voice: ${result.voice}`
+    : '';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}${voicePart}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}${voicePart}`;
   const audioLines = result.audios
-    .map((src, index) => `[播放语音 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh ? `[播放语音 ${index + 1}](${src})` : `[Play Speech ${index + 1}](${src})`,
+    )
     .join('\n\n');
-  return `${routeLine}\n✓ 语音合成完成\n\n文本：${result.prompt}\n\n${audioLines}`;
+  return isZh
+    ? `${routeLine}\n✓ 语音合成完成\n\n文本：${result.prompt}\n\n${audioLines}`
+    : `${routeLine}\n✓ Speech synthesis complete\n\nText: ${result.prompt}\n\n${audioLines}`;
 }
 
-export function spriteResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  mode: string;
-  frameCount: number;
-  frameSize: number;
-  spritesheets: string[];
-  frames: string[];
-  gifs: string[];
-  videos: string[];
-  metadata: string[];
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
-  const metaLine = `模式：${result.mode} · 帧数：${result.frameCount} · 帧尺寸：${result.frameSize}px`;
+export function spriteResultMarkdown(
+  result: {
+    providerLabel: string;
+    model: string;
+    prompt: string;
+    mode: string;
+    frameCount: number;
+    frameSize: number;
+    spritesheets: string[];
+    frames: string[];
+    gifs: string[];
+    videos: string[];
+    metadata: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
+  const metaLine = isZh
+    ? `模式：${result.mode} · 帧数：${result.frameCount} · 帧尺寸：${result.frameSize}px`
+    : `Mode: ${result.mode} · Frames: ${result.frameCount} · Frame Size: ${result.frameSize}px`;
   const sheetLines = result.spritesheets
     .map((src, index) => `![Sprite Sheet ${index + 1}](${src})`)
     .join('\n\n');
   const gifLines = result.gifs
-    .map((src, index) => `![GIF 预览 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh ? `![GIF 预览 ${index + 1}](${src})` : `![GIF Preview ${index + 1}](${src})`,
+    )
     .join('\n\n');
   const frameLines = result.frames
-    .map((src, index) => `[序列帧 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh ? `[序列帧 ${index + 1}](${src})` : `[Frame ${index + 1}](${src})`,
+    )
     .join('\n\n');
   const videoLines = result.videos
-    .map((src, index) => `[播放视频 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh ? `[播放视频 ${index + 1}](${src})` : `[Play Video ${index + 1}](${src})`,
+    )
     .join('\n\n');
   const metadataLines = result.metadata
-    .map((src, index) => `[元数据 ${index + 1}](${src})`)
+    .map((src, index) =>
+      isZh ? `[元数据 ${index + 1}](${src})` : `[Metadata ${index + 1}](${src})`,
+    )
     .join('\n\n');
   const assets = [
     sheetLines,
     gifLines,
-    frameLines ? `序列帧：\n\n${frameLines}` : '',
-    videoLines ? `视频：\n\n${videoLines}` : '',
-    metadataLines ? `元数据：\n\n${metadataLines}` : '',
+    frameLines ? `${isZh ? '序列帧：' : 'Frames:'}\n\n${frameLines}` : '',
+    videoLines ? `${isZh ? '视频：' : 'Videos:'}\n\n${videoLines}` : '',
+    metadataLines ? `${isZh ? '元数据：' : 'Metadata:'}\n\n${metadataLines}` : '',
   ].filter(Boolean);
-  return `${routeLine}\n✓ Sprite raw sheet 生成完成\n${metaLine}\n后续可用于规范化、切帧、manifest 和质检。\n\n提示词：${result.prompt}\n\n${assets.join('\n\n')}`;
+  return isZh
+    ? `${routeLine}\n✓ Sprite raw sheet 生成完成\n${metaLine}\n后续可用于规范化、切帧、manifest 和质检。\n\n提示词：${result.prompt}\n\n${assets.join('\n\n')}`
+    : `${routeLine}\n✓ Sprite raw sheet generation complete\n${metaLine}\nReady for normalization, frame slicing, manifest export, and QA.\n\nPrompt: ${result.prompt}\n\n${assets.join('\n\n')}`;
 }
 
 function modelAssetHref(src: string): string {
@@ -1779,95 +1891,152 @@ function modelAssetHref(src: string): string {
   return src;
 }
 
-export function threeDResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  rigging?: {
-    enabled: boolean;
-    defaultAnimations: string[];
-    requestedAnimations?: string[];
-    needsAnimationSearch?: boolean;
-  };
-  autoRigging?: {
-    status: 'succeeded' | 'skipped' | 'failed';
+export function threeDResultMarkdown(
+  result: {
     providerLabel: string;
-    reason?: string;
-    error?: string;
-  } | null;
-  assets: string[];
-  downloaded?: Array<{ source: string; path: string }>;
-  downloadErrors?: Array<{ source: string; error: string }>;
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
+    model: string;
+    prompt: string;
+    rigging?: {
+      enabled: boolean;
+      defaultAnimations: string[];
+      requestedAnimations?: string[];
+      needsAnimationSearch?: boolean;
+    };
+    autoRigging?: {
+      status: 'succeeded' | 'skipped' | 'failed';
+      providerLabel: string;
+      reason?: string;
+      error?: string;
+    } | null;
+    assets: string[];
+    downloaded?: Array<{ source: string; path: string }>;
+    downloadErrors?: Array<{ source: string; error: string }>;
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
   const downloaded = new Map(
     (result.downloaded ?? []).map((item) => [item.source, item.path]),
   );
   const assetLines = result.assets
-    .map(
-      (src, index) =>
-        `[预览 3D 模型 ${index + 1}](${modelAssetHref(downloaded.get(src) ?? src)})`,
+    .map((src, index) =>
+      isZh
+        ? `[预览 3D 模型 ${index + 1}](${modelAssetHref(downloaded.get(src) ?? src)})`
+        : `[Preview 3D Model ${index + 1}](${modelAssetHref(downloaded.get(src) ?? src)})`,
     )
     .join('\n\n');
-  const downloadLines = [
-    ...downloaded.values(),
-  ].map((path, index) => `- 已下载到本地 ${index + 1}：${path}`);
-  const errorLines = (result.downloadErrors ?? []).map(
-    (item, index) => `- 下载失败 ${index + 1}：${item.error}（保留远程链接）`,
+  const downloadLines = [...downloaded.values()].map((path, index) =>
+    isZh
+      ? `- 已下载到本地 ${index + 1}：${path}`
+      : `- Downloaded locally ${index + 1}: ${path}`,
+  );
+  const errorLines = (result.downloadErrors ?? []).map((item, index) =>
+    isZh
+      ? `- 下载失败 ${index + 1}：${item.error}（保留远程链接）`
+      : `- Download failed ${index + 1}: ${item.error} (remote link kept)`,
   );
   const downloadBlock =
     downloadLines.length || errorLines.length
       ? `\n\n${[...downloadLines, ...errorLines].join('\n')}`
       : '';
   const riggingLine = result.rigging
-    ? `\n骨骼：${
-        result.rigging.enabled
-          ? [
-              `已按可绑骨资产请求骨骼绑定和 ${result.rigging.defaultAnimations.join('、')} 预览动画`,
-              result.autoRigging?.status === 'succeeded'
-                ? `${result.autoRigging.providerLabel} 自动绑骨完成`
-                : '',
-              result.autoRigging?.status === 'skipped'
-                ? `自动绑骨跳过：${result.autoRigging.reason ?? '条件不足'}`
-                : '',
-              result.autoRigging?.status === 'failed'
-                ? `自动绑骨失败：${result.autoRigging.error ?? '未知错误'}`
-                : '',
-              result.rigging.requestedAnimations?.length
-                ? `额外动作：${result.rigging.requestedAnimations.join('、')}${
-                    result.rigging.needsAnimationSearch ? '（需匹配动画库）' : ''
-                  }`
-                : '',
-            ]
-              .filter(Boolean)
-              .join('；')
-          : '静态资产，跳过骨骼绑定'
-      }`
+    ? isZh
+      ? `\n骨骼：${
+          result.rigging.enabled
+            ? [
+                `已按可绑骨资产请求骨骼绑定和 ${result.rigging.defaultAnimations.join('、')} 预览动画`,
+                result.autoRigging?.status === 'succeeded'
+                  ? `${result.autoRigging.providerLabel} 自动绑骨完成`
+                  : '',
+                result.autoRigging?.status === 'skipped'
+                  ? `自动绑骨跳过：${result.autoRigging.reason ?? '条件不足'}`
+                  : '',
+                result.autoRigging?.status === 'failed'
+                  ? `自动绑骨失败：${result.autoRigging.error ?? '未知错误'}`
+                  : '',
+                result.rigging.requestedAnimations?.length
+                  ? `额外动作：${result.rigging.requestedAnimations.join('、')}${
+                      result.rigging.needsAnimationSearch ? '（需匹配动画库）' : ''
+                    }`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join('；')
+            : '静态资产，跳过骨骼绑定'
+        }`
+      : `\nRigging: ${
+          result.rigging.enabled
+            ? [
+                `requested rigging and ${result.rigging.defaultAnimations.join(', ')} preview animation`,
+                result.autoRigging?.status === 'succeeded'
+                  ? `${result.autoRigging.providerLabel} auto-rigging complete`
+                  : '',
+                result.autoRigging?.status === 'skipped'
+                  ? `auto-rigging skipped: ${result.autoRigging.reason ?? 'prerequisites not met'}`
+                  : '',
+                result.autoRigging?.status === 'failed'
+                  ? `auto-rigging failed: ${result.autoRigging.error ?? 'unknown error'}`
+                  : '',
+                result.rigging.requestedAnimations?.length
+                  ? `extra animations: ${result.rigging.requestedAnimations.join(', ')}${
+                      result.rigging.needsAnimationSearch ? ' (requires motion library match)' : ''
+                    }`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join('; ')
+            : 'static asset, rigging skipped'
+        }`
     : '';
-  return `${routeLine}\n✓ 3D 模型生成完成${riggingLine}\n\n提示词：${result.prompt}${downloadBlock}\n\n${assetLines}`;
+  return isZh
+    ? `${routeLine}\n✓ 3D 模型生成完成${riggingLine}\n\n提示词：${result.prompt}${downloadBlock}\n\n${assetLines}`
+    : `${routeLine}\n✓ 3D model generation complete${riggingLine}\n\nPrompt: ${result.prompt}${downloadBlock}\n\n${assetLines}`;
 }
 
-export function worldModelResultMarkdown(result: {
-  providerLabel: string;
-  model: string;
-  prompt: string;
-  specBody: string;
-  assets: string[];
-}): string {
-  const routeLine = `⚙ 路由：${result.providerLabel} · 模型：${result.model}`;
+export function worldModelResultMarkdown(
+  result: {
+    providerLabel: string;
+    model: string;
+    prompt: string;
+    specBody: string;
+    assets: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const routeLine = isZh
+    ? `⚙ 路由：${result.providerLabel} · 模型：${result.model}`
+    : `⚙ Route: ${result.providerLabel} · Model: ${result.model}`;
   const assetLines = result.assets
-    .map((src, index) => `[打开世界资源 ${index + 1}](${modelAssetHref(src)})`)
+    .map((src, index) =>
+      isZh
+        ? `[打开世界资源 ${index + 1}](${modelAssetHref(src)})`
+        : `[Open World Asset ${index + 1}](${modelAssetHref(src)})`,
+    )
     .join('\n\n');
   const assetsBlock = assetLines ? `\n\n${assetLines}` : '';
-  return `${routeLine}\n✓ 世界模型生成完成\n\n提示词：${result.prompt}${assetsBlock}\n\n\`\`\`worldmodel\n${result.specBody}\n\`\`\``;
+  return isZh
+    ? `${routeLine}\n✓ 世界模型生成完成\n\n提示词：${result.prompt}${assetsBlock}\n\n\`\`\`worldmodel\n${result.specBody}\n\`\`\``
+    : `${routeLine}\n✓ World model generation complete\n\nPrompt: ${result.prompt}${assetsBlock}\n\n\`\`\`worldmodel\n${result.specBody}\n\`\`\``;
 }
 
-export function friendlyWorldModelGenerationError(message: string): string {
+export function friendlyWorldModelGenerationError(
+  message: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   if (message === 'WORLD_MODEL_GENERATION_DISABLED') {
-    return '世界模型功能已关闭。请在 设置 > 世界模型 中打开“启用世界模型”开关。';
+    return isZh
+      ? '世界模型功能已关闭。请在 设置 > 世界模型 中打开“启用世界模型”开关。'
+      : 'World model generation is disabled. Turn on "Enable world model generation" in Settings > World Model.';
   }
   if (message === 'NO_READY_WORLD_MODEL_PROVIDER') {
-    return '尚未配置可用的世界模型 Provider。请在 设置 > 世界模型 中选择渠道，并填写对应的 API Key / Base URL。';
+    return isZh
+      ? '尚未配置可用的世界模型 Provider。请在 设置 > 世界模型 中选择渠道，并填写对应的 API Key / Base URL。'
+      : 'No ready world model provider is configured. Select a provider in Settings > World Model and fill in its API key / Base URL.';
   }
   if (message.startsWith('WORLD_MODEL_PROVIDER_NOT_READY:')) {
     const providerId = message.slice('WORLD_MODEL_PROVIDER_NOT_READY:'.length);
@@ -1875,7 +2044,9 @@ export function friendlyWorldModelGenerationError(message: string): string {
     const label = isWorldModelProviderId(providerId, settings)
       ? worldModelProviderById(providerId, settings).label
       : providerId;
-    return `世界模型 Provider「${label}」尚未配置完整（缺少 API Key 或 Base URL，或该渠道暂无公开 API）。请在 设置 > 世界模型 中补全后重试。`;
+    return isZh
+      ? `世界模型 Provider「${label}」尚未配置完整（缺少 API Key 或 Base URL，或该渠道暂无公开 API）。请在 设置 > 世界模型 中补全后重试。`
+      : `World model provider "${label}" is incomplete (missing API Key, Base URL, or public API access). Complete the configuration in Settings > World Model and retry.`;
   }
   return message;
 }
@@ -1941,33 +2112,53 @@ export function meshSearchResultMarkdown(
   downloaded: Map<string, string>,
   settings: MeshLibraryAccountSettings,
   queryResolution?: MeshSearchQueryResolution,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
+  const isZh = locale === 'zh-CN';
   const lines: string[] = [];
   lines.push(
     queryResolution?.translated && queryResolution.sourceQuery !== result.query
-      ? `🔎 在线模型库搜索：${queryResolution.sourceQuery}`
-      : `🔎 在线模型库搜索：${result.query}`,
+      ? isZh
+        ? `🔎 在线模型库搜索：${queryResolution.sourceQuery}`
+        : `🔎 Online Model Library Search: ${queryResolution.sourceQuery}`
+      : isZh
+        ? `🔎 在线模型库搜索：${result.query}`
+        : `🔎 Online Model Library Search: ${result.query}`,
   );
   if (queryResolution?.translated && queryResolution.sourceQuery !== result.query) {
-    lines.push(`英文搜索词：${result.query}`);
+    lines.push(
+      isZh ? `英文搜索词：${result.query}` : `English search query: ${result.query}`,
+    );
   } else if (queryResolution?.translationError) {
-    lines.push(`英文化搜索词失败，已改用原词：${queryResolution.translationError}`);
+    lines.push(
+      isZh
+        ? `英文化搜索词失败，已改用原词：${queryResolution.translationError}`
+        : `Failed to translate query; using original query: ${queryResolution.translationError}`,
+    );
   }
   const enabledLabels = settings.enabledIds
     .map((id) => meshLibraryById(id, settings)?.label)
     .filter((label): label is string => !!label);
   if (enabledLabels.length > 0) {
-    lines.push(`已搜索：${enabledLabels.join('、')}`);
+    lines.push(
+      isZh
+        ? `已搜索：${enabledLabels.join('、')}`
+        : `Searched: ${enabledLabels.join(', ')}`,
+    );
   }
   if (result.items.length > 0) {
-    lines.push(`\n找到 ${result.items.length} 个可预览结果：`);
+    lines.push(
+      isZh
+        ? `\n找到 ${result.items.length} 个可预览结果：`
+        : `\nFound ${result.items.length} previewable results:`,
+    );
     for (const item of result.items) {
       const parts: string[] = [];
       parts.push(`### ${item.title} · ${item.libraryLabel}`);
       const meta = [
-        item.author ? `作者：${item.author}` : '',
-        item.license ? `许可：${item.license}` : '',
-        item.free ? '可下载' : '需授权',
+        item.author ? (isZh ? `作者：${item.author}` : `Author: ${item.author}`) : '',
+        item.license ? (isZh ? `许可：${item.license}` : `License: ${item.license}`) : '',
+        item.free ? (isZh ? '可下载' : 'Downloadable') : isZh ? '需授权' : 'License required',
       ]
         .filter(Boolean)
         .join(' · ');
@@ -1977,32 +2168,62 @@ export function meshSearchResultMarkdown(
       }
       const localPath = item.downloadUrl ? downloaded.get(item.downloadUrl) : undefined;
       if (localPath) {
-        parts.push(`已下载到本地：[预览 3D 模型](${modelAssetHref(localPath)})`);
+        parts.push(
+          isZh
+            ? `已下载到本地：[预览 3D 模型](${modelAssetHref(localPath)})`
+            : `Downloaded locally: [Preview 3D Model](${modelAssetHref(localPath)})`,
+        );
       } else if (item.downloadUrl) {
-        parts.push(`[预览 / 下载 3D 模型](${item.downloadUrl})`);
+        parts.push(
+          isZh
+            ? `[预览 / 下载 3D 模型](${item.downloadUrl})`
+            : `[Preview / Download 3D Model](${item.downloadUrl})`,
+        );
       }
-      parts.push(`[在 ${item.libraryLabel} 打开](${item.pageUrl})`);
+      parts.push(
+        isZh
+          ? `[在 ${item.libraryLabel} 打开](${item.pageUrl})`
+          : `[Open on ${item.libraryLabel}](${item.pageUrl})`,
+      );
       lines.push(parts.join('\n\n'));
     }
   }
   if (result.linkOuts.length > 0) {
-    lines.push('\n以下库无公开下载 API 或未配置账号，已生成搜索深链：');
+    lines.push(
+      isZh
+        ? '\n以下库无公开下载 API 或未配置账号，已生成搜索深链：'
+        : '\nThese libraries have no public download API or configured account; generated search deep links:',
+    );
     for (const link of result.linkOuts) {
-      const reason = link.reason ? `（${link.reason}）` : '';
-      lines.push(`- [${link.libraryLabel} 搜索结果](${link.searchUrl})${reason}`);
+      const reason = link.reason ? (isZh ? `（${link.reason}）` : ` (${link.reason})`) : '';
+      lines.push(
+        isZh
+          ? `- [${link.libraryLabel} 搜索结果](${link.searchUrl})${reason}`
+          : `- [${link.libraryLabel} Search Results](${link.searchUrl})${reason}`,
+      );
     }
   }
   if (result.errors.length > 0) {
-    lines.push('\n部分库搜索失败：');
+    lines.push(isZh ? '\n部分库搜索失败：' : '\nSome libraries failed to search:');
     for (const error of result.errors) {
-      lines.push(`- ${error.libraryLabel}：${error.message}`);
+      lines.push(
+        isZh ? `- ${error.libraryLabel}：${error.message}` : `- ${error.libraryLabel}: ${error.message}`,
+      );
     }
   }
   if (result.items.length === 0 && result.linkOuts.length === 0) {
     if (settings.enabledIds.length === 0) {
-      lines.push('\n没有启用任何在线模型库。请在设置 > 在线模型库中启用并配置账号。');
+      lines.push(
+        isZh
+          ? '\n没有启用任何在线模型库。请在设置 > 在线模型库中启用并配置账号。'
+          : '\nNo online model libraries are enabled. Enable and configure one in Settings > Online Model Libraries.',
+      );
     } else {
-      lines.push('\n未找到匹配的在线模型结果。可以换成更通用的关键词再试，例如 `cartoon bear`、`low poly bear` 或 `teddy bear`。');
+      lines.push(
+        isZh
+          ? '\n未找到匹配的在线模型结果。可以换成更通用的关键词再试，例如 `cartoon bear`、`low poly bear` 或 `teddy bear`。'
+          : '\nNo matching online models found. Try broader keywords such as `cartoon bear`, `low poly bear`, or `teddy bear`.',
+      );
     }
   }
   return lines.join('\n');
@@ -2122,25 +2343,39 @@ export function linkMessageManagedAssets(
   linkModifiedAssetsFromMessage({ changes: message.fileChanges, sessionId: sessionKey.sessionId, workspaceId: sessionKey.workspaceId, messageId: message.id, at: message.createdAt });
 }
 
-export function threeDFailureHint(message: string): string {
+export function threeDFailureHint(
+  message: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   if (
     message === 'NO_READY_THREE_D_PROVIDER' ||
     message === 'THREE_D_GENERATION_DISABLED' ||
     message.startsWith('THREE_D_PROVIDER_NOT_READY') ||
     /api key is missing/i.test(message)
   ) {
-    return '请在设置 > 3D 渠道中配置可用的商用或免费 Provider。';
+    return isZh
+      ? '请在设置 > 3D 渠道中配置可用的商用或免费 Provider。'
+      : 'Configure an available commercial or free 3D provider in Settings > 3D Providers.';
   }
   if (/^(?:401\b|.*Unauthorized)/i.test(message)) {
-    return '请检查 3D Provider API Key 是否有效。';
+    return isZh
+      ? '请检查 3D Provider API Key 是否有效。'
+      : 'Check whether your 3D provider API key is valid.';
   }
   if (/^(?:402\b|.*Payment Required)|credits?/i.test(message)) {
-    return '请检查 3D Provider 余额或 credits。';
+    return isZh
+      ? '请检查 3D Provider 余额或 credits。'
+      : 'Check your 3D provider balance or credits.';
   }
   if (/^429\b|Too Many Requests/i.test(message)) {
-    return '请求过频，请稍后重试。';
+    return isZh
+      ? '请求过频，请稍后重试。'
+      : 'Too many requests; please try again shortly.';
   }
-  return '配置已读取；请检查 3D Provider 返回错误、模型参数、额度或网络。';
+  return isZh
+    ? '配置已读取；请检查 3D Provider 返回错误、模型参数、额度或网络。'
+    : 'Configuration loaded; check the 3D provider error, model parameters, quota, or network.';
 }
 
 function untitledSessionTitle(locale: Locale): string {
@@ -4016,13 +4251,19 @@ const spawnBatches = new Set<SpawnBatch>();
 let spawnBatchGeneration = 0;
 
 /** Label used in the parent bubble and the digest. */
-function spawnSelectionLabel(selection: GatewaySelection): string {
+function spawnSelectionLabel(
+  selection: GatewaySelection,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   const model =
     selection.modelOverride?.trim() ||
     (selection.modelClass && selection.modelClass !== 'default'
       ? selection.modelClass
       : '');
-  return `${runtimeAdapterLabel(selection.adapter)}${model ? ` · ${model}` : ' · 默认模型'}`;
+  return `${runtimeAdapterLabel(selection.adapter)}${
+    model ? ` · ${model}` : isZh ? ' · 默认模型' : ' · Default model'
+  }`;
 }
 
 /**
@@ -4034,12 +4275,16 @@ function spawnSelectionLabel(selection: GatewaySelection): string {
 function spawnGatewaySelection(
   parent: GatewaySelection,
   request: SpawnRequest,
+  locale: Locale = DEFAULT_LOCALE,
 ): { selection: GatewaySelection; error?: string } {
+  const isZh = locale === 'zh-CN';
   const adapter = normalizeSpawnAdapter(request.agent);
   if (adapter === null) {
     return {
       selection: parent,
-      error: `不支持的运行时「${request.agent}」；可用：claude-code、codex、gemini、kimi、deepseek-harness、zcode、grok`,
+      error: isZh
+        ? `不支持的运行时「${request.agent}」；可用：claude-code、codex、gemini、kimi、deepseek-harness、zcode、grok`
+        : `Unsupported runtime "${request.agent}". Available: claude-code, codex, gemini, kimi, deepseek-harness, zcode, grok`,
     };
   }
   if (adapter) {
@@ -4132,7 +4377,7 @@ function abandonSpawnChild(batch: SpawnBatch, child: SpawnChild): void {
 function cleanSpawnResultText(text: string): string {
   return stripCliProgressMarkers(text)
     .replace(/^⏱[^\n]*(?:\n|$)/gm, '')
-    .replace(/^⚙ (?:路由|模型)：[^\n]*(?:\n|$)/gm, '')
+    .replace(/^⚙ (?:(?:路由|模型)：|(?:Route|Model):)[^\n]*(?:\n|$)/gm, '')
     .replace(/^⟳[^\n]*(?:\n|$)/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -4167,9 +4412,17 @@ async function readSpawnChildResult(
   }
 }
 
-function truncateSpawnDigest(text: string): string {
+function truncateSpawnDigest(
+  text: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
   return text.length > MAX_SPAWN_DIGEST_CHARS
-    ? `${text.slice(0, MAX_SPAWN_DIGEST_CHARS)}\n…（汇总过长，已截断；完整结论见各子会话。）`
+    ? `${text.slice(0, MAX_SPAWN_DIGEST_CHARS)}${
+        isZh
+          ? '\n…（汇总过长，已截断；完整结论见各子会话。）'
+          : '\n… (Summary too long and truncated; open each sub-session for full details.)'
+      }`
     : text;
 }
 
@@ -4207,10 +4460,13 @@ async function finalizeSpawnBatch(batch: SpawnBatch): Promise<void> {
       text: await readSpawnChildResult(batch.workspaceId, child),
     })),
   );
+  const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
   const completed = results.filter((item) => item.child.terminal === 'completed').length;
   const unfinished = results.length - completed;
   const lines = [
-    `【子会话汇总】本次派发的 ${results.length} 个子会话已全部结束（${completed} 完成${unfinished ? ` / ${unfinished} 未完成` : ''}）。`,
+    isZh
+      ? `【子会话汇总】本次派发的 ${results.length} 个子会话已全部结束（${completed} 完成${unfinished ? ` / ${unfinished} 未完成` : ''}）。`
+      : `[Sub-session Summary] All ${results.length} dispatched sub-sessions have finished (${completed} completed${unfinished ? ` / ${unfinished} unfinished` : ''}).`,
   ];
   results.forEach((item, index) => {
     const icon =
@@ -4220,16 +4476,31 @@ async function finalizeSpawnBatch(batch: SpawnBatch): Promise<void> {
           ? '⏹'
           : '✗';
     lines.push('');
-    lines.push(`${index + 1}. ${icon} ${item.child.title}（${item.child.route}）`);
+    lines.push(
+      isZh
+        ? `${index + 1}. ${icon} ${item.child.title}（${item.child.route}）`
+        : `${index + 1}. ${icon} ${item.child.title} (${item.child.route})`,
+    );
     if (item.text) lines.push(item.text);
-    else if (item.child.terminal === 'cancelled') lines.push('（已取消，没有最终结论。）');
-    else lines.push('（没有读到最终结论，请打开该子会话查看过程。）');
+    else if (item.child.terminal === 'cancelled') {
+      lines.push(
+        isZh
+          ? '（已取消，没有最终结论。）'
+          : '(Cancelled with no final conclusion.)',
+      );
+    } else {
+      lines.push(
+        isZh
+          ? '（没有读到最终结论，请打开该子会话查看过程。）'
+          : '(No final conclusion was read; open the sub-session to inspect progress.)',
+      );
+    }
   });
   const note: Message = {
     id: shortId('m'),
     role: 'assistant',
     createdAt: Date.now(),
-    text: truncateSpawnDigest(lines.join('\n')),
+    text: truncateSpawnDigest(lines.join('\n'), useStore.getState().locale ?? DEFAULT_LOCALE),
   };
   void deliverSpawnDigest(batch, note, 0);
 }
@@ -4288,22 +4559,44 @@ async function spawnTopicChildSession(
   request: SpawnRequest,
 ): Promise<SpawnOutcome> {
   const state = useStore.getState();
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const sessions = sessionsForWorkspaceState(state, workspaceId);
   const parent = sessions.find((item) => item.id === parentSessionId);
-  if (!parent) return { ok: false, error: '父会话不存在或已被删除' };
+  if (!parent) {
+    return {
+      ok: false,
+      error: isZh ? '父会话不存在或已被删除' : 'Parent session does not exist or was deleted',
+    };
+  }
   if (sessionTreeDepth(sessions, parentSessionId) >= MAX_SESSION_TREE_DEPTH) {
-    return { ok: false, error: `话题树最多 ${MAX_SESSION_TREE_DEPTH} 层，当前会话不能再派发子会话` };
+    return {
+      ok: false,
+      error: isZh
+        ? `话题树最多 ${MAX_SESSION_TREE_DEPTH} 层，当前会话不能再派发子会话`
+        : `Topic tree depth is limited to ${MAX_SESSION_TREE_DEPTH} levels; this session cannot spawn another sub-session`,
+    };
   }
   if (state.activeWorkspaceId !== workspaceId) {
-    return { ok: false, error: '父会话所在工作区当前未激活，无法创建子会话' };
+    return {
+      ok: false,
+      error: isZh
+        ? '父会话所在工作区当前未激活，无法创建子会话'
+        : 'Parent session workspace is not currently active; cannot create sub-session',
+    };
   }
   const prompt = request.prompt.trim().slice(0, MAX_SPAWN_PROMPT_CHARS);
-  if (!prompt) return { ok: false, error: '子会话任务说明为空' };
+  if (!prompt) {
+    return {
+      ok: false,
+      error: isZh ? '子会话任务说明为空' : 'Sub-session task prompt is empty',
+    };
+  }
   const parentSelection =
     state.composerBySession[workflowSessionKeyId({ workspaceId, sessionId: parentSessionId })]
       ?.gatewaySelection ??
     workflowDefaultGatewaySelection(state.workflow, state.composer.model);
-  const selection = spawnGatewaySelection(parentSelection, request);
+  const selection = spawnGatewaySelection(parentSelection, request, locale);
   if (selection.error) return { ok: false, error: selection.error };
   if (request.agent && isTauri()) {
     const runtime = await primeCliRuntime().catch(() => null);
@@ -4314,15 +4607,18 @@ async function spawnTopicChildSession(
         () => null,
       );
       if (!invocation || invocation.status !== 'ready') {
+        const adapterLabel = runtimeAdapterLabel(selection.selection.adapter);
         return {
           ok: false,
-          error: `本机未检测到 ${runtimeAdapterLabel(selection.selection.adapter)} CLI；请先在「设置 > CLI」中配置，或去掉 agent 字段使用主会话渠道`,
+          error: isZh
+            ? `本机未检测到 ${adapterLabel} CLI；请先在「设置 > CLI」中配置，或去掉 agent 字段使用主会话渠道`
+            : `${adapterLabel} CLI was not detected locally. Configure it in Settings > CLI or omit the agent field to use the main session channel`,
         };
       }
     }
   }
-  const title = request.title?.trim() || topicChildTitle(parent.title, state.locale);
-  const route = spawnSelectionLabel(selection.selection);
+  const title = request.title?.trim() || topicChildTitle(parent.title, locale);
+  const route = spawnSelectionLabel(selection.selection, locale);
 
   let sessionId: string;
   try {
@@ -4357,46 +4653,92 @@ async function spawnTopicChildSession(
   });
   if (!started) {
     if (batch && child) abandonSpawnChild(batch, child);
-    return { ok: false, error: '子会话已创建但未能启动（当前渠道可能不可用）' };
+    return {
+      ok: false,
+      error: isZh
+        ? '子会话已创建但未能启动（当前渠道可能不可用）'
+        : 'Sub-session was created but failed to start (current channel may be unavailable)',
+    };
   }
   return { ok: true, sessionId, title };
 }
 
 /** Render the parent-bubble report for one spawn request outcome. */
-function spawnOutcomeLine(outcome: SpawnOutcome, label: string): string {
+function spawnOutcomeLine(
+  outcome: SpawnOutcome,
+  label: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  if (isZh) {
+    return outcome.ok
+      ? `✓ 已派发子会话「${label}」→ 见左侧话题树，子会话已开始执行。`
+      : `✗ 子会话「${label}」派发失败：${outcome.error}。`;
+  }
   return outcome.ok
-    ? `✓ 已派发子会话「${label}」→ 见左侧话题树，子会话已开始执行。`
-    : `✗ 子会话「${label}」派发失败：${outcome.error}。`;
+    ? `✓ Dispatched sub-session "${label}" → check the topic tree on the left; execution has started.`
+    : `✗ Failed to dispatch sub-session "${label}": ${outcome.error}.`;
 }
 
 const pendingSessionHandoffs = new Set<string>();
 
 async function continueSessionWithHandoff(): Promise<{ thinkingLevel?: string }> {
   const state = useStore.getState();
+  const isZh = (state.locale ?? DEFAULT_LOCALE) === 'zh-CN';
   const sourceKey = activeWorkflowSessionKey(state);
   if (!sourceKey.workspaceId || !sourceKey.sessionId || !state.workflow.meta?.simple) {
-    throw new Error('请先打开有工作区的聊天会话。');
+    throw new Error(
+      isZh
+        ? '请先打开有工作区的聊天会话。'
+        : 'Open a chat session with an attached workspace first.',
+    );
   }
   const key = workflowSessionKeyId(sourceKey);
-  if (pendingSessionHandoffs.has(key)) throw new Error('当前会话正在准备交接。');
+  if (pendingSessionHandoffs.has(key)) {
+    throw new Error(
+      isZh
+        ? '当前会话正在准备交接。'
+        : 'A handoff is already being prepared for the current session.',
+    );
+  }
   if (state.mode === 'running' || isActiveAiEditingSession(state) ||
       hasSessionKey(state.chattingSessions, sourceKey) || hasSessionKey(state.jobSessions, sourceKey) ||
       hasSessionKey(state.waitingInputSessions, sourceKey)) {
-    throw new Error('会话或后台任务仍在运行，或有待回答的问题，请处理后交接。');
+    throw new Error(
+      isZh
+        ? '会话或后台任务仍在运行，或有待回答的问题，请处理后交接。'
+        : 'The session or a background task is still running, or has pending questions. Resolve them before handing off.',
+    );
   }
   const cwd = sessionChangesRootPathForSession(state, sourceKey);
   if (!cwd || isRemoteWorkspacePath(cwd) || !isTauri()) {
-    throw new Error('交接需要桌面端本地工作区和 CLI 渠道。');
+    throw new Error(
+      isZh
+        ? '交接需要桌面端本地工作区和 CLI 渠道。'
+        : 'Session handoff requires a local desktop workspace and a CLI provider.',
+    );
   }
   if (state.composer.permission === 'readonly' || state.composer.permission === 'read-only') {
-    throw new Error('当前会话为只读权限，无法生成交接文档。');
+    throw new Error(
+      isZh
+        ? '当前会话为只读权限，无法生成交接文档。'
+        : 'The current session is read-only and cannot generate a handoff document.',
+    );
   }
   const route = resolveGatewayRoute(state.workflow);
   if (route.transport !== 'cli') {
-    throw new Error('当前渠道不是 CLI，无法生成交接文档。');
+    throw new Error(
+      isZh
+        ? '当前渠道不是 CLI，无法生成交接文档。'
+        : 'The current provider is not a CLI runtime and cannot generate a handoff document.',
+    );
   }
   if (!state.messages.some((message) => !message.localOnly && message.role === 'user')) {
-    throw new Error('会话没有可交接的用户消息。');
+    throw new Error(
+      isZh
+        ? '会话没有可交接的用户消息。'
+        : 'This session has no user messages to hand off.',
+    );
   }
 
   const selection = workflowDefaultGatewaySelection(state.workflow, state.composer.model);
@@ -4415,21 +4757,41 @@ async function continueSessionWithHandoff(): Promise<{ thinkingLevel?: string }>
         hasSessionKey(current.jobSessions, sourceKey) || hasSessionKey(current.waitingInputSessions, sourceKey) ||
         JSON.stringify(current.composer) !== JSON.stringify(state.composer) ||
         JSON.stringify(workflowDefaultGatewaySelection(current.workflow, current.composer.model)) !== JSON.stringify(selection)) {
-      throw new Error('会话已切换或发生变化，请重新发起交接。');
+      throw new Error(
+        isZh
+          ? '会话已切换或发生变化，请重新发起交接。'
+          : 'The session changed or switched; please start the handoff again.',
+      );
     }
     const terminal = await new Promise<'completed' | 'cancelled' | 'failed'>((resolve, reject) => {
       if (!useStore.getState().sendPrompt(handoffSummaryPrompt(paths.snapshotPath, paths.summaryPath), { onChatTerminal: resolve, gatewaySelectionOverride: handoffSelection })) {
-        reject(new Error('无法启动会话汇总。'));
+        reject(
+          new Error(
+            isZh ? '无法启动会话汇总。' : 'Failed to start session summary generation.',
+          ),
+        );
       }
     });
-    if (terminal !== 'completed') throw new Error(`会话汇总${terminal === 'cancelled' ? '已取消' : '失败'}。`);
+    if (terminal !== 'completed') {
+      throw new Error(
+        isZh
+          ? `会话汇总${terminal === 'cancelled' ? '已取消' : '失败'}。`
+          : `Session summary ${terminal === 'cancelled' ? 'cancelled' : 'failed'}.`,
+      );
+    }
     const preview = await previewLocalFile(paths.summaryPath, { cwd });
     if (preview.kind !== 'text' || !preview.text?.trim()) {
-      throw new Error(`交接文档不存在或为空：${paths.summaryPath}`);
+      throw new Error(
+        isZh
+          ? `交接文档不存在或为空：${paths.summaryPath}`
+          : `Handoff document is missing or empty: ${paths.summaryPath}`,
+      );
     }
     const note: Message = {
       id: shortId('m'), role: 'assistant', localOnly: true, createdAt: Date.now(),
-      text: `交接文档已生成。下次新会话可复制以下提示语：\n\n${handoffContinuePrompt(paths.summaryPath)}`,
+      text: isZh
+        ? `交接文档已生成。下次新会话可复制以下提示语：\n\n${handoffContinuePrompt(paths.summaryPath)}`
+        : `Handoff document generated. Copy this prompt into your next session:\n\n${handoffContinuePrompt(paths.summaryPath)}`,
     };
     // Save the summary turn before appending its result, even if the user has
     // switched sessions. Never publish the note into the newly active session.
@@ -6051,8 +6413,11 @@ export const useStore = create<StoreState>((set, get) => ({
   runStudioPrompt: (task) => {
     const trimmed = task.trim();
     if (!trimmed) return;
+    const isZh = (get().locale ?? DEFAULT_LOCALE) === 'zh-CN';
     get().appendChatNote(
-      '已关闭 /studio 动态多智能体编排。请直接描述编程、文档或分析需求，默认由当前编程模型单模型总控处理；素材生成、引擎识别、文件操作和验证仍由 UltraGameStudio 的专用能力承接。',
+      isZh
+        ? '已关闭 /studio 动态多智能体编排。请直接描述编程、文档或分析需求，默认由当前编程模型单模型总控处理；素材生成、引擎识别、文件操作和验证仍由 UltraGameStudio 的专用能力承接。'
+        : 'Dynamic multi-agent orchestration (/studio) is disabled. Describe coding, docs, or analysis tasks directly for the active coding model to handle; asset generation, engine detection, file operations, and verification continue to run through UltraGameStudio.',
       'system',
     );
   },
@@ -6600,6 +6965,8 @@ ${previousReply.slice(0, 4000)}
 不得创建或修改本地文件，不得等待用户批准。`;
 
     // No API key and no desktop CLI: local keyword fallback.
+    const turnLocale = state.locale ?? DEFAULT_LOCALE;
+    const isZhTurn = turnLocale === 'zh-CN';
     if (
       !useApi &&
       !useCli &&
@@ -6608,12 +6975,19 @@ ${previousReply.slice(0, 4000)}
       if (simpleMode) {
         // Simple mode is a direct model chat — there's no local fallback.
         pushAssistant(
-          [
-            '当前没有可用的模型后端，无法发送。请任选一种方式：',
-            '· 直连 API：打开「设置 → 模型渠道」添加一个渠道，来源选 Claude Code（走 Anthropic API）或 Codex / Gemini（走 OpenAI 兼容 API），填好 Base URL 与 API Key，运行方式选“直连 API”。本地代理（如 http://127.0.0.1:8045）也按这里填。',
-            '· 本地 CLI：仅桌面版可用，安装并配置好对应命令行后，运行方式选“本地 CLI”。',
-            '配置完成后，在 AI 输入框底部把该渠道选为当前运行渠道，再重新发送。',
-          ].join('\n'),
+          isZhTurn
+            ? [
+                '当前没有可用的模型后端，无法发送。请任选一种方式：',
+                '· 直连 API：打开「设置 → 模型渠道」添加一个渠道，来源选 Claude Code（走 Anthropic API）或 Codex / Gemini（走 OpenAI 兼容 API），填好 Base URL 与 API Key，运行方式选“直连 API”。本地代理（如 http://127.0.0.1:8045）也按这里填。',
+                '· 本地 CLI：仅桌面版可用，安装并配置好对应命令行后，运行方式选“本地 CLI”。',
+                '配置完成后，在 AI 输入框底部把该渠道选为当前运行渠道，再重新发送。',
+              ].join('\n')
+            : [
+                'No model backend is available. Choose one option:',
+                '· Direct API: Open Settings > Model Providers, add a provider using Claude Code (Anthropic API) or Codex / Gemini (OpenAI-compatible API), enter Base URL and API Key, and set mode to Direct API (local proxies such as http://127.0.0.1:8045 go here too).',
+                '· Local CLI: Desktop only. Install and configure the corresponding CLI tool, then set mode to Local CLI.',
+                'Once configured, select that provider at the bottom of the AI composer and resend.',
+              ].join('\n'),
         );
         syncAndPersistSessionRunStatus(
           { workspaceId: ch.workspaceId, sessionId: ch.sessionId },
@@ -6625,11 +6999,17 @@ ${previousReply.slice(0, 4000)}
       // [dynamic-only refactor] 本地意图引擎(applyIntent)蓝图编辑已停用。
       // 非简单模式 + 无后端：仅提示，不再做关键词改图。
       pushAssistant(
-        [
-          '当前环境无法调用所选运行时。请在「设置 → 模型渠道」添加并选用一个可用渠道：',
-          '· 直连 API：来源选 Claude Code（Anthropic API）或 Codex / Gemini（OpenAI 兼容 API），填好 Base URL 与 API Key，运行方式选“直连 API”（本地代理同样按此填写）。',
-          '· 本地 CLI：仅桌面版可用，配置好命令行后运行方式选“本地 CLI”。',
-        ].join('\n'),
+        isZhTurn
+          ? [
+              '当前环境无法调用所选运行时。请在「设置 → 模型渠道」添加并选用一个可用渠道：',
+              '· 直连 API：来源选 Claude Code（Anthropic API）或 Codex / Gemini（OpenAI 兼容 API），填好 Base URL 与 API Key，运行方式选“直连 API”（本地代理同样按此填写）。',
+              '· 本地 CLI：仅桌面版可用，配置好命令行后运行方式选“本地 CLI”。',
+            ].join('\n')
+          : [
+              'Unable to invoke the selected runtime in this environment. Add and select an available provider in Settings > Model Providers:',
+              '· Direct API: Choose Claude Code (Anthropic API) or Codex / Gemini (OpenAI-compatible API), fill in Base URL and API Key, and select Direct API (local proxies use the same setting).',
+              '· Local CLI: Desktop only. Configure the CLI binary and select Local CLI.',
+            ].join('\n'),
       );
       removeAiEditChannel(ch);
       return true;
@@ -6637,7 +7017,9 @@ ${previousReply.slice(0, 4000)}
 
     if (remoteProvider && !selectedRemoteProviderMatchesWorkspace) {
       pushAssistant(
-        '当前远程 Runner 渠道只适用于它绑定的云端项目。请切回对应云端项目，或切换为本地/系统默认渠道。',
+        isZhTurn
+          ? '当前远程 Runner 渠道只适用于它绑定的云端项目。请切回对应云端项目，或切换为本地/系统默认渠道。'
+          : 'This remote Runner provider only works with its bound cloud project. Switch back to that cloud project or choose a local/system default provider.',
       );
       syncAndPersistSessionRunStatus(
         { workspaceId: ch.workspaceId, sessionId: ch.sessionId },
@@ -6666,10 +7048,11 @@ ${previousReply.slice(0, 4000)}
     );
 
     const aiStartedAt = Date.now();
+    const pendingLabel = isZhTurn ? '⟳ 生成中…' : '⟳ Generating…';
     const withAiTiming = (body: string, endedAt = Date.now()) =>
-      `⏱ ${formatClock(aiStartedAt)} → ${formatClock(endedAt)} · 耗时 ${formatDuration(
-        endedAt - aiStartedAt,
-      )}\n${body}`;
+      `⏱ ${formatClock(aiStartedAt)} → ${formatClock(endedAt)} · ${
+        isZhTurn ? '耗时' : 'Elapsed'
+      } ${formatDuration(endedAt - aiStartedAt)}\n${body}`;
     const withPromptWorkflowName = (nextIr: IRGraph): IRGraph =>
       promptWorkflowName
         ? {
@@ -7087,20 +7470,32 @@ ${previousReply.slice(0, 4000)}
       const parts: string[] = [];
       if (provenance.researchLenses) {
         parts.push(
-          `${provenance.researchLenses} 视角调研` +
-            (provenance.researchRounds && provenance.researchRounds > 1
-              ? `(${provenance.researchRounds} 轮)`
-              : ''),
+          isZhTurn
+            ? `${provenance.researchLenses} 视角调研` +
+                (provenance.researchRounds && provenance.researchRounds > 1
+                  ? `(${provenance.researchRounds} 轮)`
+                  : '')
+            : `${provenance.researchLenses}-angle research` +
+                (provenance.researchRounds && provenance.researchRounds > 1
+                  ? ` (${provenance.researchRounds} rounds)`
+                  : ''),
         );
       }
       if (provenance.candidates && provenance.candidates > 1) {
         parts.push(
-          `${provenance.candidates} 份候选` +
-            (provenance.judgeMerged ? '评审合并' : ''),
+          isZhTurn
+            ? `${provenance.candidates} 份候选` +
+                (provenance.judgeMerged ? '评审合并' : '')
+            : `${provenance.candidates} candidates` +
+                (provenance.judgeMerged ? ' judge-merged' : ''),
         );
       }
       if (provenance.upgradedNodes) {
-        parts.push(`升级 ${provenance.upgradedNodes} 个共识节点`);
+        parts.push(
+          isZhTurn
+            ? `升级 ${provenance.upgradedNodes} 个共识节点`
+            : `upgraded ${provenance.upgradedNodes} consensus nodes`,
+        );
       }
       return parts.length ? ` · ${parts.join(' · ')}` : '';
     };
@@ -7120,8 +7515,12 @@ ${previousReply.slice(0, 4000)}
                 setActive(
                   withAiTiming(
                     commitState === 'stale'
-                      ? '⚠ 蓝图未更新：AI 结果对应的会话已切换，未写入当前工作流。'
-                      : '⚠ 蓝图未更新：当前 workflow 处于只读状态，无法写入 AI 生成的蓝图。',
+                      ? isZhTurn
+                        ? '⚠ 蓝图未更新：AI 结果对应的会话已切换，未写入当前工作流。'
+                        : '⚠ Blueprint not updated: session switched before AI result arrived.'
+                      : isZhTurn
+                        ? '⚠ 蓝图未更新：当前 workflow 处于只读状态，无法写入 AI 生成的蓝图。'
+                        : '⚠ Blueprint not updated: current workflow is read-only.',
                   ),
                 );
                 persistAiMessages();
@@ -7129,7 +7528,9 @@ ${previousReply.slice(0, 4000)}
               }
               setActive(
                 withAiTiming(
-                  `✓ 已更新蓝图（${nextIr.nodes.length} 节点 / ${nextIr.edges.length} 边）。${provenanceSummary()}`,
+                  isZhTurn
+                    ? `✓ 已更新蓝图（${nextIr.nodes.length} 节点 / ${nextIr.edges.length} 边）。${provenanceSummary()}`
+                    : `✓ Blueprint updated (${nextIr.nodes.length} nodes / ${nextIr.edges.length} edges).${provenanceSummary()}`,
                 ),
               );
               persistAiMessages();
@@ -7142,7 +7543,9 @@ ${previousReply.slice(0, 4000)}
         const head = explanation ? `${explanation}\n\n` : '';
         setActive(
           withAiTiming(
-            `${head}⚠ 蓝图未更新：这次模型只给了说明、没有输出可写入的蓝图。\n请把需求写得更具体（例如“在 X 节点后加一个 Y 节点”），或再发送一次让我据此改图。`,
+            isZhTurn
+              ? `${head}⚠ 蓝图未更新：这次模型只给了说明、没有输出可写入的蓝图。\n请把需求写得更具体（例如“在 X 节点后加一个 Y 节点”），或再发送一次让我据此改图。`
+              : `${head}⚠ Blueprint not updated: model returned commentary without a writable blueprint.\nDescribe the change more specifically (e.g., "add node Y after node X") or resend.`,
           ),
         );
         persistAiMessages();
@@ -7153,15 +7556,19 @@ ${previousReply.slice(0, 4000)}
           JSON.parse(extractJsonObject(full)) as IRGraph,
         );
         if (!Array.isArray(nextIr.nodes) || !Array.isArray(nextIr.edges)) {
-          throw new Error('返回的不是合法 IRGraph');
+          throw new Error(isZhTurn ? '返回的不是合法 IRGraph' : 'Returned object is not a valid IRGraph');
         }
         const commitState = commitAiBlueprint(nextIr);
         if (commitState !== 'ok') {
           setActive(
             withAiTiming(
               commitState === 'stale'
-                ? '⚠ 蓝图未更新：AI 结果对应的会话已切换，未写入当前工作流。'
-                : '⚠ 蓝图未更新：当前 workflow 处于只读状态，无法写入 AI 生成的蓝图。',
+                ? isZhTurn
+                  ? '⚠ 蓝图未更新：AI 结果对应的会话已切换，未写入当前工作流。'
+                  : '⚠ Blueprint not updated: session switched before AI result arrived.'
+                : isZhTurn
+                  ? '⚠ 蓝图未更新：当前 workflow 处于只读状态，无法写入 AI 生成的蓝图。'
+                  : '⚠ Blueprint not updated: current workflow is read-only.',
             ),
           );
           persistAiMessages();
@@ -7170,14 +7577,22 @@ ${previousReply.slice(0, 4000)}
         const head = explanation ? `${explanation}\n\n` : '';
         setActive(
           withAiTiming(
-            `${head}✓ 已更新蓝图（${nextIr.nodes.length} 节点 / ${nextIr.edges.length} 边）。${provenanceSummary()}`,
+            isZhTurn
+              ? `${head}✓ 已更新蓝图（${nextIr.nodes.length} 节点 / ${nextIr.edges.length} 边）。${provenanceSummary()}`
+              : `${head}✓ Blueprint updated (${nextIr.nodes.length} nodes / ${nextIr.edges.length} edges).${provenanceSummary()}`,
           ),
         );
         persistAiMessages();
       } catch (parseErr) {
         const msg = (parseErr as Error)?.message ?? String(parseErr);
         const head = explanation ? `${explanation}\n\n` : '';
-        setActive(withAiTiming(`${head}⚠ 蓝图未更新：返回的 JSON 无法解析 (${msg})。`));
+        setActive(
+          withAiTiming(
+            isZhTurn
+              ? `${head}⚠ 蓝图未更新：返回的 JSON 无法解析 (${msg})。`
+              : `${head}⚠ Blueprint not updated: returned JSON could not be parsed (${msg}).`,
+          ),
+        );
         persistAiMessages();
       }
     };
@@ -7324,7 +7739,7 @@ ${previousReply.slice(0, 4000)}
         userContent: convo,
         onDelta: (chunk) => {
           full += chunk;
-          setActive(liveProse(full) || '⟳ 生成中…');
+          setActive(liveProse(full) || pendingLabel);
         },
       });
       return full || returned;
@@ -7338,7 +7753,9 @@ ${previousReply.slice(0, 4000)}
       provenance.candidates = angles.length;
       newBubble(
         withAiTiming(
-          `⟳ 复杂任务：生成 ${angles.length} 份候选蓝图（并发 ${generationPlan.concurrency}）…`,
+          isZhTurn
+            ? `⟳ 复杂任务：生成 ${angles.length} 份候选蓝图（并发 ${generationPlan.concurrency}）…`
+            : `⟳ Complex task: generating ${angles.length} candidate blueprints (concurrency ${generationPlan.concurrency})…`,
         ),
       );
 
@@ -7410,7 +7827,9 @@ ${previousReply.slice(0, 4000)}
         if (allFailed && anyTimeout) {
           setActive(
             withAiTiming(
-              `⚠ ${angles.length} 份候选生成均超时，已判定当前模型偏慢：关闭多候选，并用更长的动态超时改为单次生成…`,
+              isZhTurn
+                ? `⚠ ${angles.length} 份候选生成均超时，已判定当前模型偏慢：关闭多候选，并用更长的动态超时改为单次生成…`
+                : `⚠ All ${angles.length} candidate generations timed out; switching to single generation with an extended timeout…`,
             ),
           );
           forceBlueprintOnly = true;
@@ -7420,8 +7839,12 @@ ${previousReply.slice(0, 4000)}
         setActive(
           withAiTiming(
             generationPlan.enabled
-              ? '⚠ 候选生成均未产出可用蓝图，回退为单次生成…'
-              : '⚠ 当前模型速度不适合多候选，已改为单次生成…',
+              ? isZhTurn
+                ? '⚠ 候选生成均未产出可用蓝图，回退为单次生成…'
+                : '⚠ No candidate produced a usable blueprint; falling back to single generation…'
+              : isZhTurn
+                ? '⚠ 当前模型速度不适合多候选，已改为单次生成…'
+                : '⚠ Current model speed is unsuited for multi-candidate fan-out; using single generation…',
           ),
         );
         forceBlueprintOnly = true;
@@ -7433,7 +7856,13 @@ ${previousReply.slice(0, 4000)}
         return;
       }
 
-      setActive(withAiTiming(`⟳ 已得 ${valid.length} 份候选，正在评审合并最佳…`));
+      setActive(
+        withAiTiming(
+          isZhTurn
+            ? `⟳ 已得 ${valid.length} 份候选，正在评审合并最佳…`
+            : `⟳ Collected ${valid.length} candidates; reviewing and merging…`,
+        ),
+      );
       const judgeSystem =
         `${unifiedBase}\n\n你将收到同一需求的多份候选 workflow 蓝图(IRGraph JSON)。请择优合并：以整体最佳的一份为基底，把其它候选中确实更优的局部（更合理的并行/分支拓扑、遗漏的验收/回退、更贴切的 consensus 用法、更准确的节点划分）合并进去，并纠正明显问题。输出中文说明(2-4 句，说明取舍理由) + 一个完整的 \`\`\`json IRGraph。\n\n` +
         BLUEPRINT_DIRECT_EDIT_CONTRACT;
@@ -7459,7 +7888,10 @@ ${previousReply.slice(0, 4000)}
           userContent: judgeConvo,
           onDelta: (chunk) => {
             judgeFull += chunk;
-            setActive(liveProse(judgeFull) || '⟳ 评审合并中…');
+            setActive(
+              liveProse(judgeFull) ||
+                (isZhTurn ? '⟳ 评审合并中…' : '⟳ Reviewing and merging…'),
+            );
           },
         });
         merged = merged || judgeFull;
@@ -7770,7 +8202,7 @@ ${previousReply.slice(0, 4000)}
               },
             });
           }
-          newBubble(withAiTiming('⟳ 生成中…'));
+          newBubble(withAiTiming(pendingLabel));
           if (skillLearningTurn) {
             try {
               const context = await skillLearningTurn.loadContext();
@@ -7791,7 +8223,7 @@ ${previousReply.slice(0, 4000)}
               console.warn('[skills] 本轮技能上下文不可用', error);
             }
           }
-          let routeLine = gatewayRouteLine(directRoute);
+          let routeLine = gatewayRouteLine(directRoute, turnLocale);
           // The model may emit a click-to-choose interaction block instead of a
           // final answer (see core/interaction.ts). Loop: call → if it asked,
           // render the widget, wait for the user's click, feed the answer back,
@@ -7822,8 +8254,8 @@ ${previousReply.slice(0, 4000)}
             let answer = '';
             if (useCli) {
               const cli = await resolveAiCliRoute();
-              routeLine = gatewayRouteLine(cli);
-              setActive(withAiTiming(routedBody(routeLine, '⟳ 生成中…')));
+              routeLine = gatewayRouteLine(cli, turnLocale);
+              setActive(withAiTiming(routedBody(routeLine, pendingLabel, turnLocale)));
               nativeSession = replayFavoriteSimpleChat
                 ? null
                 : chatNativeSessionFor(ch, cli, sessionHasDocument);
@@ -7929,7 +8361,7 @@ ${previousReply.slice(0, 4000)}
                                 routeLine,
                                 // Plain chat: the model's own code blocks are real
                                 // content, so skip the fence cut entirely.
-                                cliText.display() || '⟳ 生成中…',
+                                cliText.display() || pendingLabel,
                               ),
                             ),
                           );
@@ -7961,7 +8393,7 @@ ${previousReply.slice(0, 4000)}
                     ? `${chatPrompt}\n\n${continuation}`
                     : chatPrompt;
                   live = '';
-                  setActive(withAiTiming(routedBody(routeLine, '⟳ 生成中…')));
+                  setActive(withAiTiming(routedBody(routeLine, pendingLabel, turnLocale)));
                   answer = await callNativeCli(fallbackPromptBody, nativeSession, false);
                 } else {
                   throw err;
@@ -8005,7 +8437,7 @@ ${previousReply.slice(0, 4000)}
             } else {
               let full = '';
               const directText = new IncrementalProtocolText((text) => text);
-              setActive(withAiTiming(routedBody(routeLine, '⟳ 生成中…')));
+              setActive(withAiTiming(routedBody(routeLine, pendingLabel, turnLocale)));
               // The direct API call is stateless, so a continuation round must
               // resend the full context plus the user's answer.
               const userContent = continuation
@@ -8036,7 +8468,10 @@ ${previousReply.slice(0, 4000)}
                   withAiTiming(
                     routedBody(
                       routeLine,
-                      `⟳ 生成中…\n\n⏳ 仍在等待模型返回（已 ${formatDuration(silenceMs)}）`,
+                      isZhTurn
+                        ? `⟳ 生成中…\n\n⏳ 仍在等待模型返回（已 ${formatDuration(silenceMs)}）`
+                        : `⟳ Generating…\n\n⏳ Still waiting for model response (${formatDuration(silenceMs)} elapsed)`,
+                      turnLocale,
                     ),
                   ),
                 );
@@ -8052,7 +8487,7 @@ ${previousReply.slice(0, 4000)}
                     full += chunk;
                     directText.append(chunk);
                     streamPublications.schedule(ch, () => {
-                      if (aiEditRegistered(ch)) setActive(withAiTiming(routedBody(routeLine, directText.display() || '⟳ 生成中…')));
+                      if (aiEditRegistered(ch)) setActive(withAiTiming(routedBody(routeLine, directText.display() || pendingLabel, turnLocale)));
                     });
                   },
                 });
@@ -8070,9 +8505,12 @@ ${previousReply.slice(0, 4000)}
               recallWorkspaceId && memoryConfig.recallEnabled ? parseRecall(answer) : null;
             if (recall && recallWorkspaceId) {
               const preface = stripRecall(answer);
-              const priorRound = retainRound(preface, '正在检索历史会话。');
+              const priorRound = retainRound(
+                preface,
+                isZhTurn ? '正在检索历史会话。' : 'Searching conversation history.',
+              );
               setActive(
-                withAiTiming(routedBody(routeLine, priorRound)),
+                withAiTiming(routedBody(routeLine, priorRound, turnLocale)),
                 true,
               );
               const reader: SessionReader = {
@@ -8117,7 +8555,7 @@ ${previousReply.slice(0, 4000)}
                 }
                 effectiveHits = effectiveHits.slice(0, 8);
               }
-              newBubble(withAiTiming('⟳ 生成中…'));
+              newBubble(withAiTiming(pendingLabel));
               continuation = `历史会话检索结果（query: ${recall.query}）：\n${formatRecallHits(effectiveHits)}\n\n请基于以上检索结果继续回答用户。`;
               continue;
             }
@@ -8133,12 +8571,16 @@ ${previousReply.slice(0, 4000)}
               );
               if (genRequests.length) {
                 const capped = genRequests.slice(0, MAX_GEN_REQUESTS_PER_TURN);
-                const preface = retainRound(stripGenRequests(answer), `⟳ 正在生成 ${capped.length} 个素材…`);
+                const batchPlaceholder = isZhTurn
+                  ? `⟳ 正在生成 ${capped.length} 个素材…`
+                  : `⟳ Generating ${capped.length} assets…`;
+                const preface = retainRound(stripGenRequests(answer), batchPlaceholder);
                 setActive(
                   withAiTiming(
                     routedBody(
                       routeLine,
-                      preface || `⟳ 正在生成 ${capped.length} 个素材…`,
+                      preface || batchPlaceholder,
+                      turnLocale,
                     ),
                   ),
                   true,
@@ -8152,12 +8594,15 @@ ${previousReply.slice(0, 4000)}
                 // for minutes — which reads as "the session stopped".
                 const progressPreface = preface ? `${preface}\n` : '';
                 for (let gi = 0; gi < capped.length; gi += 1) {
-                  const kindLabel = genKindLabel(capped[gi].kind);
+                  const kindLabel = localizedGenKindLabel(capped[gi].kind, turnLocale);
                   setActive(
                     withAiTiming(
                       routedBody(
                         routeLine,
-                        `${progressPreface}⟳ 正在生成素材 ${gi + 1}/${capped.length}（${kindLabel}）…`,
+                        isZhTurn
+                          ? `${progressPreface}⟳ 正在生成素材 ${gi + 1}/${capped.length}（${kindLabel}）…`
+                          : `${progressPreface}⟳ Generating asset ${gi + 1}/${capped.length} (${kindLabel})…`,
+                        turnLocale,
                       ),
                     ),
                     true,
@@ -8165,18 +8610,29 @@ ${previousReply.slice(0, 4000)}
                   const result = await runGenRequest(actions, capped[gi], {
                     workspaceId: ch.workspaceId,
                     sessionId: ch.sessionId,
-                  }, ch.messages);
-                  summaries.push(formatGenResult(gi, capped[gi], result));
-                  const progress = result.ok ? '✓ 已完成' : '✗ 失败';
+                  }, ch.messages, turnLocale);
+                  summaries.push(formatGenResult(gi, capped[gi], result, turnLocale));
+                  const progress = result.ok
+                    ? isZhTurn
+                      ? '✓ 已完成'
+                      : '✓ Done'
+                    : isZhTurn
+                      ? '✗ 失败'
+                      : '✗ Failed';
                   const remaining =
                     capped.length > 1
-                      ? `，继续生成剩余 ${capped.length - gi - 1} 个…`
+                      ? isZhTurn
+                        ? `，继续生成剩余 ${capped.length - gi - 1} 个…`
+                        : `; continuing remaining ${capped.length - gi - 1}…`
                       : '';
                   setActive(
                     withAiTiming(
                       routedBody(
                         routeLine,
-                        `${progressPreface}${progress} ${gi + 1}/${capped.length}（${kindLabel}）${remaining}`,
+                        isZhTurn
+                          ? `${progressPreface}${progress} ${gi + 1}/${capped.length}（${kindLabel}）${remaining}`
+                          : `${progressPreface}${progress} ${gi + 1}/${capped.length} (${kindLabel})${remaining}`,
+                        turnLocale,
                       ),
                     ),
                     true,
@@ -8187,7 +8643,7 @@ ${previousReply.slice(0, 4000)}
                     `（本轮生成请求超过上限 ${MAX_GEN_REQUESTS_PER_TURN} 个，其余已忽略；如需继续请再发起。）`,
                   );
                 }
-                newBubble(withAiTiming('⟳ 生成中…'));
+                newBubble(withAiTiming(pendingLabel));
                 continuation =
                   `素材生成结果（已由系统实际执行）：\n${summaries.join('\n')}\n\n` +
                   '请基于以上结果继续：把成功素材的路径写入需要的地方；对失败项可调整提示词后重试，或说明原因。';
@@ -8206,7 +8662,9 @@ ${previousReply.slice(0, 4000)}
               // dispatch ends up failing.
               const spawnPreface = retainRound(
                 stripSpawns(answer),
-                `已拆解任务，正在派发 ${capped.length} 个子会话…`,
+                isZhTurn
+                  ? `已拆解任务，正在派发 ${capped.length} 个子会话…`
+                  : `Tasks split; dispatching ${capped.length} sub-sessions…`,
               );
               const parentSessionId = ch.sessionId;
               const parentWorkspaceId = ch.workspaceId;
@@ -8218,19 +8676,24 @@ ${previousReply.slice(0, 4000)}
                   : null;
               const report: string[] = [];
               for (const request of capped) {
-                const label = request.title?.trim() || '子会话';
+                const label = request.title?.trim() || (isZhTurn ? '子会话' : 'Sub-session');
                 setActive(
                   withAiTiming(
                     routedBody(
                       routeLine,
-                      `${spawnPreface}\n\n⟳ 正在创建并启动「${label}」…`,
+                      isZhTurn
+                        ? `${spawnPreface}\n\n⟳ 正在创建并启动「${label}」…`
+                        : `${spawnPreface}\n\n⟳ Creating and starting "${label}"…`,
+                      turnLocale,
                     ),
                   ),
                   true,
                 );
                 if (!parentSessionId || !parentWorkspaceId) {
                   report.push(
-                    '✗ 当前会话缺少工作区/会话身份，无法派发子会话；请先保存到工作区再试。',
+                    isZhTurn
+                      ? '✗ 当前会话缺少工作区/会话身份，无法派发子会话；请先保存到工作区再试。'
+                      : '✗ Cannot dispatch sub-session without a workspace/session ID. Save to a workspace first.',
                   );
                   break;
                 }
@@ -8240,15 +8703,21 @@ ${previousReply.slice(0, 4000)}
                   parentWorkspaceId,
                   request,
                 );
-                report.push(spawnOutcomeLine(outcome, label));
+                report.push(spawnOutcomeLine(outcome, label, turnLocale));
               }
               if (batch && batch.children.length === 0) spawnBatches.delete(batch);
               if (spawnRequests.length > capped.length) {
                 report.push(
-                  `（本轮派发请求超过 ${MAX_SPAWNED_CHILDREN_PER_TURN} 个，其余已忽略；如需更多请再发起。）`,
+                  isZhTurn
+                    ? `（本轮派发请求超过 ${MAX_SPAWNED_CHILDREN_PER_TURN} 个，其余已忽略；如需更多请再发起。）`
+                    : `(Exceeded the limit of ${MAX_SPAWNED_CHILDREN_PER_TURN} spawned sub-sessions in this turn; remaining requests were skipped.)`,
                 );
               }
-              if (report.length === 0) report.push('✗ 没有可派发的子会话。');
+              if (report.length === 0) {
+                report.push(
+                  isZhTurn ? '✗ 没有可派发的子会话。' : '✗ No sub-sessions to dispatch.',
+                );
+              }
               finalAnswer = [spawnPreface, ...report].filter(Boolean).join('\n\n');
               break;
             }
@@ -8274,7 +8743,11 @@ ${previousReply.slice(0, 4000)}
               withAiTiming(
                 routedBody(
                   routeLine,
-                  retainRound(stripCliProgressMarkers(stripInteraction(answer)), '（请选择）'),
+                  retainRound(
+                    stripCliProgressMarkers(stripInteraction(answer)),
+                    isZhTurn ? '（请选择）' : '(Please select)',
+                  ),
+                  turnLocale,
                 ),
               ),
               true,
@@ -8284,7 +8757,7 @@ ${previousReply.slice(0, 4000)}
             if (!userAnswer) {
               // Skipped: finalize with whatever prose we already have.
               finalAnswer = ch.messages.find((message) => message.id === activeId)?.text
-                .replace(/^⏱ [^\n]*(?:\n|$)/, '').replace(/^⚙ (?:路由|模型)：[^\n]*(?:\n|$)/, '')
+                .replace(/^⏱ [^\n]*(?:\n|$)/, '').replace(/^⚙ (?:(?:路由|模型)：|(?:Route|Model):)[^\n]*(?:\n|$)/, '')
                 ?? stripInteraction(answer);
               break;
             }
@@ -8294,7 +8767,7 @@ ${previousReply.slice(0, 4000)}
             // the source material and re-labels the task) and every Q/A settled
             // earlier in this turn. It also forbids re-emitting a deliverable
             // this turn already produced.
-            newBubble(withAiTiming('⟳ 生成中…'));
+            newBubble(withAiTiming(pendingLabel));
             continuation =
               `${formatAnswerForPrompt(req, userAnswer, {
                 roundConclusion: extractLeadConclusion(
@@ -8365,7 +8838,9 @@ ${previousReply.slice(0, 4000)}
           // files this turn touched (it parses <<UGS_TOOL>> sentinels from the
           // persisted message text). Without this, the clean CLI reply replaces
           // the streamed text and every read/edited file vanishes from the list.
-          const finalProse = finalAnswer.trim() || '（模型没有返回内容）';
+          const finalProse =
+            finalAnswer.trim() ||
+            (isZhTurn ? '（模型没有返回内容）' : '(The model returned no content)');
           // The turn is finalizing now — any tool call whose sentinel never
           // got a matching done/error patch (background command the model
           // didn't wait on, CLI exited mid-stream, round budget exhausted)
@@ -8380,7 +8855,7 @@ ${previousReply.slice(0, 4000)}
           );
           ch.activeAssistantMessageId = undefined;
           setActive(
-            withAiTiming(routedBody(routeLine, finalBody)),
+            withAiTiming(routedBody(routeLine, finalBody, turnLocale)),
             true,
           );
           if (useCli && !replayFavoriteSimpleChat && nativeSession) {
@@ -8454,9 +8929,20 @@ ${previousReply.slice(0, 4000)}
               const partial = ch.messages.find((message) => message.id === activeId)?.text
                 .replace(/^⏱ [^\n]*(?:\n|$)/, '').trim();
               ch.activeAssistantMessageId = undefined;
-              setActive(withAiTiming(`${partial ? `${partial}\n\n` : ''}✗ 调用失败: ${msg}${isCliEmptyExitError(err) ? '\n执行状态未知，未自动重试；已保留现有过程。' : ''}`), true);
+              setActive(
+                withAiTiming(
+                  `${partial ? `${partial}\n\n` : ''}${isZhTurn ? '✗ 调用失败' : '✗ Call failed'}: ${msg}${
+                    isCliEmptyExitError(err)
+                      ? isZhTurn
+                        ? '\n执行状态未知，未自动重试；已保留现有过程。'
+                        : '\nExecution status is unknown; skipped automatic retry and kept existing progress.'
+                      : ''
+                  }`,
+                ),
+                true,
+              );
             }
-            else pushAssistant(withAiTiming(`✗ 调用失败: ${msg}`));
+            else pushAssistant(withAiTiming(`${isZhTurn ? '✗ 调用失败' : '✗ Call failed'}: ${msg}`));
             stampUsageOnMessage(activeId, usageBefore, explicitUsageDelta());
             persistAiMessages();
             if (aiEditActive(ch)) {
@@ -8577,7 +9063,11 @@ ${previousReply.slice(0, 4000)}
               if (delta.length === 0) break;
               const conc = Math.max(1, Math.min(delta.length, generationPlan.concurrency || delta.length));
               newBubble(
-                withAiTiming(`⟳ 多角度调研：并行展开 ${target} 个视角（并发 ${conc}）…`),
+                withAiTiming(
+                  isZhTurn
+                    ? `⟳ 多角度调研：并行展开 ${target} 个视角（并发 ${conc}）…`
+                    : `⟳ Multi-angle research: expanding ${target} angles in parallel (concurrency ${conc})…`,
+                ),
               );
               const batch = await runWithConcurrency(delta, conc, runLens);
               findings.push(...batch);
@@ -8605,7 +9095,9 @@ ${previousReply.slice(0, 4000)}
               convo = userContent;
               setActive(
                 withAiTiming(
-                  `✓ 多角度调研完成（${usable.length}/${ran} 个视角有结论），已并入生成上下文。`,
+                  isZhTurn
+                    ? `✓ 多角度调研完成（${usable.length}/${ran} 个视角有结论），已并入生成上下文。`
+                    : `✓ Multi-angle research complete (${usable.length}/${ran} angles yielded findings), merged into generation context.`,
                 ),
               );
             }
@@ -8621,11 +9113,17 @@ ${previousReply.slice(0, 4000)}
           newBubble(
             useCli
               ? speedLimitedGeneration
-                ? `⟳ 当前模型速度策略：${generationPlan.reason}，通过命令行单次生成…`
-                : `⟳ 通过命令行调用 ${gatewaySelection.adapter}…`
+                ? isZhTurn
+                  ? `⟳ 当前模型速度策略：${generationPlan.reason}，通过命令行单次生成…`
+                  : `⟳ Model speed policy (${generationPlan.reason}): running single CLI generation…`
+                : isZhTurn
+                  ? `⟳ 通过命令行调用 ${gatewaySelection.adapter}…`
+                  : `⟳ Calling ${gatewaySelection.adapter} via CLI…`
               : speedLimitedGeneration
-                ? `⟳ 当前模型速度策略：${generationPlan.reason}，单次生成…`
-              : '⟳ 生成中…',
+                ? isZhTurn
+                  ? `⟳ 当前模型速度策略：${generationPlan.reason}，单次生成…`
+                  : `⟳ Model speed policy (${generationPlan.reason}): running single generation…`
+                : pendingLabel,
           );
           const full = await callOnce(convo);
           // Parse an interaction whenever we haven't yet forced blueprint-only
@@ -8642,8 +9140,12 @@ ${previousReply.slice(0, 4000)}
               setActive(
                 withAiTiming(
                   allowClarification || sawInteraction
-                    ? `⚠ 澄清后模型仍未返回可写入的 workflow 蓝图，正在强制重试为 IRGraph（第 ${blueprintRetries}/${MAX_BLUEPRINT_RETRIES} 次）。`
-                    : `⚠ 模型未返回可写入的 workflow 蓝图，正在按严格 IRGraph 格式重试（第 ${blueprintRetries}/${MAX_BLUEPRINT_RETRIES} 次）。`,
+                    ? isZhTurn
+                      ? `⚠ 澄清后模型仍未返回可写入的 workflow 蓝图，正在强制重试为 IRGraph（第 ${blueprintRetries}/${MAX_BLUEPRINT_RETRIES} 次）。`
+                      : `⚠ Model still did not return a writable blueprint after clarification; retrying strict IRGraph format (${blueprintRetries}/${MAX_BLUEPRINT_RETRIES}).`
+                    : isZhTurn
+                      ? `⚠ 模型未返回可写入的 workflow 蓝图，正在按严格 IRGraph 格式重试（第 ${blueprintRetries}/${MAX_BLUEPRINT_RETRIES} 次）。`
+                      : `⚠ Model did not return a writable blueprint; retrying strict IRGraph format (${blueprintRetries}/${MAX_BLUEPRINT_RETRIES}).`,
                 ),
               );
               convo += strictBlueprintRetryAppendix(full);
@@ -8655,7 +9157,12 @@ ${previousReply.slice(0, 4000)}
           }
           // The AI is asking. Show its prose, render the widget, and wait.
           setActive(
-            withAiTiming(stripInteraction(full) || '（我有几个问题想先和你确认）'),
+            withAiTiming(
+              stripInteraction(full) ||
+                (isZhTurn
+                  ? '（我有几个问题想先和你确认）'
+                  : '(I have a few questions to clarify first)'),
+            ),
           );
           persistAiMessages();
           sawInteraction = true;
@@ -8675,15 +9182,20 @@ ${previousReply.slice(0, 4000)}
         if (!finalized) {
           newBubble(
             withAiTiming(
-              `⚠ 澄清轮数已达上限（${MAX_INTERACTION_ROUNDS}）。请根据以上对话再发送一次，让我据此生成/优化蓝图。`,
+              isZhTurn
+                ? `⚠ 澄清轮数已达上限（${MAX_INTERACTION_ROUNDS}）。请根据以上对话再发送一次，让我据此生成/优化蓝图。`
+                : `⚠ Reached clarification round limit (${MAX_INTERACTION_ROUNDS}). Send again based on the conversation above so I can generate/update the blueprint.`,
             ),
           );
           persistAiMessages();
         }
       } catch (err) {
         const msg = (err as Error)?.message ?? String(err);
-        if (activeId) setActive(withAiTiming(`✗ 调用失败: ${msg}`));
-        else pushAssistant(withAiTiming(`✗ 调用失败: ${msg}`));
+        if (activeId) {
+          setActive(withAiTiming(`${isZhTurn ? '✗ 调用失败' : '✗ Call failed'}: ${msg}`));
+        } else {
+          pushAssistant(withAiTiming(`${isZhTurn ? '✗ 调用失败' : '✗ Call failed'}: ${msg}`));
+        }
         persistAiMessages();
       } finally {
         // Stamp the whole turn's token usage onto the final assistant bubble so
@@ -9022,13 +9534,17 @@ setSessionNotificationClickHandler(({ workspaceId, sessionId }) => {
 /* Run execution helpers                                                      */
 /* -------------------------------------------------------------------------- */
 
-function formatRunWorkspaceSuffix(config: RunConfig): string {
+function formatRunWorkspaceSuffix(
+  config: RunConfig,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   const paths = uniqueWorkspaceHistory([
     config.cwd,
     ...(config.extraWorkspacePaths ?? []),
   ]);
   if (paths.length === 0) return '';
-  return ` · 工作区 ${paths[0]}${paths.length > 1 ? ` +${paths.length - 1}` : ''}`;
+  const prefix = locale === 'zh-CN' ? '工作区' : 'Workspace';
+  return ` · ${prefix} ${paths[0]}${paths.length > 1 ? ` +${paths.length - 1}` : ''}`;
 }
 
 
@@ -9057,14 +9573,21 @@ function invalidateChatRevisionSources(state: StoreState, tail: Message[]): void
   pruneAiEditSourcesForDeletion(state.activeWorkspaceId, state.activeSessionId, new Set(tail.map((message) => message.id)));
 }
 
-const CHAT_INTERRUPTED_NOTICE = '⏹ 会话已中断';
+const CHAT_INTERRUPTED_NOTICE_ZH = '⏹ 会话已中断';
+const CHAT_INTERRUPTED_NOTICE_EN = '⏹ Session interrupted';
+
+function chatInterruptedNotice(locale: Locale = DEFAULT_LOCALE): string {
+  return locale === 'zh-CN' ? CHAT_INTERRUPTED_NOTICE_ZH : CHAT_INTERRUPTED_NOTICE_EN;
+}
 
 function isChatInterruptedNotice(message: Message): boolean {
   const text = message.text.trimStart();
   return (
     message.role === 'assistant' &&
-    (text.startsWith(CHAT_INTERRUPTED_NOTICE) ||
-      text.startsWith('⚡ 已插话打断当前回复'))
+    (text.startsWith(CHAT_INTERRUPTED_NOTICE_ZH) ||
+      text.startsWith(CHAT_INTERRUPTED_NOTICE_EN) ||
+      text.startsWith('⚡ 已插话打断当前回复') ||
+      text.startsWith('⚡ Interrupted current reply'))
   );
 }
 
@@ -9723,7 +10246,11 @@ function stopActiveChat(): void {
   if (channels.length === 0) return;
 
   const stoppedAt = Date.now();
-  const stoppedText = `${CHAT_INTERRUPTED_NOTICE} · ${formatClock(stoppedAt)}。`;
+  const locale = state.locale ?? DEFAULT_LOCALE;
+  const stoppedText =
+    locale === 'zh-CN'
+      ? `${chatInterruptedNotice(locale)} · ${formatClock(stoppedAt)}。`
+      : `${chatInterruptedNotice(locale)} · ${formatClock(stoppedAt)}.`;
   let replacedPlaceholder = false;
   for (const ch of channels) {
     streamPublications.flush(ch);
@@ -10501,7 +11028,8 @@ export async function flushChatPersistenceForQuit(): Promise<void> {
     await historyStore.flush();
     quitPersistenceDepth += 1;
     ownsDepth = true;
-    abortAllActiveRuns('退出前保存');
+    const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
+    abortAllActiveRuns(isZh ? '退出前保存' : 'Saved before exit');
     cancelMemoryReviews();
     const stoppedAt = Date.now();
     for (const ch of [...activeAiEdits.values()]) {
@@ -10656,7 +11184,7 @@ export function newerMessage(base: Message, update: Message): Message {
   // and its later snapshot. Only resolve the obvious placeholder case; an
   // equal-time substantive disk result remains authoritative.
   const pending = (message: Message) => message.role === 'assistant' &&
-    /^⟳\s*生成中[.…]*$/u.test(stripCliProgressMarkers(transcriptText(message)).trim());
+    /^⟳\s*(?:生成中|Generating)[.…]*$/u.test(stripCliProgressMarkers(transcriptText(message)).trim());
   const hasContent = !!transcriptText(update) || extractToolSentinels(update.text).patches.some(isPersistentToolPatch);
   return pending(base) && !pending(update) && hasContent ? update : base;
 }
@@ -11013,9 +11541,12 @@ function abortAllActiveRuns(reason: string): void {
         ? { ...m, text: finalizeToolSentinelsForPersistence(m.text) }
         : m,
     );
+    const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
     pushRunLog(
       ch,
-      `⏹ 运行已中止（${reason}）· ${formatClock(stoppedAt)}`,
+      isZh
+        ? `⏹ 运行已中止（${reason}）· ${formatClock(stoppedAt)}`
+        : `⏹ Run aborted (${reason}) · ${formatClock(stoppedAt)}`,
       'assistant',
     );
     channelCommit(ch, 'interrupted', true);
@@ -11030,7 +11561,8 @@ function abortAllActiveRuns(reason: string): void {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
-    abortAllActiveRuns('页面卸载');
+    const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
+    abortAllActiveRuns(isZh ? '页面卸载' : 'Page unloaded');
   });
 }
 
@@ -11164,6 +11696,20 @@ function authorizedGenKinds(composer: ComposerSettings): GenKind[] {
 // the session then looked "stopped". This wrapper therefore (1) settles at most
 // once, (2) converts a synchronous throw into a failure result, and (3) carries
 // a long-stop timeout so a wedged generation can never park the turn forever.
+const ENGLISH_GEN_KIND_LABEL: Record<GenKind, string> = {
+  image: 'Image',
+  music: 'Music',
+  video: 'Video',
+  sprite: 'Sprite',
+  speech: 'Speech',
+  threeD: '3D Model',
+  animation: 'Animation',
+};
+
+function localizedGenKindLabel(kind: GenKind, locale: Locale = DEFAULT_LOCALE): string {
+  return locale === 'zh-CN' ? genKindLabel(kind) : ENGLISH_GEN_KIND_LABEL[kind];
+}
+
 function runGenRequest(
   actions: {
     generateImagePrompt: (text: string, options?: { onSettled?: OnGenerationSettled; background?: boolean; sessionKey?: WorkflowSessionKey; baseMessages?: Message[] }) => void;
@@ -11177,7 +11723,9 @@ function runGenRequest(
   req: GenRequest,
   sessionKey: WorkflowSessionKey,
   baseMessages: Message[],
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<GenerationTurnResult> {
+  const isZh = locale === 'zh-CN';
   return new Promise<GenerationTurnResult>((resolve) => {
     let settled = false;
     const finish = (result: GenerationTurnResult) => {
@@ -11191,7 +11739,9 @@ function runGenRequest(
     const watchdog = setTimeout(() => {
       finish({
         ok: false,
-        error: `生成超时（超过 ${GENERATION_TURN_TIMEOUT_MINUTES} 分钟未完成），已放弃等待。`,
+        error: isZh
+          ? `生成超时（超过 ${GENERATION_TURN_TIMEOUT_MINUTES} 分钟未完成），已放弃等待。`
+          : `Generation timed out after ${GENERATION_TURN_TIMEOUT_MINUTES} minutes; stopped waiting.`,
       });
     }, GENERATION_TURN_TIMEOUT_MS);
     const opts: { onSettled: OnGenerationSettled; background: true; sessionKey: WorkflowSessionKey; baseMessages: Message[] } = {
@@ -11224,7 +11774,12 @@ function runGenRequest(
           actions.generateAnimationPrompt(req.prompt, opts);
           break;
         default:
-          finish({ ok: false, error: `未知的素材类型：${String(req.kind)}` });
+          finish({
+            ok: false,
+            error: isZh
+              ? `未知的素材类型：${String(req.kind)}`
+              : `Unknown asset type: ${String(req.kind)}`,
+          });
       }
     } catch (err) {
       finish({ ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -11234,18 +11789,30 @@ function runGenRequest(
 
 // Format one settled generation into the continuation line fed back to the
 // model so it knows where the asset landed (or why it failed).
-function formatGenResult(index: number, req: GenRequest, result: GenerationTurnResult): string {
-  const label = genKindLabel(req.kind);
+function formatGenResult(
+  index: number,
+  req: GenRequest,
+  result: GenerationTurnResult,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const isZh = locale === 'zh-CN';
+  const label = localizedGenKindLabel(req.kind, locale);
   if (!result.ok) {
-    return `第 ${index + 1} 个（${label}）生成失败：${result.error ?? '未知错误'}`;
+    return isZh
+      ? `第 ${index + 1} 个（${label}）生成失败：${result.error ?? '未知错误'}`
+      : `#${index + 1} (${label}) generation failed: ${result.error ?? 'Unknown error'}`;
   }
   const paths = (result.locations ?? [])
     .map((loc) => loc.localPath ?? loc.remoteUrl ?? loc.title)
     .filter(Boolean);
   if (paths.length === 0) {
-    return `第 ${index + 1} 个（${label}）已生成，但未取得可用路径。`;
+    return isZh
+      ? `第 ${index + 1} 个（${label}）已生成，但未取得可用路径。`
+      : `#${index + 1} (${label}) generated, but no usable path was returned.`;
   }
-  return `第 ${index + 1} 个（${label}）已生成：${paths.join('、')}`;
+  return isZh
+    ? `第 ${index + 1} 个（${label}）已生成：${paths.join('、')}`
+    : `#${index + 1} (${label}) generated: ${paths.join(', ')}`;
 }
 
 type RouteDisplay = Pick<
@@ -11281,13 +11848,22 @@ function visibleRouteName(route: RouteDisplay, model: string): string {
   return fallback || compactRoutePart(route.channelName);
 }
 
-export function gatewayRouteLine(route: RouteDisplay | null | undefined): string {
+export function gatewayRouteLine(
+  route: RouteDisplay | null | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   if (!route) return '';
+  const isZh = locale === 'zh-CN';
   const model = compactRoutePart(route.model) || compactRoutePart(route.modelClass);
   const routeText = visibleRouteName(route, model);
-  if (routeText && model) return `⚙ 路由：${routeText} · 模型：${model}`;
-  if (routeText) return `⚙ 路由：${routeText}`;
-  return model ? `⚙ 模型：${model}` : '';
+  if (isZh) {
+    if (routeText && model) return `⚙ 路由：${routeText} · 模型：${model}`;
+    if (routeText) return `⚙ 路由：${routeText}`;
+    return model ? `⚙ 模型：${model}` : '';
+  }
+  if (routeText && model) return `⚙ Route: ${routeText} · Model: ${model}`;
+  if (routeText) return `⚙ Route: ${routeText}`;
+  return model ? `⚙ Model: ${model}` : '';
 }
 
 export function gatewayRouteHeader(route: RouteDisplay | null | undefined): string {
@@ -11297,8 +11873,16 @@ export function gatewayRouteHeader(route: RouteDisplay | null | undefined): stri
   return [routeText, model].filter(Boolean).join(' · ');
 }
 
-function routedBody(routeLine: string, body: string): string {
-  const text = body.trim() ? body : '⟳ 生成中…';
+function routedBody(
+  routeLine: string,
+  body: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const text = body.trim()
+    ? body
+    : locale === 'zh-CN'
+      ? '⟳ 生成中…'
+      : '⟳ Generating…';
   return routeLine ? `${routeLine}\n${text}` : text;
 }
 
@@ -11306,6 +11890,7 @@ function finalChatBodyWithStreamedTools(
   finalProse: string,
   latestLive: string,
   fallbackSentinels: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
   const finalWithXmlTools = legacyXmlToolsToSentinels(finalProse, {
     streamingTail: true,
@@ -11315,7 +11900,8 @@ function finalChatBodyWithStreamedTools(
     : [];
   const finalCleanProse =
     finalXmlPatches.length > 0
-      ? extractToolSentinels(finalWithXmlTools).text.trim() || '（模型没有返回内容）'
+      ? extractToolSentinels(finalWithXmlTools).text.trim() ||
+        (locale === 'zh-CN' ? '（模型没有返回内容）' : '(The model returned no content)')
       : finalProse;
   const allFallbackSentinels =
     fallbackSentinels + finalXmlPatches.map(encodeToolPatch).join('');
@@ -11497,7 +12083,7 @@ function transcriptText(message: Message): string {
       : message.text;
   text = text
     .replace(/^⏱ [^\n]*(?:\n|$)/, '')
-    .replace(/^⚙ (?:路由|模型)：[^\n]*(?:\n|$)/, '')
+    .replace(/^⚙ (?:(?:路由|模型)：|(?:Route|Model):)[^\n]*(?:\n|$)/, '')
     .trim();
   return text;
 }
@@ -11664,7 +12250,7 @@ export function appendPreviousRoundContext(
     : { text: roundBody, patches: [] as ToolEventPatch[] };
   const cleaned = stripReasoningTags(split.text)
     .replace(/^⏱ [^\n]*(?:\n|$)/, '')
-    .replace(/^⚙ (?:路由|模型)：[^\n]*(?:\n|$)/, '')
+    .replace(/^⚙ (?:(?:路由|模型)：|(?:Route|Model):)[^\n]*(?:\n|$)/, '')
     .trim();
   const toolDigest = summarizeRoundToolPatches(
     split.patches,
@@ -11977,8 +12563,14 @@ function startWorkflowRun(resume: boolean): void {
   const adapter = gatewaySelection.adapter;
   const runStartedAt = Date.now();
   const resumeFromNodeId = resume ? findResumeNodeId(state) : null;
+  const runLocale = state.locale ?? DEFAULT_LOCALE;
+  const isZhRun = runLocale === 'zh-CN';
   if (resume && !resumeFromNodeId) {
-    pushRunLog(null, '没有可继续的失败节点。', 'system');
+    pushRunLog(
+      null,
+      isZhRun ? '没有可继续的失败节点。' : 'No failed node to resume from.',
+      'system',
+    );
     return;
   }
 
@@ -12043,14 +12635,24 @@ function startWorkflowRun(resume: boolean): void {
     lastRunFailedNodeId: null,
   });
 
-  const action = resume ? '继续工作流' : '运行工作流';
+  const action = isZhRun
+    ? resume
+      ? '继续工作流'
+      : '运行工作流'
+    : resume
+      ? 'Resume workflow'
+      : 'Run workflow';
   const from = resumeNode
-    ? ` · 从 "${resumeNode.label ?? resumeNode.type}" 继续`
+    ? isZhRun
+      ? ` · 从 "${resumeNode.label ?? resumeNode.type}" 继续`
+      : ` · Resuming from "${resumeNode.label ?? resumeNode.type}"`
     : '';
   const runMsg: Message = {
     id: shortId('m'),
     role: 'system',
-    text: `▶ ${action} "${name}"${from} · 开始 ${formatClock(runStartedAt)} · 运行时 ${adapter} · 模型 ${gatewaySelection.modelClass} · 权限 ${ch.config.permission}${formatRunWorkspaceSuffix(ch.config)}`,
+    text: isZhRun
+      ? `▶ ${action} "${name}"${from} · 开始 ${formatClock(runStartedAt)} · 运行时 ${adapter} · 模型 ${gatewaySelection.modelClass} · 权限 ${ch.config.permission}${formatRunWorkspaceSuffix(ch.config, runLocale)}`
+      : `▶ ${action} "${name}"${from} · Started ${formatClock(runStartedAt)} · Runtime ${adapter} · Model ${gatewaySelection.modelClass} · Permission ${ch.config.permission}${formatRunWorkspaceSuffix(ch.config, runLocale)}`,
     createdAt: runStartedAt,
   };
   ch.messages = [...ch.messages, runMsg];
@@ -12097,11 +12699,12 @@ function stopWorkflowRun(): void {
     .filter(([, status]) => status === 'running')
     .map(([nodeId]) => nodeId);
   const interruptedNodeId = runningNodeIds[0] ?? null;
+  const isZh = (state.locale ?? DEFAULT_LOCALE) === 'zh-CN';
   const stoppedAt = Date.now();
   const runError = interruptedNodeId
     ? {
         code: 'interrupted',
-        message: '用户手动中断运行。',
+        message: isZh ? '用户手动中断运行。' : 'Run interrupted by user.',
         nodeId: interruptedNodeId,
         occurredAt: stoppedAt,
       }
@@ -12131,8 +12734,12 @@ function stopWorkflowRun(): void {
   pushRunLog(
     ch,
     interruptedNodeId
-      ? `⏹ 运行已中断 · ${formatClock(stoppedAt)} · 可从当前节点继续。`
-      : `⏹ 运行已中断 · ${formatClock(stoppedAt)}。`,
+      ? isZh
+        ? `⏹ 运行已中断 · ${formatClock(stoppedAt)} · 可从当前节点继续。`
+        : `⏹ Run interrupted · ${formatClock(stoppedAt)} · You can resume from this node.`
+      : isZh
+        ? `⏹ 运行已中断 · ${formatClock(stoppedAt)}。`
+        : `⏹ Run interrupted · ${formatClock(stoppedAt)}.`,
     'assistant',
   );
   channelCommit(ch, 'interrupted', true);
@@ -12374,10 +12981,15 @@ function createStreamMessage(
   const id = shortId('m');
   const startedAt = Date.now();
   let currentText = header;
+  const isZh = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
   const decorate = (text: string, endedAt?: number, failed = false) => {
     const prefix = endedAt
-      ? `⏱ ${formatClock(startedAt)} → ${formatClock(endedAt)} · 耗时 ${formatDuration(endedAt - startedAt)}${failed ? ' · 失败' : ''}`
-      : `⏱ 开始 ${formatClock(startedAt)}`;
+      ? `⏱ ${formatClock(startedAt)} → ${formatClock(endedAt)} · ${
+          isZh ? '耗时' : 'Elapsed'
+        } ${formatDuration(endedAt - startedAt)}${
+          failed ? (isZh ? ' · 失败' : ' · Failed') : ''
+        }`
+      : `⏱ ${isZh ? '开始' : 'Started'} ${formatClock(startedAt)}`;
     return `${prefix}\n${text}`;
   };
   const replace = (text: string, persist = false, endedAt?: number, failed = false) => {
@@ -12647,7 +13259,13 @@ export async function executeViaCliInterpreter(
         adapter,
         occurredAt: Date.now(),
       };
-      pushRunLog(ch, `✗ CLI 配置不可用: ${message}`, 'assistant');
+      pushRunLog(
+        ch,
+        (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN'
+          ? `✗ CLI 配置不可用: ${message}`
+          : `✗ CLI configuration unavailable: ${message}`,
+        'assistant',
+      );
       channelCommit(ch, 'error', true);
       if (runViewActive(ch)) useStore.getState().setMode('design');
       finishRun(ch);
@@ -12704,15 +13322,24 @@ export async function executeViaCliInterpreter(
     if (runActive(ch)) {
       const runFinishedAt = Date.now();
       const errored = !result.success;
+      const isZhFinish = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
       pushRunLog(
         ch,
         errored
-          ? `✗ 运行中断 · 完成 ${formatClock(runFinishedAt)} · 总耗时 ${formatDuration(
-              runFinishedAt - runStartedAt,
-            )}`
-          : `✓ 运行完成 · 完成 ${formatClock(runFinishedAt)} · 总耗时 ${formatDuration(
-              runFinishedAt - runStartedAt,
-            )}`,
+          ? isZhFinish
+            ? `✗ 运行中断 · 完成 ${formatClock(runFinishedAt)} · 总耗时 ${formatDuration(
+                runFinishedAt - runStartedAt,
+              )}`
+            : `✗ Run interrupted · Finished ${formatClock(runFinishedAt)} · Total elapsed ${formatDuration(
+                runFinishedAt - runStartedAt,
+              )}`
+          : isZhFinish
+            ? `✓ 运行完成 · 完成 ${formatClock(runFinishedAt)} · 总耗时 ${formatDuration(
+                runFinishedAt - runStartedAt,
+              )}`
+            : `✓ Run complete · Finished ${formatClock(runFinishedAt)} · Total elapsed ${formatDuration(
+                runFinishedAt - runStartedAt,
+              )}`,
         'assistant',
       );
       if (errored && result.error) ch.error = result.error;
@@ -12738,7 +13365,9 @@ export async function executeViaCliInterpreter(
       };
       pushRunLog(
         ch,
-        `✗ 运行意外中止: ${message} · ${formatClock(Date.now())}`,
+        (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN'
+          ? `✗ 运行意外中止: ${message} · ${formatClock(Date.now())}`
+          : `✗ Run aborted unexpectedly: ${message} · ${formatClock(Date.now())}`,
         'assistant',
       );
       channelCommit(ch, 'interrupted', true);
@@ -12799,18 +13428,24 @@ async function executeViaSimulator(
       await delay(stepDelay);
       if (!stillRunning(ch)) return;
 
+      const isZhSim = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
       ch.runOutputs = {
         ...ch.runOutputs,
-        [node.id]: `模拟完成: ${node.label ?? node.type}`,
+        [node.id]: isZhSim
+          ? `模拟完成: ${node.label ?? node.type}`
+          : `Simulated complete: ${node.label ?? node.type}`,
       };
       ch.failedNodeId = null;
       markRunNode(ch, node.id, 'success');
     }
 
     if (runActive(ch)) {
+      const isZhSimDone = (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN';
       pushRunLog(
         ch,
-        `✓ 模拟运行完成 · ${order.length} 个节点（浏览器无命令行，未真正执行）`,
+        isZhSimDone
+          ? `✓ 模拟运行完成 · ${order.length} 个节点（浏览器无命令行，未真正执行）`
+          : `✓ Simulation complete · ${order.length} nodes (no CLI available in browser; not executed)`,
         'assistant',
       );
       channelCommit(ch, 'success', true);
@@ -12822,7 +13457,9 @@ async function executeViaSimulator(
       const message = err instanceof Error ? err.message : String(err);
       pushRunLog(
         ch,
-        `✗ 模拟运行意外中止: ${message} · ${formatClock(Date.now())}`,
+        (useStore.getState().locale ?? DEFAULT_LOCALE) === 'zh-CN'
+          ? `✗ 模拟运行意外中止: ${message} · ${formatClock(Date.now())}`
+          : `✗ Simulation aborted unexpectedly: ${message} · ${formatClock(Date.now())}`,
         'assistant',
       );
       channelCommit(ch, 'interrupted', true);

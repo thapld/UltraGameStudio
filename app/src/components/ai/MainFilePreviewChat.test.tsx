@@ -75,7 +75,7 @@ it('大预览的聊天贴在右侧，随文件切换并保留各自对话', asyn
   const opened = vi.fn();
   window.addEventListener('ugs:temporary-chat-open', opened);
   try {
-    await click('[aria-label="针对当前文件随手聊"]');
+    await click('[aria-label="Quick Chat about this file"]');
     expect(opened).not.toHaveBeenCalled();
     const first = host.querySelector<HTMLIFrameElement>('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat iframe')!;
     expect(first).toBeTruthy();
@@ -101,17 +101,17 @@ it('大预览的聊天贴在右侧，随文件切换并保留各自对话', asyn
       messages: [{ role: 'user', content: '第一份文件的问题' }, { role: 'assistant', content: '收到' }, { role: 'user', content: '继续第一份' }],
     }) }));
 
-    await click('[aria-label="关闭文件随手聊"]');
+    await click('[aria-label="Close file Quick Chat"]');
     expect(first.closest('.ugs-preview-chat')?.hasAttribute('hidden')).toBe(true);
-    await click('[aria-label="针对当前文件随手聊"]');
+    await click('[aria-label="Quick Chat about this file"]');
     expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat iframe')).toBe(first);
     expect(first.closest('.ugs-preview-chat')?.hasAttribute('hidden')).toBe(false);
 
-    await click('[aria-label="会话信息流"]');
+    await click('[aria-label="Session messages"]');
     expect(host.querySelector('.ugs-main-file-preview')?.hasAttribute('hidden')).toBe(true);
     await click('[role="tab"][title="E:/Game/one.md"]');
     expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat iframe')).toBe(first);
-    await click('[aria-label="关闭预览：one.md"]');
+    await click('[aria-label="Close preview: one.md"]');
     expect(first.isConnected).toBe(false);
   } finally {
     window.removeEventListener('ugs:temporary-chat-open', opened);
@@ -119,9 +119,9 @@ it('大预览的聊天贴在右侧，随文件切换并保留各自对话', asyn
 });
 
 it('关闭所有文件后重新预览，聊天面板默认收起', async () => {
-  await click('[aria-label="针对当前文件随手聊"]');
-  await click('[aria-label="关闭预览：one.md"]');
-  await click('[aria-label="关闭预览：two.md"]');
+  await click('[aria-label="Quick Chat about this file"]');
+  await click('[aria-label="Close preview: one.md"]');
+  await click('[aria-label="Close preview: two.md"]');
   await act(async () => useFilePreviewTabs.getState().open({
     ref: { path: 'three.md', basename: 'three.md' }, cwd: 'E:/Game', previewFile,
     diffEnabled: false, canOpenExternally: false,
@@ -130,9 +130,9 @@ it('关闭所有文件后重新预览，聊天面板默认收起', async () => {
 });
 
 it('拖动边框按实际宽度调整，限制范围并在切换与重新打开后恢复', async () => {
-  await click('[aria-label="针对当前文件随手聊"]');
+  await click('[aria-label="Quick Chat about this file"]');
   const chat = host.querySelector<HTMLElement>('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat')!;
-  const handle = chat.querySelector<HTMLElement>('[aria-label="拖动调整随手聊宽度"]')!;
+  const handle = chat.querySelector<HTMLElement>('[aria-label="Drag to resize Quick Chat width"]')!;
   const capture = vi.fn();
   handle.setPointerCapture = capture;
   vi.spyOn(chat, 'getBoundingClientRect').mockReturnValue({ width: 360 } as DOMRect);
@@ -161,8 +161,8 @@ it('拖动边框按实际宽度调整，限制范围并在切换与重新打开�
 
   await click('[role="tab"][title="E:/Game/two.md"]');
   expect(host.querySelector<HTMLElement>('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat')?.style.getPropertyValue('--ugs-preview-chat-width')).toBe('510px');
-  await click('[aria-label="关闭文件随手聊"]');
-  await click('[aria-label="针对当前文件随手聊"]');
+  await click('[aria-label="Close file Quick Chat"]');
+  await click('[aria-label="Quick Chat about this file"]');
   expect(host.querySelector<HTMLElement>('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat')?.style.getPropertyValue('--ugs-preview-chat-width')).toBe('510px');
   await act(async () => root.render(null));
   await act(async () => root.render(<MainFilePreview />));
@@ -170,9 +170,9 @@ it('拖动边框按实际宽度调整，限制范围并在切换与重新打开�
 });
 
 it('窄预览区保留文件空间，并在拖拽取消后停止响应', async () => {
-  await click('[aria-label="针对当前文件随手聊"]');
+  await click('[aria-label="Quick Chat about this file"]');
   const chat = host.querySelector<HTMLElement>('.ugs-main-file-preview-content:not([hidden]) .ugs-preview-chat')!;
-  const handle = chat.querySelector<HTMLElement>('[aria-label="拖动调整随手聊宽度"]')!;
+  const handle = chat.querySelector<HTMLElement>('[aria-label="Drag to resize Quick Chat width"]')!;
   handle.setPointerCapture = vi.fn();
   vi.spyOn(chat, 'getBoundingClientRect').mockReturnValue({ width: 210 } as DOMRect);
   vi.spyOn(chat.parentElement!, 'getBoundingClientRect').mockReturnValue({ width: 500 } as DOMRect);
@@ -197,19 +197,19 @@ it('关闭文件标签再打开后恢复该文件的多个会话', async () => {
     ref: { path: 'persist-one.md', basename: 'persist-one.md' }, cwd: 'E:/Game', previewFile,
     diffEnabled: false, canOpenExternally: false,
   }));
-  await click('[aria-label="针对当前文件随手聊"]');
-  const frame = host.querySelector<HTMLIFrameElement>('.ugs-main-file-preview-content:not([hidden]) iframe[title^="文件随手聊"]')!;
+  await click('[aria-label="Quick Chat about this file"]');
+  const frame = host.querySelector<HTMLIFrameElement>('.ugs-main-file-preview-content:not([hidden]) iframe[title^="File Quick Chat"]')!;
   await send(frame, '持久会话一');
   await act(async () => window.dispatchEvent(new MessageEvent('message', {
     source: frame.contentWindow, data: { scope: 'ugs-temporary-chat', type: 'new-session' },
   })));
   await send(frame, '持久会话二');
-  await click('[aria-label="关闭预览：persist-one.md"]');
+  await click('[aria-label="Close preview: persist-one.md"]');
   await act(async () => useFilePreviewTabs.getState().open({
     ref: { path: 'persist-one.md', basename: 'persist-one.md' }, cwd: 'E:/Game', previewFile,
     diffEnabled: false, canOpenExternally: false,
   }));
-  const reopened = host.querySelector<HTMLIFrameElement>('.ugs-main-file-preview-content:not([hidden]) iframe[title^="文件随手聊"]')!;
+  const reopened = host.querySelector<HTMLIFrameElement>('.ugs-main-file-preview-content:not([hidden]) iframe[title^="File Quick Chat"]')!;
   expect(reopened).not.toBe(frame);
   await send(reopened, '继续第二会话');
   expect(native.invoke).toHaveBeenCalledWith('temporary_chat_start', expect.objectContaining({ request: expect.objectContaining({

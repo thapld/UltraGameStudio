@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Gauge, RefreshCw, Wallet } from 'lucide-react';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { providerUsage, type ProviderUsageBalance, type ProviderUsageBucket, type ProviderUsageEntry } from '@/lib/providerUsage';
 import { GEMINI_GOOGLE_ACCOUNT_MODEL_CACHE_KEY, getCachedModels } from '@/lib/modelLists';
 import { GOOGLE_ACCOUNT_SWITCH_EVENT, strongestClaudeBaseModel } from '@/lib/agyModelCatalog';
@@ -154,7 +154,7 @@ function EntryCard({ entry, zh }: { entry: ProviderUsageEntry; zh: boolean }) {
   );
 }
 
-export default function ProviderUsage({ locale = 'zh-CN' }: { locale?: Locale }) {
+export default function ProviderUsage({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
   const zh = locale === 'zh-CN';
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();

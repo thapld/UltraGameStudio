@@ -1,5 +1,14 @@
+import { loadLocale } from '../composerStorage';
+import type { Locale } from '../i18n';
 import type { ProjectMcpServerConfig } from '../projectSettings';
 import type { ToolCatalogCapabilities, ToolCatalogCoverage, ToolCatalogScope, ToolCatalogSnapshot, ToolDescriptor } from './types';
+
+function activeLocale(): Locale {
+  if (typeof document !== 'undefined' && document.documentElement.lang === 'zh-CN') {
+    return 'zh-CN';
+  }
+  return loadLocale();
+}
 
 export function catalogScope(workspaceId: string | null, sessionId: string | null, selection: {
   adapter: string; providerId?: string; channelId?: string; modelOverride?: string; modelClass?: string;
@@ -16,16 +25,34 @@ export function toolId(providerId: string, serverId: string | undefined, name: s
   return JSON.stringify([providerId, serverId ?? '', name]);
 }
 
-export function describeCapabilities(agentId: string): ToolCatalogCapabilities {
+export function describeCapabilities(
+  agentId: string,
+  locale: Locale = activeLocale(),
+): ToolCatalogCapabilities {
+  const isZh = locale === 'zh-CN';
   const claude = ['claude', 'claude-code'].includes(agentId);
   const codex = agentId === 'codex';
   return { sessionNames: claude, mcpMetadata: codex, schema: codex, policy: false, reload: false,
-    reason: claude ? '会话启动事件提供工具名称；参数、暴露方式和逐工具权限由 Agent 管理。'
-      : codex ? 'App Server 提供当前线程 MCP 元数据；内置工具没有完整枚举接口。'
-        : '当前通道未提供完整目录；仅显示真实调用证据。直连文本通道没有工具执行循环。' };
+    reason: claude
+      ? isZh
+        ? '会话启动事件提供工具名称；参数、暴露方式和逐工具权限由 Agent 管理。'
+        : 'Session start events provide tool names; parameters, exposure, and per-tool permissions are managed by the agent.'
+      : codex
+        ? isZh
+          ? 'App Server 提供当前线程 MCP 元数据；内置工具没有完整枚举接口。'
+          : 'App Server provides current-thread MCP metadata; built-in tools have no full enumeration API.'
+        : isZh
+          ? '当前通道未提供完整目录；仅显示真实调用证据。直连文本通道没有工具执行循环。'
+          : 'The current channel does not expose a full catalog; only observed invocation evidence is shown. Direct text channels have no tool execution loop.' };
 }
 
-export function projectCatalog(scope: ToolCatalogScope, servers: ProjectMcpServerConfig[], enabled: boolean): ToolCatalogSnapshot {
+export function projectCatalog(
+  scope: ToolCatalogScope,
+  servers: ProjectMcpServerConfig[],
+  enabled: boolean,
+  locale: Locale = activeLocale(),
+): ToolCatalogSnapshot {
+  const isZh = locale === 'zh-CN';
   const tools: ToolDescriptor[] = [];
   const coverage: ToolCatalogCoverage[] = [];
   let updatedAtMs = 0;
@@ -33,13 +60,19 @@ export function projectCatalog(scope: ToolCatalogScope, servers: ProjectMcpServe
     const probe = server.lastProbe;
     updatedAtMs = Math.max(updatedAtMs, probe?.checkedAtMs ?? 0);
     coverage.push({ source: server.id, level: probe?.catalogCoverage ?? 'unknown', reason:
-      probe?.message ?? '尚未主动探测；项目配置不证明当前 Agent 已加载。' });
+      probe?.message ??
+      (isZh
+        ? '尚未主动探测；项目配置不证明当前 Agent 已加载。'
+        : 'Not actively probed yet; project configuration does not prove the current agent loaded it.') });
     for (const tool of probe?.tools ?? []) {
       tools.push({ toolId: toolId('project', server.id, tool.name), originalName: tool.name,
         providerId: 'project', serverId: server.id, origin: 'mcp', owner: 'ugs-probe',
         description: tool.description, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, metadata: tool,
         discovery: 'cached', selected: enabled && server.enabled ? 'yes' : 'no', exposure: 'unknown',
-        connection: 'unknown', permission: 'unknown', evidence: '项目主动探测 tools/list；不代表会话有效清单',
+        connection: 'unknown', permission: 'unknown',
+        evidence: isZh
+          ? '项目主动探测 tools/list；不代表会话有效清单'
+          : 'Active project tools/list probe; does not represent the active session toolset',
         lastSeenAtMs: probe!.checkedAtMs });
     }
   }

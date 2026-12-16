@@ -101,6 +101,7 @@ import {
 import LocalModelSetupDialog from "@/components/LocalModelSetupDialog";
 import {
   DEFAULT_IMAGE_GENERATION_SETTINGS,
+  imageProviderDisplayLabel,
   imageProviders,
   imageProviderModel,
   imageProviderReady,
@@ -171,6 +172,7 @@ import {
 } from "@/lib/thinkingLevels";
 import { fastModeIsOn, fastModeWire, toggleFastModeModel } from "@/lib/fastMode";
 import {
+  DEFAULT_LOCALE,
   LANGUAGE_SELECT_OPTIONS,
   localizeSelectOption,
   t,
@@ -549,9 +551,9 @@ function timelineMarkerTop(index: number, total: number): number {
   return 6 + (index / (total - 1)) * 88;
 }
 
-function summarizeTimelineText(text: string): string {
+function summarizeTimelineText(text: string, isZh: boolean): string {
   const compact = text.replace(/\s+/g, " ").trim();
-  if (!compact) return "空段落";
+  if (!compact) return isZh ? "空段落" : "Empty message";
   if (compact.length <= TIMELINE_SUMMARY_LIMIT) return compact;
   return compact.slice(0, TIMELINE_SUMMARY_LIMIT - 3).trimEnd() + "...";
 }
@@ -1319,9 +1321,12 @@ function modelStrategyLabelKey(strategy: string | undefined) {
   }
 }
 
-const BLUEPRINT_MODE_INSTALL_PROMPT =
+const BLUEPRINT_MODE_INSTALL_PROMPT_ZH =
   "当前 UE 项目未安装 BlueprintMode 插件。是否现在安装？";
-const BLUEPRINT_MODE_INSTALL_LABEL = "安装 BlueprintMode 插件";
+const BLUEPRINT_MODE_INSTALL_PROMPT_EN =
+  "The BlueprintMode plugin is not installed in this UE project. Install it now?";
+const BLUEPRINT_MODE_INSTALL_LABEL_ZH = "安装 BlueprintMode 插件";
+const BLUEPRINT_MODE_INSTALL_LABEL_EN = "Install BlueprintMode plugin";
 
 interface BlueprintModeStartPayload {
   modeArgs: string | null;
@@ -1543,7 +1548,8 @@ export default function AIDock({
   const draft = useStore((s) => s.composerDraft);
   const generationMode = composerGenerationMode(composer);
   const composerFocusVersion = useStore((s) => s.composerFocusVersion);
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
+  const isZh = locale === "zh-CN";
   const [shortcutSettings, setShortcutSettingsState] =
     useState(loadShortcutSettings);
   const gameExpertSettings = useStore((s) => s.gameExpertSettings);
@@ -2033,11 +2039,11 @@ export default function AIDock({
   const timelineMarkers = useMemo(() => {
     return presentationTopics.map((message, topicIndex) => ({
       id: message.id,
-      label: summarizeTimelineText(message.text),
+      label: summarizeTimelineText(message.text, isZh),
       number: topicIndex + 1,
       position: timelineMarkerTop(topicIndex, presentationTopics.length),
     }));
-  }, [presentationTopics]);
+  }, [isZh, presentationTopics]);
   // Remote workspaces use the remote project's catalog (synced + cached); local
   // workspaces use the desktop backend scan. Either way buildSlashSuggestions
   // folds in the app-only static commands, so the only difference is whether the
@@ -2501,7 +2507,7 @@ export default function AIDock({
         .map((provider) => ({
           id: provider.id,
           label:
-            provider.label +
+            imageProviderDisplayLabel(provider, locale, imageSettings) +
             (imageProviderReady(provider.id, imageSettings) ? "" : " ⚠"),
           hint: t(
             locale,
@@ -3840,11 +3846,12 @@ export default function AIDock({
 
   const requestBlueprintModeInstall = useCallback(
     (rootPath: string, modeArgs: string | null, prompt: string) => {
-      appendChatNote(BLUEPRINT_MODE_INSTALL_PROMPT, "assistant", {
+      const promptText = isZh ? BLUEPRINT_MODE_INSTALL_PROMPT_ZH : BLUEPRINT_MODE_INSTALL_PROMPT_EN;
+      appendChatNote(promptText, "assistant", {
         interaction: {
           type: "confirm",
-          prompt: BLUEPRINT_MODE_INSTALL_PROMPT,
-          confirmLabel: BLUEPRINT_MODE_INSTALL_LABEL,
+          prompt: promptText,
+          confirmLabel: isZh ? BLUEPRINT_MODE_INSTALL_LABEL_ZH : BLUEPRINT_MODE_INSTALL_LABEL_EN,
           cancelLabel: t(locale, "common.cancel"),
         },
         appAction: {
@@ -3855,7 +3862,7 @@ export default function AIDock({
         },
       });
     },
-    [appendChatNote, locale],
+    [appendChatNote, isZh, locale],
   );
 
   const startBlueprintModeFromCommand = useCallback(
@@ -4252,8 +4259,8 @@ export default function AIDock({
   const displayMessages = useMemo(() => {
     const visible = messages.filter((message) => {
       if (isChat && message.role === "assistant" && !message.skillLearning && !message.interaction && !message.runProgress &&
-          message.text.startsWith("技能来源不可用：") &&
-          /^技能来源不可用：[^\r\n]*$/u.test(message.text.trim())) return false;
+          ((message.text.startsWith("技能来源不可用：") && /^技能来源不可用：[^\r\n]*$/u.test(message.text.trim())) ||
+            (message.text.startsWith("Skill source unavailable:") && /^Skill source unavailable:[^\r\n]*$/u.test(message.text.trim())))) return false;
       return !message.skillLearning || isSkillReviewVisible(message.skillLearning) || renderMessageText(message.text).trim().length > 0;
     });
     return orderDisplayMessages(
@@ -4969,7 +4976,7 @@ export default function AIDock({
   }, [topicMessageIds]);
 
   const stickyPrompt = latestInput;
-  const stickyPromptSummary = useMemo(() => stickyPrompt ? summarizeTimelineText(stickyPrompt.text) : '', [stickyPrompt]);
+  const stickyPromptSummary = useMemo(() => stickyPrompt ? summarizeTimelineText(stickyPrompt.text, isZh) : '', [isZh, stickyPrompt]);
   const stickyEditing = !!stickyPrompt && queuedEditMessageId === stickyPrompt.id;
 
   // Track whether the user is parked at (or near) the bottom. Manual upward
@@ -5772,7 +5779,7 @@ export default function AIDock({
   const prepareStickyFileDrop = useCallback(() => {
     if (!stickyCanAcceptFiles || !stickyPrompt) return null;
     const editor = stickyPromptRef.current?.querySelector<HTMLTextAreaElement>(
-      'textarea[aria-label="编辑用户输入"]',
+      '[data-ugs-user-message-editor="true"]',
     );
     const selection = editor
       ? { start: editor.selectionStart, end: editor.selectionEnd }
@@ -5797,7 +5804,7 @@ export default function AIDock({
       window.requestAnimationFrame(() => {
         if (generation !== queuedEditGenerationRef.current || streamKey !== activeStreamScrollKeyRef.current) return;
         const target = stickyPromptRef.current?.querySelector<HTMLTextAreaElement>(
-          'textarea[aria-label="编辑用户输入"]',
+          '[data-ugs-user-message-editor="true"]',
         );
         if (!target) return;
         const caret = selection.start + inserted.length;
@@ -6752,7 +6759,7 @@ export default function AIDock({
       useStore.setState({
         blockedSendTip: {
           kind: "slash-command-unavailable",
-          message: sendGuard.message ?? "当前指令缺少必要渠道配置。",
+          message: sendGuard.message ?? (isZh ? "当前指令缺少必要渠道配置。" : "Missing required channel configuration for this command."),
         },
       });
       return;
@@ -8271,7 +8278,7 @@ export default function AIDock({
               style={{ right: `${Math.max(48, chatVisibleRightInset + 24)}px` }}>
               {stickyEditing ? <UserMessageEditor value={queuedEditDraft} onChange={setQueuedEditDraft}
                 queued={!historyEdit} onCancel={cancelQueuedMessageEdit} onSave={() => commitQueuedMessageEdit(stickyPrompt.id)} onPaste={handleQueuedEditPaste} />
-                : <button type="button" aria-label="编辑当前输入" title={stickyPrompt.localOnly || stickyPrompt.interaction ? "此输入暂不支持修改" : queuedChatMessageIdSet.has(stickyPrompt.id) ? "点击编辑排队输入" : "点击编辑，保存后重新发送"} disabled={isReadOnly || !!stickyPrompt.localOnly || !!stickyPrompt.interaction}
+                : <button type="button" aria-label={isZh ? "编辑当前输入" : "Edit current input"} title={stickyPrompt.localOnly || stickyPrompt.interaction ? (isZh ? "此输入暂不支持修改" : "Editing is unavailable for this message") : queuedChatMessageIdSet.has(stickyPrompt.id) ? (isZh ? "点击编辑排队输入" : "Click to edit queued message") : (isZh ? "点击编辑，保存后重新发送" : "Click to edit, then save and resend")} disabled={isReadOnly || !!stickyPrompt.localOnly || !!stickyPrompt.interaction}
                   onClick={() => queuedChatMessageIdSet.has(stickyPrompt.id) ? beginQueuedMessageEdit(stickyPrompt) : beginHistoryMessageEdit(stickyPrompt)}
                   className="block w-full min-w-0 truncate rounded-lg px-3 py-2 text-left text-xs text-fg-dim hover:text-fg disabled:opacity-40">
                   {stickyPromptSummary}
@@ -8279,7 +8286,7 @@ export default function AIDock({
             </div>
           )}
           {isChat && activeSessionId && messages.length > 0 && !forceEagerCapture && onOpenSessionChat && (
-            <PreviewFloatingTools label="针对当前会话随手聊" className="ugs-session-floating-tools"
+            <PreviewFloatingTools label={isZh ? "针对当前会话随手聊" : "Quick Chat about this session"} className="ugs-session-floating-tools"
               positionKey="ultragamestudio.sessionFloatingTools.position.v1"
               style={{ right: `${Math.max(56, chatVisibleRightInset + 56)}px` }}
               source={() => sessionSource(activeSessionId, composer.workspace)}
@@ -8388,7 +8395,7 @@ export default function AIDock({
                   // turn keeps its own clock, not just the latest one. Falls
                   // back to createdAt/completedAt when the text prefix is gone.
                   const turnTiming =
-                    !isUser && !isSystem && !reviewOnly ? turnTimingFromMessage(m) : "";
+                    !isUser && !isSystem && !reviewOnly ? turnTimingFromMessage(m, locale) : "";
                   const assistantActions =
                     isChat &&
                     !isUser &&
@@ -8452,13 +8459,13 @@ export default function AIDock({
                         </span>
                         <span
                           className="shrink-0 font-mono text-[10px] text-fg-faint"
-                          title={new Date(m.createdAt).toLocaleString()}
+                          title={new Date(m.createdAt).toLocaleString(locale)}
                         >
                           {formatMessageTime(m.createdAt)}
                         </span>
                         {queuedUserMessage && (
                           <span className="shrink-0 rounded border border-accent/30 px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                            排队中
+                            {isZh ? "排队中" : "Queued"}
                           </span>
                         )}
                         {m.interjected && !queuedUserMessage && (
@@ -8521,7 +8528,7 @@ export default function AIDock({
                           <>
                             {m.id === latestInput?.id && <ChatRevisionControls message={m} disabled={aiBusy} onSelect={selectChatRevision} />}
                             {m.id === latestInput?.id && <button type="button" onClick={() => beginHistoryMessageEdit(m)} disabled={isReadOnly}
-                              title="编辑历史输入" aria-label="编辑历史输入"
+                              title={isZh ? "编辑历史输入" : "Edit previous input"} aria-label={isZh ? "编辑历史输入" : "Edit previous input"}
                               className="shrink-0 rounded text-fg-faint opacity-0 transition-opacity hover:text-accent group-hover/msg:opacity-100 focus-visible:opacity-100 disabled:opacity-40"><Pencil size={13} /></button>}
                           </>
                         )}

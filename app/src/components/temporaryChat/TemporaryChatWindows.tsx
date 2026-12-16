@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 import { ChevronUp, Minus, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 import { tauriAvailable } from '@/lib/tauri';
 import './temporaryChat.css';
 import { TemporaryChat, handleChatAction } from './chat';
@@ -28,11 +30,12 @@ function clampPosition(x: number, y: number, width: number, height: number) {
   };
 }
 
-function ChatPanel({ chat, update, close, focus }: {
+function ChatPanel({ chat, update, close, focus, isZh }: {
   chat: ChatWindow;
   update: (patch: Partial<ChatWindow>) => void;
   close: () => void;
   focus: () => void;
+  isZh: boolean;
 }) {
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -74,28 +77,29 @@ function ChatPanel({ chat, update, close, focus }: {
   return <section
     ref={panel}
     role="dialog"
-    aria-label={`临时聊天 ${chat.id}`}
+    aria-label={isZh ? `临时聊天 ${chat.id}` : `Quick Chat ${chat.id}`}
     className={`temporary-chat-window${chat.minimized ? ' is-minimized' : ''}`}
     style={{ left: chat.x, top: chat.y, zIndex: 1000 + chat.layer }}
     onPointerDownCapture={focus}
     onFocusCapture={focus}
   >
-    <div className="temporary-chat-title" tabIndex={0} aria-label={`移动临时聊天 ${chat.id}`}
+    <div className="temporary-chat-title" tabIndex={0} aria-label={isZh ? `移动临时聊天 ${chat.id}` : `Move Quick Chat ${chat.id}`}
       onPointerDown={startDrag} onPointerMove={moveDrag} onKeyDown={moveWithKeys}
       onPointerUp={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}>
       <span className="temporary-chat-mark" aria-hidden="true">✦</span>
-      <span className="temporary-chat-name">随手聊 <small>{chat.id}</small></span>
-      <button type="button" aria-label={`${chat.minimized ? '恢复' : '收起'}临时聊天 ${chat.id}`}
+      <span className="temporary-chat-name">{isZh ? '随手聊' : 'Quick Chat'} <small>{chat.id}</small></span>
+      <button type="button" aria-label={isZh ? `${chat.minimized ? '恢复' : '收起'}临时聊天 ${chat.id}` : `${chat.minimized ? 'Expand' : 'Collapse'} Quick Chat ${chat.id}`}
         onClick={() => update({ minimized: !chat.minimized })}>
         {chat.minimized ? <ChevronUp size={15} /> : <Minus size={15} />}
       </button>
-      <button type="button" aria-label={`关闭临时聊天 ${chat.id}`} onClick={close}><X size={15} /></button>
+      <button type="button" aria-label={isZh ? `关闭临时聊天 ${chat.id}` : `Close Quick Chat ${chat.id}`} onClick={close}><X size={15} /></button>
     </div>
-    <TemporaryChatFrame source={chat.source} title={`临时聊天 ${chat.id} 内容`} hidden={chat.minimized} followSource />
+    <TemporaryChatFrame source={chat.source} title={isZh ? `临时聊天 ${chat.id} 内容` : `Quick Chat ${chat.id} content`} hidden={chat.minimized} followSource />
   </section>;
 }
 
-export default function TemporaryChatWindows() {
+export default function TemporaryChatWindows({ locale: localeProp }: { locale?: Locale } = {}) {
+  const isZh = useLocale(localeProp) === 'zh-CN';
   const [windows, setWindows] = useState<ChatWindow[]>([]);
   const [error, setError] = useState('');
   const sequence = useRef(0);
@@ -103,6 +107,8 @@ export default function TemporaryChatWindows() {
   const controllers = useRef(new Map<string, TemporaryChat>());
   const listenersReady = useRef<Promise<void>>(Promise.resolve());
   const mounted = useRef(false);
+  const isZhRef = useRef(isZh);
+  isZhRef.current = isZh;
   const open = (source?: ContextSource) => {
     const id = ++sequence.current;
     if (tauriAvailable()) {
@@ -126,7 +132,7 @@ export default function TemporaryChatWindows() {
         } catch (reason) {
           controller?.dispose();
           controllers.current.delete(nativeId);
-          if (mounted.current) setError(`无法打开随手聊：${String(reason)}`);
+          if (mounted.current) setError(isZh ? `无法打开随手聊：${String(reason)}` : `Unable to open Quick Chat: ${String(reason)}`);
         }
       })();
       return;
@@ -143,23 +149,26 @@ export default function TemporaryChatWindows() {
     if (source) addWindow(source);
     else void currentSource().then(addWindow);
   };
+  const openRef = useRef(open);
+  openRef.current = open;
   const update = (id: number, patch: Partial<ChatWindow>) => setWindows((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
 
   useEffect(() => {
     mounted.current = true;
     let disposed = false;
+    const activeControllers = controllers.current;
     const unlisteners: UnlistenFn[] = [];
     if (tauriAvailable()) {
       listenersReady.current = (async () => {
         const stops: UnlistenFn[] = [];
         try {
           stops.push(await listen<NativeAction>('ugs:temporary-chat-action', ({ payload }) => {
-            const controller = controllers.current.get(payload?.id);
+            const controller = activeControllers.get(payload?.id);
             if (controller) handleChatAction(controller, payload.action);
           }));
           stops.push(await listen<string>('ugs:temporary-chat-closed', ({ payload }) => {
-            controllers.current.get(payload)?.dispose();
-            controllers.current.delete(payload);
+            activeControllers.get(payload)?.dispose();
+            activeControllers.delete(payload);
           }));
           if (disposed) stops.forEach(stop => stop());
           else unlisteners.push(...stops);
@@ -169,13 +178,13 @@ export default function TemporaryChatWindows() {
         }
       })();
       void listenersReady.current.catch(reason => {
-        if (!disposed) setError(`无法连接随手聊：${String(reason)}`);
+        if (!disposed) setError(isZhRef.current ? `无法连接随手聊：${String(reason)}` : `Unable to connect Quick Chat: ${String(reason)}`);
       });
     }
-    const onOpen = (event: Event) => open((event as CustomEvent<ContextSource>).detail);
+    const onOpen = (event: Event) => openRef.current((event as CustomEvent<ContextSource>).detail);
     window.addEventListener(OPEN_TEMPORARY_CHAT_EVENT, onOpen);
     const stopObserving = tauriAvailable() ? observeCurrentSource(source => {
-      controllers.current.forEach(controller => controller.setSource(source));
+      activeControllers.forEach(controller => controller.setSource(source));
     }) : undefined;
     return () => {
       disposed = true;
@@ -183,17 +192,17 @@ export default function TemporaryChatWindows() {
       window.removeEventListener(OPEN_TEMPORARY_CHAT_EVENT, onOpen);
       stopObserving?.();
       unlisteners.forEach(stop => stop());
-      controllers.current.forEach((controller, id) => {
+      activeControllers.forEach((controller, id) => {
         controller.dispose();
         void invoke('temporary_chat_window_close', { id }).catch(() => {});
       });
-      controllers.current.clear();
+      activeControllers.clear();
     };
   }, []);
 
   return <>
     {error && <span className="temporary-chat-error" role="alert" onClick={() => setError('')}>{error}</span>}
-    {createPortal(windows.map((chat) => <ChatPanel key={chat.id} chat={chat}
+    {createPortal(windows.map((chat) => <ChatPanel key={chat.id} chat={chat} isZh={isZh}
       update={(patch) => update(chat.id, patch)}
       focus={() => update(chat.id, { layer: ++layer.current })}
       close={() => setWindows((current) => current.filter((item) => item.id !== chat.id))}

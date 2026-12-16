@@ -233,6 +233,9 @@ export function createSettingsSlice(
     setLocale: (locale) => {
       set({ locale });
       settingsPersist.locale.save(locale);
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = locale;
+      }
     },
 
     setPromptAutoTranslate: (enabled) => {

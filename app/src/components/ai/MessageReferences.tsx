@@ -1,6 +1,8 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { openExternal } from '@/lib/tauri';
+import { DEFAULT_LOCALE } from '@/lib/i18n';
+import { useStore } from '@/store/useStore';
 import { referenceKey, type MessageReference } from '@/lib/messageReferences';
 import './MessageReferences.css';
 
@@ -13,6 +15,9 @@ export const useMessageReferences = () => useContext(ReferenceContext);
 
 /** Lookup stays inside this bubble, even when several turns cite the same URL. */
 export default function MessageReferences({ references, children }: { references: MessageReference[]; children: ReactNode }) {
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
+  const heading = isZh ? '参考资料' : 'References';
   const panel = useRef<HTMLElement>(null);
   const context = useMemo(() => ({
     find: (url: string) => references.find((reference) => referenceKey(reference.url) === referenceKey(url)),
@@ -24,8 +29,8 @@ export default function MessageReferences({ references, children }: { references
   }), [references]);
   return <ReferenceContext.Provider value={context}>
     {children}
-    {references.length > 0 && <section ref={panel} className="ai-references" aria-label="参考资料">
-      <div className="ai-references__heading">参考资料 <span>{references.length}</span></div>
+    {references.length > 0 && <section ref={panel} className="ai-references" aria-label={heading}>
+      <div className="ai-references__heading">{heading} <span>{references.length}</span></div>
       <ol className="ai-references__list">
         {references.map((reference) => <li key={referenceKey(reference.url)} tabIndex={-1}
           data-reference-number={reference.number} className="ai-references__item">

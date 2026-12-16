@@ -61,7 +61,7 @@ it('shows skill review only after confirmed saving and removes it on a newer fai
   await act(async () => root.render(<SkillLearningCard state={{ ...saved, status: 'queued' }} />));
   expect(container.childElementCount).toBe(0);
   await act(async () => root.render(<SkillLearningCard state={saved} />));
-  expect(container.querySelector('summary [role="status"]')?.textContent).toBe('经验已保存');
+  expect(container.querySelector('summary [role="status"]')?.textContent).toBe('Lesson saved');
   expect(container.querySelector('summary')?.textContent).toContain(saved.result!.lesson);
   await act(async () => root.render(<SkillLearningCard state={{ ...saved, status: 'failed', error: 'Latest failure' }} />));
   expect(container.childElementCount).toBe(0);
@@ -72,7 +72,7 @@ it('hides a completed local rollback rather than treating it as successful learn
   const state = { ...saved, result: { ...saved.result!, rollbackId: 'rollback' } };
   const rollback = vi.fn(async () => ({ ...state.result, batchId: 'rollback-batch', rollbackId: undefined }));
   await act(async () => root.render(<SkillLearningCard state={state} onRollback={rollback} />));
-  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="撤销修改"]')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Roll back changes"]')!.click());
   expect(rollback).toHaveBeenCalledExactlyOnceWith('rollback');
   expect(container.childElementCount).toBe(0);
 });

@@ -220,7 +220,7 @@ fn fallback_title(payload: &DetachedPreviewPayload) -> String {
     match payload {
         DetachedPreviewPayload::File { file_ref, .. } => {
             if file_ref.basename.trim().is_empty() {
-                "文件预览".into()
+                "File Preview".into()
             } else {
                 file_ref.basename.clone()
             }
@@ -231,7 +231,7 @@ fn fallback_title(payload: &DetachedPreviewPayload) -> String {
             .filter(|s| !s.trim().is_empty())
             .or_else(|| title.clone().filter(|s| !s.trim().is_empty()))
             .or_else(|| url.clone().filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| "浏览器预览".into()),
+            .unwrap_or_else(|| "Browser Preview".into()),
     }
 }
 
@@ -894,7 +894,7 @@ pub async fn preview_window_begin_drag(webview: Webview, id: String) -> Result<(
         let title = entry
             .active_tab()
             .map(|t| t.title.clone())
-            .unwrap_or_else(|| "预览窗口".into());
+            .unwrap_or_else(|| "Preview Window".into());
         (title, entry.tabs.len())
     };
 

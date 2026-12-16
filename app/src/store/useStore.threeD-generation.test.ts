@@ -135,7 +135,7 @@ describe('3D generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('3D 模型生成完成');
+      return !!assistant && assistant.text.includes('3D model generation complete');
     }, '3D generation to finish');
 
     const assistant = useStore
@@ -156,12 +156,12 @@ describe('3D generation chat flow', () => {
         fileName: '3d-model-2.zip',
       }),
     );
-    expect(assistant?.text).toContain('已下载到本地');
+    expect(assistant?.text).toContain('Downloaded locally');
     expect(assistant?.text).toContain(
-      '[预览 3D 模型 1](file:///E:/UltraGameStudio/.ultragamestudio/model-assets/model.glb)',
+      '[Preview 3D Model 1](file:///E:/UltraGameStudio/.ultragamestudio/model-assets/model.glb)',
     );
     expect(assistant?.text).not.toContain(
-      '[预览 3D 模型 1](https://assets.meshy.ai/tasks/refined/model.glb)',
+      '[Preview 3D Model 1](https://assets.meshy.ai/tasks/refined/model.glb)',
     );
   });
 
@@ -208,7 +208,7 @@ describe('3D generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('自动绑骨完成');
+      return !!assistant && assistant.text.includes('auto-rigging complete');
     }, 'auto-rigged 3D generation to finish');
 
     const assistant = useStore
@@ -231,9 +231,9 @@ describe('3D generation chat flow', () => {
         fileName: '3d-model-1.glb',
       }),
     );
-    expect(assistant?.text).toContain('fal.ai Meshy Rigging 自动绑骨完成');
+    expect(assistant?.text).toContain('fal.ai Meshy Rigging auto-rigging complete');
     expect(assistant?.text).toContain(
-      '[预览 3D 模型 1](file:///E:/UltraGameStudio/.ultragamestudio/model-assets/character-rigged.glb)',
+      '[Preview 3D Model 1](file:///E:/UltraGameStudio/.ultragamestudio/model-assets/character-rigged.glb)',
     );
     expect(assistant?.text).not.toContain('character.glb)');
   });
@@ -283,7 +283,7 @@ describe('3D generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('3D 模型生成完成');
+      return !!assistant && assistant.text.includes('3D model generation complete');
     }, 'sticky mesh generation to finish');
 
     const body = JSON.parse(

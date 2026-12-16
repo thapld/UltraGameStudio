@@ -52,7 +52,7 @@ import {
 } from './lib/searchHighlight';
 import { Eye, FolderOpen, FolderTree } from 'lucide-react';
 import { useStore } from '@/store/useStore';
-import { t } from '@/lib/i18n';
+import { DEFAULT_LOCALE, t } from '@/lib/i18n';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { ensureLocalAssetScope } from '@/lib/tauri';
 import { createMarkdownChunks } from './lib/markdownChunks';
@@ -78,7 +78,8 @@ function MarkdownImage({
   onOpenFile?: OpenFileFn;
   cwd?: string;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const { open, element } = useFileActionsMenu();
   const [displaySrc, setDisplaySrc] = useState(source);
   const directSource = /^(?:https?|data|blob|asset|tauri):/i.test(source);
@@ -154,7 +155,7 @@ function MarkdownImage({
         type="button"
         className="ai-generated-image-trigger"
         data-file-preview-trigger="true"
-        title={`在右侧预览\n${t(locale, 'chat.revealHint')}`}
+        title={isZh ? `在右侧预览\n${t(locale, 'chat.revealHint')}` : `Preview on the right\n${t(locale, 'chat.revealHint')}`}
         onClick={() => void onOpenFile(previewRef)}
         onContextMenu={openContextMenu}
       >
@@ -236,6 +237,7 @@ function MarkdownBlockImpl({
   cwd?: string;
   searchState?: SearchHighlightState | null;
 }) {
+  const isZh = (useStore((s) => s.locale) ?? DEFAULT_LOCALE) === 'zh-CN';
   const revision = useRendererMarkdown(text, streaming);
   // Parse the initial/replacement long revision once too: provider/search replay
   // must never make ReactMarkdown reparse that retained source on every delta.
@@ -277,6 +279,7 @@ function MarkdownBlockImpl({
     searchState,
     fileChipBudget,
     defaultModelAnimations,
+    isZh,
   });
   ctxRef.current = {
     references,
@@ -285,6 +288,7 @@ function MarkdownBlockImpl({
     searchState,
     fileChipBudget,
     defaultModelAnimations,
+    isZh,
   };
 
   const components = useMemo<Components>(() => {
@@ -504,7 +508,7 @@ function MarkdownBlockImpl({
       if (reference) {
         const numeric = /^\[?\d+\]?$/.test(plainText(children).trim());
         return <>{!numeric && children}<button type="button" className="ai-citation"
-          title={reference.title} aria-label={`查看参考资料 ${reference.number}：${reference.title}`}
+          title={reference.title} aria-label={ctxRef.current.isZh ? `查看参考资料 ${reference.number}：${reference.title}` : `View reference ${reference.number}: ${reference.title}`}
           onClick={() => ctxRef.current.references?.locate(reference.number)}>[{reference.number}]</button></>;
       }
       return (
@@ -585,7 +589,7 @@ function MarkdownBlockImpl({
       </ReactMarkdown>
   ), [src, rehypePlugins, components, onOpenFile, cwd, searchState, references,
     budgetSensitive ? fileChipBudget : fileChipBudget?.expanded]);
-  return <>{rendered}{revision.delayed && <span role="status" className="ai-markdown-delayed">Markdown 预览暂时停留在上次版本；生成结束或取消时会完整显示。</span>}</>;
+  return <>{rendered}{revision.delayed && <span role="status" className="ai-markdown-delayed">{isZh ? 'Markdown 预览暂时停留在上次版本；生成结束或取消时会完整显示。' : 'Markdown preview is paused on the previous version; the full content will render when generation finishes or is canceled.'}</span>}</>;
 }
 
 const MarkdownBlock = memo(MarkdownBlockImpl);
@@ -605,8 +609,9 @@ const Markdown = memo(MarkdownImpl);
 export default Markdown;
 
 function extractDefaultModelAnimations(text: string): string[] {
-  if (!text.includes('骨骼')) return [];
-  const match = /骨骼：[^。\n]*?请求骨骼绑定和\s+(.+?)\s+预览动画/u.exec(text);
+  const match =
+    /骨骼：[^。\n]*?请求骨骼绑定和\s+(.+?)\s+预览动画/u.exec(text) ??
+    /Rigging:[^\n]*?requested rigging and\s+(.+?)\s+preview animation/iu.exec(text);
   if (!match) return [];
   return match[1]
     .split(/[、,，/]+/u)

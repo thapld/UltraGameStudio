@@ -67,13 +67,13 @@ it('renders quota rings, countdowns and the DeepSeek balance for official channe
   expect(host.querySelector('#ugs-provider-usage-panel')).toBeNull();
   await act(async () => host.querySelector('.ugs-provider-usage')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
   expect(host.textContent).toContain('Gemini Models');
-  expect(host.textContent).toContain('每周限额');
-  expect(host.textContent).toContain('47% 剩余');
-  expect(host.textContent).toContain('79% 剩余');
-  expect(host.textContent).toContain('5 天 21 小时后重置');
+  expect(host.textContent).toContain('Weekly limit');
+  expect(host.textContent).toContain('47% left');
+  expect(host.textContent).toContain('79% left');
+  expect(host.textContent).toContain('Resets in 5d 21h');
   expect(host.querySelectorAll('.ugs-provider-usage-ring-value').length).toBeGreaterThan(0);
   expect(host.textContent).toContain('¥110.00');
-  expect(host.textContent).toContain('余额可用');
+  expect(host.textContent).toContain('Available');
   expect(host.textContent).toContain('MyDeepSeekHarness');
 });
 
@@ -81,6 +81,6 @@ it('shows the empty state and explains relays are hidden', async () => {
   ipc.invoke.mockResolvedValue([]);
   await act(async () => root.render(<ProviderUsage />));
   await act(async () => host.querySelector('.ugs-provider-usage')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-  expect(host.textContent).toContain('没有可查询的官方渠道账号');
-  expect(host.textContent).toContain('仅官方渠道，中转渠道不显示');
+  expect(host.textContent).toContain('No official channel accounts to query');
+  expect(host.textContent).toContain('Official channels only; relays are hidden');
 });

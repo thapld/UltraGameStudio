@@ -58,13 +58,13 @@ describe('SkillLearningCard', () => {
       admission: { status: 'not-admitted', reason: 'insufficient-evidence', completedActivities: 1, activityThreshold: 10 },
     };
     await act(async () => { root.render(<Card surface="history" state={state} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('未触发技能复盘');
-    expect(container.textContent).toContain('本轮未调用回顾模型');
-    expect(container.textContent).toContain('已完成工具活动：1 / 10');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Skill review not started');
+    expect(container.textContent).toContain('The review model was not called for this turn.');
+    expect(container.textContent).toContain('Completed tool activities: 1 / 10');
     expect(container.textContent).toContain('独立宿主诊断仍可见');
     expect(container.textContent).toContain('No reusable lesson.');
-    expect(container.textContent).not.toContain('无新经验');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).not.toContain('No new lesson');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
   it.each(['insufficient-evidence', 'scheduler-capacity', 'disabled-or-not-terminal'])(
     'does not claim a called model was skipped when its actual noop reason is %s', async (reason) => {
@@ -124,9 +124,9 @@ describe('SkillLearningCard', () => {
     await act(async () => { root.render(<Card state={{ status: 'failed', origin, error: 'HTTP unavailable',
       admission: { status: 'not-admitted', reason: 'scheduler-capacity', completedActivities: 7, activityThreshold: 13 },
     }} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toBe('学习失败');
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Learning failed');
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('HTTP unavailable');
-    expect(container.textContent).not.toContain('本轮未调用回顾模型');
+    expect(container.textContent).not.toContain('The review model was not called for this turn.');
   });
   it('retries a resultless failure only through the original saved state and never invents success', async () => {
     const saved: SkillReviewState = { status: 'failed', origin, error: 'SKILL_REVIEW_INTERRUPTED', resume: {
@@ -136,13 +136,13 @@ describe('SkillLearningCard', () => {
     let finish!: () => void;
     const retry = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
     await act(async () => { root.render(<Card surface="history" state={saved} onRetryState={retry} />); });
-    const button = container.querySelector<HTMLButtonElement>('button[aria-label="重新复盘"]');
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Retry review"]');
     expect(button).not.toBeNull();
     await act(async () => { button!.click(); button!.click(); });
     expect(retry).toHaveBeenCalledExactlyOnceWith(saved);
     expect(button!.disabled).toBe(true);
     await act(async () => { finish(); });
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
   it('does not render exact revisions and usage as low-contrast faint text', async () => {
     const pending = { ...result(), revision: 'exact-revision', usage: { estimated: true, calls: 1 } };
@@ -151,8 +151,8 @@ describe('SkillLearningCard', () => {
   });
   it('does not invent a resumable failure action for legacy history without a trusted resume snapshot', async () => {
     await act(async () => { root.render(<Card surface="history" state={{ status: 'failed', origin, result: result('failed'), error: 'SKILL_REVIEW_INTERRUPTED' }} onRetry={vi.fn()} />); });
-    expect(container.querySelector('button[aria-label="重新复盘"]')).toBeNull();
-    expect(container.textContent).toContain('缺少可恢复的证据快照');
+    expect(container.querySelector('button[aria-label="Retry review"]')).toBeNull();
+    expect(container.textContent).toContain('No recoverable evidence snapshot');
   });
   it('uses semantic colored labels but never a green success label for an unconfirmed applied count', async () => {
     for (const operationsApplied of [0, 1]) {
@@ -160,7 +160,7 @@ describe('SkillLearningCard', () => {
       const label = container.querySelector('[role="status"]')!;
       expect(label.className).toContain('ugs-review-label');
       expect(container.querySelector('article')?.getAttribute('data-tone')).toBe(operationsApplied ? 'success' : 'warning');
-      expect(label.textContent).toContain(operationsApplied ? '经验已保存' : '未确认应用');
+      expect(label.textContent).toContain(operationsApplied ? 'Lesson saved' : 'Application unconfirmed');
     }
   });
   it('shows every diagnostic phase in history without requiring changes or a host result', async () => {
@@ -177,7 +177,7 @@ describe('SkillLearningCard', () => {
     for (const status of ['cancelled', 'failed'] as const) {
       await act(async () => { root.render(<Card surface="chat" state={{ status, origin, result: { ...cancelled, status } }} onRetry={vi.fn()} />); });
       expect(container.childElementCount).toBe(0);
-      expect(container.textContent).not.toContain('经验已保存');
+      expect(container.textContent).not.toContain('Lesson saved');
     }
   });
   it('retains a locally resolved retry noop in history diagnostics', async () => {
@@ -185,11 +185,11 @@ describe('SkillLearningCard', () => {
     const noop = { ...result('noop'), changes: [], riskReasons: [], lesson: '已有经验覆盖本次操作。' };
     const retry = vi.fn(async () => noop);
     await act(async () => { root.render(<Card state={{ status: 'failed', origin, result: failed }} onRetry={retry} />); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="重新复盘"]')!.click(); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="Retry review"]')!.click(); });
     expect(retry).toHaveBeenCalledExactlyOnceWith(failed.batchId);
-    expect(container.textContent).toContain('无新经验');
+    expect(container.textContent).toContain('No new lesson');
     await act(async () => { root.render(<Card surface="history" state={{ status: 'noop', origin, result: noop }} />); });
-    expect(container.textContent).toContain('无新经验');
+    expect(container.textContent).toContain('No new lesson');
     expect(container.textContent).toContain(noop.lesson);
   });
 
@@ -197,7 +197,7 @@ describe('SkillLearningCard', () => {
     for (const locale of ['zh-CN', 'en-US'] as const) {
       await act(async () => { root.render(<Card surface="history" locale={locale} state={{ status: 'noop', origin, result: result('noop') }} />); });
       expect(container.querySelector('[role="status"]')?.textContent).toContain(locale === 'zh-CN' ? '无新经验' : 'No new lesson');
-      expect(container.textContent).not.toContain('经验已保存');
+      expect(container.textContent).not.toContain(locale === 'zh-CN' ? '经验已保存' : 'Lesson saved');
     }
   });
 
@@ -206,7 +206,7 @@ describe('SkillLearningCard', () => {
     pending.riskReasons = ['description first 57 characters do not declare a clear trigger',
       'lesson has no trusted verification or explicit user correction', 'unknown-host-reason'];
     const original = JSON.stringify(pending);
-    await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} />); });
+    await act(async () => { root.render(<Card locale="zh-CN" state={{ status: pending.status, origin, result: pending }} />); });
     expect(container.textContent).toContain('描述的前 57 个字符未明确说明触发条件');
     expect(container.textContent).toContain('该经验缺少可信验证或用户明确纠正');
     expect(container.textContent).toContain('unknown-host-reason');
@@ -219,12 +219,12 @@ describe('SkillLearningCard', () => {
   it('shows a frozen pending change without claiming saved or learned', async () => {
     const pending = result();
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} />); });
-    expect(container.textContent).toContain('待批准');
+    expect(container.textContent).toContain('Awaiting approval');
     expect(container.textContent).toContain('验证工具退出码后再报告成功');
     expect(container.textContent).toContain('ws-a');
     expect(container.textContent).toContain('导入技能尚未授权自动编辑');
-    expect(container.textContent).not.toContain('经验已保存');
-    expect(container.textContent).not.toContain('已保存');
+    expect(container.textContent).not.toContain('Lesson saved');
+    expect(container.textContent).not.toContain('Saved');
   });
 
   it.each([
@@ -235,18 +235,18 @@ describe('SkillLearningCard', () => {
     expect(container.querySelector('article')).not.toBeNull();
     expect(container.querySelector('[role="status"]')?.textContent).toBeTruthy();
     expect(container.querySelector('button')).toBeNull();
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 
   it('requires an applied host result and positive applied operations before reporting learned', async () => {
     await act(async () => { root.render(<Card surface="chat" state={{ status: 'applied', origin }} />); });
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).not.toContain('Lesson saved');
     const applied = { ...result('applied'), operationsApplied: 1, revision: 'revision-new' };
     await act(async () => { root.render(<Card surface="chat" state={{ status: 'applied', origin, result: applied }} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Lesson saved');
     expect(container.textContent).toContain('revision-new');
     await act(async () => { root.render(<Card surface="chat" state={{ status: 'applied', origin, result: { ...applied, operationsApplied: 0 } }} />); });
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 
   it('exposes exact before/after text and hashes in a keyboard-focusable horizontally scrolling diff', async () => {
@@ -256,7 +256,7 @@ describe('SkillLearningCard', () => {
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} />); });
     const details = container.querySelector('details[data-ugs-review-diff]');
     expect(details).not.toBeNull();
-    expect(details!.querySelector('summary')?.textContent).toContain('查看 diff');
+    expect(details!.querySelector('summary')?.textContent).toContain('View diff');
     const viewport = details!.querySelector<HTMLElement>('[role="region"][aria-label="verify-tools / SKILL.md diff"]');
     expect(viewport).not.toBeNull();
     expect(viewport!.className).toContain('overflow-x-auto');
@@ -276,17 +276,17 @@ describe('SkillLearningCard', () => {
     const onApprove = vi.fn(() => new Promise<SkillMutationResult>((done) => { resolve = done; }));
     const pending = result();
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} />); });
-    const approve = container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]');
+    const approve = container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]');
     expect(approve).not.toBeNull();
     approve!.focus();
     expect(document.activeElement).toBe(approve);
     await act(async () => { approve!.click(); approve!.click(); });
     expect(onApprove).toHaveBeenCalledExactlyOnceWith('batch-a');
     expect(approve!.disabled).toBe(true);
-    expect(container.textContent).toContain('正在应用修改');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).toContain('Applying changes');
+    expect(container.textContent).not.toContain('Lesson saved');
     await act(async () => { resolve({ ...pending, status: 'applied', operationsApplied: 1, revision: 'v2', rollbackId: 'rollback-a' }); });
-    expect(container.textContent).toContain('经验已保存');
+    expect(container.textContent).toContain('Lesson saved');
     expect(container.textContent).toContain('v2');
   });
 
@@ -296,30 +296,30 @@ describe('SkillLearningCard', () => {
       .mockResolvedValueOnce({ ...result('applied'), operationsApplied: 1 });
     const pending = result();
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} />); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]')!.click(); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]')!.click(); });
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('原项目已卸载');
-    expect(container.textContent).toContain('待批准');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).toContain('Awaiting approval');
+    expect(container.textContent).not.toContain('Lesson saved');
     expect(container.textContent).toContain('旧规则');
-    const retry = container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]');
+    const retry = container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]');
     expect(retry?.disabled).toBe(false);
     await act(async () => { retry!.click(); });
     expect(onApprove).toHaveBeenNthCalledWith(2, 'batch-a');
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(container.textContent).toContain('经验已保存');
+    expect(container.textContent).toContain('Lesson saved');
   });
 
   it('rejects the frozen batch only after the rejection result resolves', async () => {
     const pending = result();
     const onReject = vi.fn(async () => ({ ...pending, status: 'rejected' as const, operationsApplied: 0 }));
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onReject={onReject} />); });
-    const reject = container.querySelector<HTMLButtonElement>('button[aria-label="拒绝修改"]');
+    const reject = container.querySelector<HTMLButtonElement>('button[aria-label="Reject changes"]');
     expect(reject).not.toBeNull();
     await act(async () => { reject!.click(); });
     expect(onReject).toHaveBeenCalledExactlyOnceWith('batch-a');
-    expect(container.textContent).toContain('已拒绝');
-    expect(container.textContent).not.toContain('经验已保存');
-    expect(container.querySelector('button[aria-label="拒绝修改"]')).toBeNull();
+    expect(container.textContent).toContain('Rejected');
+    expect(container.textContent).not.toContain('Lesson saved');
+    expect(container.querySelector('button[aria-label="Reject changes"]')).toBeNull();
   });
 
   it('waits for the rollback transaction before reporting reverted, not learned', async () => {
@@ -327,37 +327,37 @@ describe('SkillLearningCard', () => {
     const applied = { ...result('applied'), operationsApplied: 1, rollbackId: 'rollback-origin' };
     const onRollback = vi.fn(() => new Promise<SkillMutationResult>((resolve) => { complete = resolve; }));
     await act(async () => { root.render(<Card state={{ status: 'applied', origin, result: applied }} onRollback={onRollback} />); });
-    const rollback = container.querySelector<HTMLButtonElement>('button[aria-label="撤销修改"]');
+    const rollback = container.querySelector<HTMLButtonElement>('button[aria-label="Roll back changes"]');
     expect(rollback).not.toBeNull();
     await act(async () => { rollback!.click(); });
     expect(onRollback).toHaveBeenCalledExactlyOnceWith('rollback-origin');
-    expect(container.textContent).toContain('正在撤销修改');
-    expect(container.textContent).not.toContain('已撤销');
+    expect(container.textContent).toContain('Rolling back changes');
+    expect(container.textContent).not.toContain('Reverted');
     await act(async () => { complete({ ...applied, batchId: 'rollback-batch', rollbackId: undefined, revision: 'restored-v1' }); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('已撤销');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Reverted');
+    expect(container.textContent).not.toContain('Lesson saved');
     expect(container.textContent).toContain('restored-v1');
-    expect(container.querySelector('button[aria-label="撤销修改"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Roll back changes"]')).toBeNull();
   });
 
   it('preserves an explicit rollback action after the state is rehydrated', async () => {
     const reverted = { ...result('applied'), operationsApplied: 1, rollbackId: undefined };
     const rehydrated = JSON.parse(JSON.stringify({ status: 'applied', origin, result: reverted, action: 'rollback' })) as SkillReviewState;
     await act(async () => { root.render(<Card state={rehydrated} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('已撤销');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Reverted');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 
   it('reconciles newer host state rather than keeping a stale locally resolved success', async () => {
     const pending = result();
     const onApprove = vi.fn(async () => ({ ...pending, status: 'applied' as const, operationsApplied: 1 }));
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} />); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]')!.click(); });
-    expect(container.textContent).toContain('经验已保存');
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]')!.click(); });
+    expect(container.textContent).toContain('Lesson saved');
     const authoritative = { ...pending, status: 'needs_recovery' as const, error: '宿主读回校验失败' };
     await act(async () => { root.render(<Card state={{ status: authoritative.status, origin, result: authoritative }} onApprove={onApprove} />); });
-    expect(container.textContent).toContain('需要恢复');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).toContain('Recovery required');
+    expect(container.textContent).not.toContain('Lesson saved');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('宿主读回校验失败');
   });
 
@@ -366,14 +366,14 @@ describe('SkillLearningCard', () => {
     let complete!: (value: SkillMutationResult) => void;
     const onApprove = vi.fn(() => new Promise<SkillMutationResult>((resolve) => { complete = resolve; }));
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} />); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]')!.click(); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]')!.click(); });
     const recovery = { ...pending, status: 'needs_recovery' as const, error: '宿主已进入恢复', rollbackId: 'recover-new' };
     await act(async () => { root.render(<Card state={{ status: recovery.status, origin, result: recovery }} onApprove={onApprove} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('需要恢复');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Recovery required');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('宿主已进入恢复');
     await act(async () => { complete({ ...pending, status: 'applied', operationsApplied: 1 }); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('需要恢复');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Recovery required');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 
   it('ignores a late action completion after the component moves to another origin', async () => {
@@ -381,13 +381,13 @@ describe('SkillLearningCard', () => {
     const pending = result();
     const onApprove = vi.fn(() => new Promise<SkillMutationResult>((resolve) => { complete = resolve; }));
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} />); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]')!.click(); });
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]')!.click(); });
     const next = { ...pending, batchId: 'batch-b', origin: { ...origin, workspaceId: 'ws-b', runId: 'run-b' }, lesson: '其他项目经验' };
     await act(async () => { root.render(<Card state={{ status: next.status, origin: next.origin, result: next }} onApprove={onApprove} />); });
     await act(async () => { complete({ ...pending, status: 'applied', operationsApplied: 1 }); });
     expect(container.textContent).toContain('其他项目经验');
     expect(container.textContent).toContain('ws-b');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).not.toContain('Lesson saved');
     expect(container.textContent).not.toContain('验证工具退出码后再报告成功');
   });
 
@@ -395,61 +395,61 @@ describe('SkillLearningCard', () => {
     const recovery = { ...result('needs_recovery'), error: '恢复失败：保留原始快照', rollbackId: 'recovery-a' };
     const onRollback = vi.fn(async () => ({ ...recovery, status: 'failed' as const, error: '文件仍被占用' }));
     await act(async () => { root.render(<Card state={{ status: recovery.status, origin, result: recovery }} onRollback={onRollback} />); });
-    const recover = container.querySelector<HTMLButtonElement>('button[aria-label="恢复原版本"]');
+    const recover = container.querySelector<HTMLButtonElement>('button[aria-label="Recover original version"]');
     expect(recover).not.toBeNull();
     await act(async () => { recover!.click(); });
     expect(onRollback).toHaveBeenCalledExactlyOnceWith('recovery-a');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('文件仍被占用');
-    expect(container.textContent).not.toContain('经验已保存');
-    expect(container.textContent).not.toContain('已撤销');
+    expect(container.textContent).not.toContain('Lesson saved');
+    expect(container.textContent).not.toContain('Reverted');
   });
 
   it('keeps recovery available after a hydrated rollback enters needs_recovery', async () => {
     const recovery = { ...result('needs_recovery'), error: '撤销未能恢复全部文件', rollbackId: 'recover-rollback' };
     const onRollback = vi.fn(async () => ({ ...recovery, status: 'applied' as const, operationsApplied: 1, revision: 'restored', rollbackId: undefined }));
     await act(async () => { root.render(<Card state={{ status: 'needs_recovery', origin, action: 'rollback', result: recovery }} onRollback={onRollback} />); });
-    const recover = container.querySelector<HTMLButtonElement>('button[aria-label="恢复原版本"]');
+    const recover = container.querySelector<HTMLButtonElement>('button[aria-label="Recover original version"]');
     expect(recover).not.toBeNull();
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('需要恢复');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Recovery required');
     await act(async () => { recover!.click(); });
     expect(onRollback).toHaveBeenCalledExactlyOnceWith('recover-rollback');
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('已撤销');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Reverted');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 
   it('keeps unknown review usage distinct from estimated measured values', async () => {
     const pending = { ...result(), usage: { inputTokens: 100, estimated: true, calls: 2 } };
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} />); });
-    expect(container.textContent).toContain('估算');
-    expect(container.textContent).toContain('输入 100');
-    expect(container.textContent).toContain('输出未知');
-    expect(container.textContent).toContain('2 次模型调用');
-    expect(container.textContent).not.toContain('输出 0');
+    expect(container.textContent).toContain('Estimated');
+    expect(container.textContent).toContain('Input 100');
+    expect(container.textContent).toContain('Output unknown');
+    expect(container.textContent).toContain('2 model calls');
+    expect(container.textContent).not.toContain('Output 0');
   });
 
   it('supports approval under React StrictMode effect replay', async () => {
     const pending = result();
     const onApprove = vi.fn(async () => ({ ...pending, status: 'applied' as const, operationsApplied: 1 }));
     await act(async () => { root.render(<StrictMode><Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} /></StrictMode>); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]')!.click(); });
-    expect(container.textContent).toContain('经验已保存');
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]')!.click(); });
+    expect(container.textContent).toContain('Lesson saved');
   });
 
   it('rejects an action result belonging to a different frozen origin', async () => {
     const pending = result();
     const onApprove = vi.fn(async () => ({ ...pending, status: 'applied' as const, operationsApplied: 1, origin: { ...origin, workspaceId: 'wrong-project' } }));
     await act(async () => { root.render(<Card state={{ status: pending.status, origin, result: pending }} onApprove={onApprove} />); });
-    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="批准修改"]')!.click(); });
-    expect(container.textContent).not.toContain('经验已保存');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('结果来源不匹配');
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="Approve changes"]')!.click(); });
+    expect(container.textContent).not.toContain('Lesson saved');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Result origin mismatch');
     expect(container.textContent).not.toContain('wrong-project');
   });
 
   it('refuses to claim persistence or offer actions for an initial result from another origin', async () => {
     const foreign = { ...result('applied'), operationsApplied: 1, origin: { ...origin, workspaceId: 'foreign-project' }, rollbackId: 'foreign-rollback' };
     await act(async () => { root.render(<Card state={{ status: 'applied', origin, result: foreign }} onRollback={vi.fn()} />); });
-    expect(container.textContent).not.toContain('经验已保存');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('结果来源不匹配');
+    expect(container.textContent).not.toContain('Lesson saved');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Result origin mismatch');
     expect(container.querySelector('button')).toBeNull();
     expect(container.textContent).not.toContain('验证工具退出码后再报告成功');
   });
@@ -458,41 +458,41 @@ describe('SkillLearningCard', () => {
     const source = { ...origin, cwd: 'E:/Source' };
     const foreign = { ...result('applied'), operationsApplied: 1, origin: { ...source, cwd: 'E:/Another' }, rollbackId: 'foreign-cwd-rollback' };
     await act(async () => { root.render(<Card state={{ status: 'applied', origin: source, result: foreign }} onRollback={vi.fn()} />); });
-    expect(container.textContent).not.toContain('经验已保存');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('结果来源不匹配');
+    expect(container.textContent).not.toContain('Lesson saved');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Result origin mismatch');
     expect(container.querySelector('button')).toBeNull();
   });
 
   it('shows the applying phase even when the previous pending diff is retained', async () => {
     const pending = result();
     await act(async () => { root.render(<Card state={{ status: 'applying', origin, result: pending }} onApprove={vi.fn()} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('正在应用修改');
-    expect(container.querySelector('button[aria-label="批准修改"]')?.hasAttribute('disabled')).toBe(true);
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Applying changes');
+    expect(container.querySelector('button[aria-label="Approve changes"]')?.hasAttribute('disabled')).toBe(true);
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 
   it('does not report a hydrated rollback action complete while its host phase is still applying', async () => {
     const applied = { ...result('applied'), operationsApplied: 1, rollbackId: 'rollback-a' };
     await act(async () => { root.render(<Card state={{ status: 'applying', origin, result: applied, action: 'rollback' }} onRollback={vi.fn()} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('正在应用修改');
-    expect(container.textContent).not.toContain('已撤销');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Applying changes');
+    expect(container.textContent).not.toContain('Reverted');
   });
 
   it('honors a terminal host failure even when the frozen diff retains an earlier applied result', async () => {
     const applied = { ...result('applied'), operationsApplied: 1, rollbackId: 'rollback-a' };
     await act(async () => { root.render(<Card state={{ status: 'needs_recovery', origin, result: applied, error: '最新恢复错误' }} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('需要恢复');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Recovery required');
+    expect(container.textContent).not.toContain('Lesson saved');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('最新恢复错误');
   });
 
   it('never offers approval of a retained pending batch after the host reports a conflict', async () => {
     const pending = result();
     await act(async () => { root.render(<Card state={{ status: 'conflicted', origin, result: pending, error: '内容已变化' }} onApprove={vi.fn()} onReject={vi.fn()} onRetry={vi.fn()} />); });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('版本冲突');
-    expect(container.querySelector('button[aria-label="批准修改"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="拒绝修改"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="重新复盘"]')).not.toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Version conflict');
+    expect(container.querySelector('button[aria-label="Approve changes"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Reject changes"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Retry review"]')).not.toBeNull();
     expect(container.textContent).toContain('旧规则');
   });
 
@@ -500,12 +500,12 @@ describe('SkillLearningCard', () => {
     const conflict = { ...result('conflicted'), error: '内容已被用户修改' };
     const onRetry = vi.fn(async () => ({ ...conflict, status: 'awaiting_approval' as const, error: undefined }));
     await act(async () => { root.render(<Card state={{ status: conflict.status, origin, result: conflict }} onRetry={onRetry} onApprove={vi.fn()} />); });
-    expect(container.querySelector('button[aria-label="批准修改"]')).toBeNull();
-    const retry = container.querySelector<HTMLButtonElement>('button[aria-label="重新复盘"]');
+    expect(container.querySelector('button[aria-label="Approve changes"]')).toBeNull();
+    const retry = container.querySelector<HTMLButtonElement>('button[aria-label="Retry review"]');
     expect(retry).not.toBeNull();
     await act(async () => { retry!.click(); });
     expect(onRetry).toHaveBeenCalledExactlyOnceWith('batch-a');
-    expect(container.textContent).toContain('待批准');
-    expect(container.textContent).not.toContain('经验已保存');
+    expect(container.textContent).toContain('Awaiting approval');
+    expect(container.textContent).not.toContain('Lesson saved');
   });
 });

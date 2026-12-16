@@ -19,6 +19,15 @@ import {
   isSpriteProviderId,
   type SpriteProviderId,
 } from '@/lib/spriteGeneration';
+import { loadLocale } from '@/lib/composerStorage';
+import type { Locale } from '@/lib/i18n';
+
+function activeLocale(): Locale {
+  if (typeof document !== 'undefined' && document.documentElement.lang === 'zh-CN') {
+    return 'zh-CN';
+  }
+  return loadLocale();
+}
 
 export const PREFERRED_UNREAL_MCP_SERVER_ID = 'ue-mcp-for-all-versions';
 const GAME_MCP_SERVER_IDS = new Set([
@@ -588,7 +597,11 @@ export function settingsWithDetectedGameFeatures(
   };
 }
 
-export function projectEngineLabel(engine: ProjectEngineKind | 'auto'): string {
+export function projectEngineLabel(
+  engine: ProjectEngineKind | 'auto',
+  locale: Locale = activeLocale(),
+): string {
+  const isZh = locale === 'zh-CN';
   switch (engine) {
     case 'unreal':
       return 'Unreal Engine';
@@ -599,16 +612,18 @@ export function projectEngineLabel(engine: ProjectEngineKind | 'auto'): string {
     case 'cocos':
       return 'Cocos';
     case 'unknown':
-      return '未识别';
+      return isZh ? '未识别' : 'Unknown';
     default:
-      return '自动';
+      return isZh ? '自动' : 'Auto';
   }
 }
 
 export function projectHealth(
   workspace: WorkspaceSummary,
   scan?: ProjectEnvironmentScan | null,
+  locale: Locale = activeLocale(),
 ): ProjectHealth {
+  const isZh = locale === 'zh-CN';
   const settings = projectSettingsFromMetadata(workspace.metadata);
   const enabledServers = settings.mcp.enabled
     ? settings.mcp.servers.filter((server) => server.enabled)
@@ -617,35 +632,45 @@ export function projectHealth(
   if (connected) {
     return {
       tone: 'connected',
-      label: 'MCP 已连接',
-      detail: `${connected.label}：${connected.lastProbe?.message ?? ''}`,
+      label: isZh ? 'MCP 已连接' : 'MCP connected',
+      detail: isZh
+        ? `${connected.label}：${connected.lastProbe?.message ?? ''}`
+        : `${connected.label}: ${connected.lastProbe?.message ?? ''}`,
     };
   }
   const failed = enabledServers.find((server) => server.lastProbe && !server.lastProbe.ok);
   if (failed) {
     return {
       tone: 'failed',
-      label: 'MCP 失败',
-      detail: `${failed.label}：${failed.lastProbe?.message ?? ''}`,
+      label: isZh ? 'MCP 失败' : 'MCP failed',
+      detail: isZh
+        ? `${failed.label}：${failed.lastProbe?.message ?? ''}`
+        : `${failed.label}: ${failed.lastProbe?.message ?? ''}`,
     };
   }
   if (enabledServers.length > 0) {
     return {
       tone: 'configured',
-      label: 'MCP 已配置',
-      detail: `${enabledServers.length} 个项目 MCP server 待探测`,
+      label: isZh ? 'MCP 已配置' : 'MCP configured',
+      detail: isZh
+        ? `${enabledServers.length} 个项目 MCP server 待探测`
+        : `${enabledServers.length} project MCP servers pending probe`,
     };
   }
   if (scan?.engine.engine && scan.engine.engine !== 'unknown') {
     return {
       tone: 'detected',
-      label: `检测到 ${scan.engine.label}`,
-      detail: '可在项目设置里应用推荐 MCP 配置',
+      label: isZh ? `检测到 ${scan.engine.label}` : `Detected ${scan.engine.label}`,
+      detail: isZh
+        ? '可在项目设置里应用推荐 MCP 配置'
+        : 'Recommended MCP config can be applied in Project Settings',
     };
   }
   return {
     tone: 'none',
-    label: '无项目 MCP',
-    detail: '未识别 UE / Unity / Godot / Cocos 项目',
+    label: isZh ? '无项目 MCP' : 'No project MCP',
+    detail: isZh
+      ? '未识别 UE / Unity / Godot / Cocos 项目'
+      : 'Unrecognized UE / Unity / Godot / Cocos project',
   };
 }

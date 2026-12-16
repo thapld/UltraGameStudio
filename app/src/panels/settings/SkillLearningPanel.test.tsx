@@ -740,4 +740,10 @@ describe('SkillLearningPanel scope persistence', () => {
     expect(host.create).not.toHaveBeenCalled();
     expect(Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i))).toEqual(['ultragamestudio.skillLearningConfig.v1']);
   });
+
+  it('defaults to English UI when locale prop is omitted', async () => {
+    await act(async () => { root.render(<SkillLearningPanel scope="global" />); });
+    expect(container.textContent).toContain('Global preferences save immediately');
+    expect(container.querySelector('input[aria-label="Enable automatic learning"]')).not.toBeNull();
+  });
 });

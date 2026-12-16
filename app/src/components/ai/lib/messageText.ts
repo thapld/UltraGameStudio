@@ -3,9 +3,10 @@ import { hasToolSentinel } from './toolEvent';
 import { cachedToolProjection } from './cachedToolProjection';
 import { createBoundedTextCache } from './boundedTextCache';
 import { formatClock, formatDuration } from '@/runtime/format';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 const ROUTE_LINE_RE =
-  /^⚙ (?:(?:路由：(?<route>.*?)(?: · 模型：(?<model>.*))?)|(?:模型：(?<modelOnly>.*)))$/m;
+  /^⚙ (?:(?:(?:路由：|Route:\s*)(?<route>.*?)(?: · (?:模型：|Model:\s*)(?<model>.*))?)|(?:(?:模型：|Model:\s*)(?<modelOnly>.*)))$/m;
 
 /** Leading `⏱ HH:MM:SS → HH:MM:SS · 耗时 …` line prepended to assistant turns. */
 const TIMING_LINE_RE = /^⏱[^\n]*(?:\n|$)/;
@@ -59,11 +60,14 @@ export function timingLineFromText(text: string): string {
  * completed assistant turn still shows its own clock instead of only the last
  * one. Returns '' when the message cannot produce a real timing.
  */
-export function turnTimingFromMessage(message: {
-  text: string;
-  createdAt?: number;
-  completedAt?: number;
-}): string {
+export function turnTimingFromMessage(
+  message: {
+    text: string;
+    createdAt?: number;
+    completedAt?: number;
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   const fromText = timingLineFromText(message.text);
   if (fromText) return fromText;
   const { createdAt, completedAt } = message;
@@ -76,7 +80,8 @@ export function turnTimingFromMessage(message: {
   ) {
     return '';
   }
-  return `⏱ ${formatClock(createdAt)} → ${formatClock(completedAt)} · 耗时 ${formatDuration(
+  const elapsedLabel = locale === 'zh-CN' ? '耗时' : 'Elapsed';
+  return `⏱ ${formatClock(createdAt)} → ${formatClock(completedAt)} · ${elapsedLabel} ${formatDuration(
     completedAt - createdAt,
   )}`;
 }

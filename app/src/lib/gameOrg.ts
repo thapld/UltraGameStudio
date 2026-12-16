@@ -26,7 +26,7 @@ import {
   type GameAssetCapability,
   type GameAssetCapabilityId,
 } from "./gameAssetCapabilities";
-import type { Locale } from "./i18n";
+import { DEFAULT_LOCALE, type Locale } from "./i18n";
 
 export interface GameOrgFunctionalSkill {
   id: string;
@@ -1389,7 +1389,7 @@ export function planGameOrgTask(
   options: PlanGameOrgTaskOptions = {},
 ): GameOrgTaskPlan {
   const trimmedQuery = query.trim();
-  const locale = options.locale ?? "zh-CN";
+  const locale = options.locale ?? DEFAULT_LOCALE;
   if (!trimmedQuery) {
     return {
       query: "",

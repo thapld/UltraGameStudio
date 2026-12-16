@@ -32,7 +32,7 @@ import {
   Columns2,
   type LucideIcon,
 } from 'lucide-react';
-import { t } from '@/lib/i18n';
+import { DEFAULT_LOCALE, t } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
 import {
   isOutputAsset,
@@ -62,7 +62,7 @@ import { historyStore } from '@/store/history/store';
 import VideoPlayer from '@/components/ai/VideoPlayer';
 import AssetDetails from '@/components/ai/AssetDetails';
 import { assetThumbnail, probeAssetFile } from '@/lib/assetPreviewCache';
-import { ASSET_CATEGORIES, ASSET_SOURCE_LABELS, assetCategory, assetInScope, filterHubAssets, hasAssetCompareSource, type AssetCategory, type AssetScope } from '@/lib/assetHubModel';
+import { assetCategory, assetInScope, filterHubAssets, getAssetCategories, getAssetSourceLabels, hasAssetCompareSource, type AssetCategory, type AssetScope } from '@/lib/assetHubModel';
 import './ArtifactsPanel.css';
 
 /**
@@ -259,8 +259,9 @@ function StatusBadge({
   entry: AssetEntry;
   locale: Locale;
 }) {
+  const isZh = locale === 'zh-CN';
   if (entry.availability === 'missing' && entry.status !== 'pending') {
-    return <span className="inline-flex items-center gap-1 text-[11px] text-status-error"><XCircle size={12} aria-hidden="true" />文件缺失</span>;
+    return <span className="inline-flex items-center gap-1 text-[11px] text-status-error"><XCircle size={12} aria-hidden="true" />{isZh ? '文件缺失' : 'Missing file'}</span>;
   }
   if (entry.status === 'pending') {
     return (
@@ -332,9 +333,10 @@ function useResolvedPreview(entry: AssetEntry): string | null {
   return resolved;
 }
 
-function AssetPreview({ entry }: { entry: AssetEntry }) {
+function AssetPreview({ entry, locale }: { entry: AssetEntry; locale: Locale }) {
+  const isZh = locale === 'zh-CN';
   const src = useResolvedPreview(entry);
-  if (!src) return <div className="artifact-preview-empty"><ImageIcon size={24} strokeWidth={1} /><span>{entry.availability === 'missing' ? '文件缺失' : '暂无缩略图'}</span></div>;
+  if (!src) return <div className="artifact-preview-empty"><ImageIcon size={24} strokeWidth={1} /><span>{entry.availability === 'missing' ? (isZh ? '文件缺失' : 'Missing file') : (isZh ? '暂无缩略图' : 'No thumbnail')}</span></div>;
   const isImage = entry.kind === 'image' || entry.kind === 'sprite';
   const isVideo = entry.kind === 'video';
   const isAudio =
@@ -382,6 +384,9 @@ function DownloadRow({
   onDetails: (entry: AssetEntry) => void;
   grid?: boolean;
 }) {
+  const isZh = locale === 'zh-CN';
+  const categories = getAssetCategories(locale);
+  const sourceLabels = getAssetSourceLabels(locale);
   const isLink = assetCategory(entry) === 'link';
   const Icon = isLink ? Link2 : KIND_ICON[entry.kind] ?? FileDown;
   const size = formatBytes(entry.sizeBytes);
@@ -436,43 +441,43 @@ function DownloadRow({
       className={`artifact-entry ${grid ? 'artifact-card' : 'artifact-table-row'} ${canJumpToSession ? 'has-session' : ''}`}
       style={{ contentVisibility: 'auto', containIntrinsicSize: grid ? '0 260px' : '0 64px' }}
     >
-      {grid && <button type="button" className="artifact-card-preview" aria-label={`预览产物：${entry.title}`} onClick={event => { event.stopPropagation(); onDetails(entry); }}>
-        {['image', 'sprite', 'video', 'audio', 'music', 'speech'].includes(entry.kind) && entry.status === 'success' ? <AssetPreview entry={entry} /> : <Icon size={32} strokeWidth={1} />}
+      {grid && <button type="button" className="artifact-card-preview" aria-label={isZh ? `预览产物：${entry.title}` : `Preview asset: ${entry.title}`} onClick={event => { event.stopPropagation(); onDetails(entry); }}>
+        {['image', 'sprite', 'video', 'audio', 'music', 'speech'].includes(entry.kind) && entry.status === 'success' ? <AssetPreview entry={entry} locale={locale} /> : <Icon size={32} strokeWidth={1} />}
       </button>}
       <div className="artifact-name-cell">
         <span className="artifact-kind-icon"><Icon size={14} aria-hidden="true" /></span>
         <div className="artifact-name-content">
-          {grid && <span className="artifact-kind-label">{isLink ? '链接' : ASSET_CATEGORIES.find(item => item.id === assetCategory(entry))?.label ?? '文件'}</span>}
-          <button type="button" className="artifact-title" title={entry.title} aria-label={`查看产物：${entry.title}`} onClick={event => { event.stopPropagation(); onDetails(entry); }}>{entry.title}{isLink && <ExternalLink size={10} />}</button>
+          {grid && <span className="artifact-kind-label">{isLink ? (isZh ? '链接' : 'Link') : categories.find(item => item.id === assetCategory(entry))?.label ?? (isZh ? '文件' : 'File')}</span>}
+          <button type="button" className="artifact-title" title={entry.title} aria-label={isZh ? `查看产物：${entry.title}` : `View asset: ${entry.title}`} onClick={event => { event.stopPropagation(); onDetails(entry); }}>{entry.title}{isLink && <ExternalLink size={10} />}</button>
           {entry.status !== 'success' || entry.availability === 'missing' ? <div className="artifact-status"><StatusBadge entry={entry} locale={locale} />{entry.error && <span title={entry.error}>{entry.error}</span>}</div> : null}
           {!grid && size && <span className="artifact-kind-label">{size}</span>}
         </div>
       </div>
-      <div className="artifact-location-cell" title={entry.localPath ?? entry.remoteUrl}>{entry.localPath ?? entry.remoteUrl ?? '暂无路径'}</div>
+      <div className="artifact-location-cell" title={entry.localPath ?? entry.remoteUrl}>{entry.localPath ?? entry.remoteUrl ?? (isZh ? '暂无路径' : 'No path')}</div>
       <div className="artifact-session-cell">
-        <span title={entry.sessionTitle ?? entry.sessionId}>{entry.sessionTitle ?? (entry.sessionId ? '来源会话' : '来源未知')}{entry.provenance === 'inferred' ? ' · 推断' : ''}</span>
-        <time>{new Date(entry.finishedAt ?? entry.startedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} {formatTime(entry.finishedAt ?? entry.startedAt)}</time>
-        {grid && <span className="artifact-conversation"><FolderOpen size={11} />{canJumpToSession ? '查看对话' : ASSET_SOURCE_LABELS[entry.source]}</span>}
+        <span title={entry.sessionTitle ?? entry.sessionId}>{entry.sessionTitle ?? (entry.sessionId ? (isZh ? '来源会话' : 'Source session') : (isZh ? '来源未知' : 'Unknown source'))}{entry.provenance === 'inferred' ? (isZh ? ' · 推断' : ' · Inferred') : ''}</span>
+        <time>{new Date(entry.finishedAt ?? entry.startedAt).toLocaleDateString(locale, { month: 'numeric', day: 'numeric' })} {formatTime(entry.finishedAt ?? entry.startedAt)}</time>
+        {grid && <span className="artifact-conversation"><FolderOpen size={11} />{canJumpToSession ? (isZh ? '查看对话' : 'View conversation') : sourceLabels[entry.source]}</span>}
       </div>
       <div
         className="artifact-row-actions"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <button type="button" aria-label={entry.favorite ? '取消收藏' : '收藏产物'} title={entry.favorite ? '取消收藏' : '收藏产物'} onClick={() => updateAssetDetails(entry.id, { favorite: !entry.favorite })} className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-accent"><Star size={13} fill={entry.favorite ? 'currentColor' : 'none'} /></button>
+        <button type="button" aria-label={entry.favorite ? (isZh ? '取消收藏' : 'Unfavorite') : (isZh ? '收藏产物' : 'Favorite asset')} title={entry.favorite ? (isZh ? '取消收藏' : 'Unfavorite') : (isZh ? '收藏产物' : 'Favorite asset')} onClick={() => updateAssetDetails(entry.id, { favorite: !entry.favorite })} className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-accent"><Star size={13} fill={entry.favorite ? 'currentColor' : 'none'} /></button>
         {hasCompare && (
           <button
             type="button"
             data-asset-compare-action="true"
-            aria-label={`Before/After 对比：${entry.title}`}
-            title="Before/After 对比"
+            aria-label={isZh ? `Before/After 对比：${entry.title}` : `Before/After compare: ${entry.title}`}
+            title={isZh ? 'Before/After 对比' : 'Before/After Compare'}
             onClick={() => onDetails(entry)}
             className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-accent"
           >
             <Columns2 size={13} />
           </button>
         )}
-        <button type="button" aria-label="产物详情" title="产物详情" onClick={() => onDetails(entry)} className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-fg-dim"><Info size={13} /></button>
+        <button type="button" aria-label={isZh ? '产物详情' : 'Asset details'} title={isZh ? '产物详情' : 'Asset details'} onClick={() => onDetails(entry)} className="flex h-7 w-7 items-center justify-center rounded border border-border-soft text-fg-dim"><Info size={13} /></button>
         {entry.status === 'success' && entry.localPath && (
           <>
             <button
@@ -545,6 +550,7 @@ function AssetSection({
   onDetails: (entry: AssetEntry) => void;
   layout: 'auto' | 'grid' | 'list';
 }) {
+  const isZh = locale === 'zh-CN';
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const [visibleCount, setVisibleCount] = useState(INITIAL_RENDERED_ASSETS);
   const resetKey = `${entries.length}:${entries[0]?.id ?? ''}:${
@@ -592,7 +598,7 @@ function AssetSection({
         {title}
         <span className={`ml-1.5 ${countClassName}`}>{count}</span>
       </h3>
-      {(layout === 'list' || (layout === 'auto' && !entries.every(entry => ['image', 'sprite'].includes(entry.kind)))) && <div className="artifact-table-head" aria-hidden="true"><span>{entries.every(entry => assetCategory(entry) === 'link') ? '链接标题' : '名称'}</span><span>{entries.every(entry => assetCategory(entry) === 'link') ? 'URL' : '路径'}</span><span>会话</span></div>}
+      {(layout === 'list' || (layout === 'auto' && !entries.every(entry => ['image', 'sprite'].includes(entry.kind)))) && <div className="artifact-table-head" aria-hidden="true"><span>{entries.every(entry => assetCategory(entry) === 'link') ? (isZh ? '链接标题' : 'Link Title') : (isZh ? '名称' : 'Name')}</span><span>{entries.every(entry => assetCategory(entry) === 'link') ? 'URL' : (isZh ? '路径' : 'Path')}</span><span>{isZh ? '会话' : 'Session'}</span></div>}
       <ul className={layout === 'grid' || (layout === 'auto' && entries.every(entry => ['image', 'sprite'].includes(entry.kind))) ? 'artifacts-grid' : 'artifact-table'}>
         {visibleEntries.map((entry) => (
           <DownloadRow
@@ -621,12 +627,17 @@ function AssetSection({
 }
 
 export default function ArtifactsPanel({
-  locale,
+  locale: localeProp,
   onClose,
 }: {
-  locale: Locale;
+  locale?: Locale;
   onClose: () => void;
 }) {
+  const storeLocale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
+  const locale = localeProp ?? storeLocale;
+  const isZh = locale === 'zh-CN';
+  const categories = getAssetCategories(locale);
+  const sourceLabels = getAssetSourceLabels(locale);
   const assets = useSyncExternalStore(subscribeAssets, getAssets);
   const selectSession = useStore((s) => s.selectSession);
   const historyReady = useStore((s) => s.historyReady);
@@ -802,7 +813,7 @@ export default function ArtifactsPanel({
         <div className="artifacts-header">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="downloads-title" className="artifacts-heading">{t(locale, 'downloads.title')}</h2>
-            <label className="artifacts-search"><Search size={14} aria-hidden="true" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索名称、路径或会话" aria-label="搜索产物" /></label>
+            <label className="artifacts-search"><Search size={14} aria-hidden="true" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={isZh ? '搜索名称、路径或会话' : 'Search name, path, or session'} aria-label={isZh ? '搜索产物' : 'Search assets'} /></label>
             {finishedAll.length > 0 && (
               <button
                 type="button"
@@ -811,31 +822,31 @@ export default function ArtifactsPanel({
                 }
                 className="shrink-0 rounded-md border border-border bg-panel-2 px-2.5 py-1.5 text-xs text-fg-dim transition-colors hover:border-status-error hover:text-status-error"
               >
-                清除当前结果
+                {isZh ? '清除当前结果' : 'Clear filtered'}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              title="返回对话"
-              aria-label="返回对话"
+              title={isZh ? '返回对话' : 'Back to chat'}
+              aria-label={isZh ? '返回对话' : 'Back to chat'}
               className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs text-fg-faint transition-colors hover:bg-panel-2 hover:text-fg"
             >
-              <ArrowLeft size={14} />返回对话
+              <ArrowLeft size={14} />{isZh ? '返回对话' : 'Back to chat'}
             </button>
           </div>
 
           <div className="artifacts-filters">
-            <select aria-label="查看范围" value={scope} onChange={event => setScope(event.target.value as AssetScope)} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg">
-              <option value="workspace" disabled={!activeWorkspaceId}>当前项目</option><option value="session" disabled={!activeSessionId || !activeWorkspaceId}>当前会话</option><option value="all">全部已索引项目</option>
+            <select aria-label={isZh ? '查看范围' : 'Scope'} value={scope} onChange={event => setScope(event.target.value as AssetScope)} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg">
+              <option value="workspace" disabled={!activeWorkspaceId}>{isZh ? '当前项目' : 'Current project'}</option><option value="session" disabled={!activeSessionId || !activeWorkspaceId}>{isZh ? '当前会话' : 'Current session'}</option><option value="all">{isZh ? '全部已索引项目' : 'All indexed projects'}</option>
             </select>
-            <select aria-label="产物来源" value={source} onChange={event => setSource(event.target.value)} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg"><option value="all">全部来源</option>{Object.entries(ASSET_SOURCE_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-            <select aria-label="显示方式" value={layout} onChange={event => setLayout(event.target.value as typeof layout)} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg"><option value="auto">图片网格 / 文件列表</option><option value="grid">网格</option><option value="list">列表</option></select>
-            <select aria-label="时间排序" value={oldestFirst ? 'oldest' : 'newest'} onChange={event => setOldestFirst(event.target.value === 'oldest')} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg"><option value="newest">最新优先</option><option value="oldest">最早优先</option></select>
-            <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)} className={`rounded border px-2 py-1.5 ${favoritesOnly ? 'border-accent text-accent' : 'border-border text-fg-dim'}`}>只看收藏</button>
-            <span className="ml-auto text-fg-faint">{indexing ? '正在回填历史…' : `${filtered.length} 项结果`}</span>
+            <select aria-label={isZh ? '产物来源' : 'Asset source'} value={source} onChange={event => setSource(event.target.value)} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg"><option value="all">{isZh ? '全部来源' : 'All sources'}</option>{Object.entries(sourceLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+            <select aria-label={isZh ? '显示方式' : 'Layout'} value={layout} onChange={event => setLayout(event.target.value as typeof layout)} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg"><option value="auto">{isZh ? '图片网格 / 文件列表' : 'Image grid / File list'}</option><option value="grid">{isZh ? '网格' : 'Grid'}</option><option value="list">{isZh ? '列表' : 'List'}</option></select>
+            <select aria-label={isZh ? '时间排序' : 'Sort order'} value={oldestFirst ? 'oldest' : 'newest'} onChange={event => setOldestFirst(event.target.value === 'oldest')} className="rounded border border-border bg-panel-2 px-2 py-1.5 text-fg"><option value="newest">{isZh ? '最新优先' : 'Newest first'}</option><option value="oldest">{isZh ? '最早优先' : 'Oldest first'}</option></select>
+            <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)} className={`rounded border px-2 py-1.5 ${favoritesOnly ? 'border-accent text-accent' : 'border-border text-fg-dim'}`}>{isZh ? '只看收藏' : 'Favorites only'}</button>
+            <span className="ml-auto text-fg-faint">{indexing ? (isZh ? '正在回填历史…' : 'Indexing history…') : (isZh ? `${filtered.length} 项结果` : `${filtered.length} results`)}</span>
           </div>
-          <div className="artifacts-categories" aria-label="产物分类">{ASSET_CATEGORIES.map(item => <button key={item.id} type="button" aria-pressed={category === item.id} onClick={() => { setCategory(item.id); setSource('all'); }} className={category === item.id ? 'is-active' : ''}>{item.label}<span>{counts.get(item.id) ?? 0}</span></button>)}</div>
+          <div className="artifacts-categories" aria-label={isZh ? '产物分类' : 'Asset categories'}>{categories.map(item => <button key={item.id} type="button" aria-pressed={category === item.id} onClick={() => { setCategory(item.id); setSource('all'); }} className={category === item.id ? 'is-active' : ''}>{item.label}<span>{counts.get(item.id) ?? 0}</span></button>)}</div>
           {getAssetIndexError() && <p role="alert" className="mt-2 text-xs text-status-error">{getAssetIndexError()}</p>}
         </div>
 
@@ -847,7 +858,7 @@ export default function ArtifactsPanel({
                 className="text-fg-faint/60"
                 aria-hidden="true"
               />
-              <span>暂无产物。生成、下载或修改文件后会出现在这里。</span>
+              <span>{isZh ? '暂无产物。生成、下载或修改文件后会出现在这里。' : 'No assets yet. Generated, downloaded, or modified files will appear here.'}</span>
             </div>
           ) : noMatch ? (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-sm text-fg-faint">
@@ -884,13 +895,14 @@ export default function ArtifactsPanel({
               )}
               {layout === 'auto' && ['image', 'file', 'link'].map(group => {
                 const items = finished.filter(entry => (['image', 'sprite'].includes(entry.kind) ? 'image' : assetCategory(entry) === 'link' ? 'link' : 'file') === group);
-                return items.length ? <AssetSection key={group} title={group === 'image' ? '图片' : group === 'link' ? '链接' : '文件与媒体'} count={items.length} countClassName="text-fg-dim" entries={items} locale={locale} scrollRootRef={scrollRootRef} onJumpToSession={handleJumpToSession} onDetails={entry => setDetailId(entry.id)} layout={group === 'image' ? 'grid' : 'list'} /> : null;
+                const sectionTitle = group === 'image' ? (isZh ? '图片' : 'Images') : group === 'link' ? (isZh ? '链接' : 'Links') : (isZh ? '文件与媒体' : 'Files & Media');
+                return items.length ? <AssetSection key={group} title={sectionTitle} count={items.length} countClassName="text-fg-dim" entries={items} locale={locale} scrollRootRef={scrollRootRef} onJumpToSession={handleJumpToSession} onDetails={entry => setDetailId(entry.id)} layout={group === 'image' ? 'grid' : 'list'} /> : null;
               })}
             </div>
           )}
         </div>
       </section>
-      {detailId && assets.find(entry => entry.id === detailId) && <AssetDetails inline key={detailId} entry={assets.find(entry => entry.id === detailId)!} onClose={() => setDetailId(null)} onJump={handleJumpToSession} onReuse={onClose} />}
+      {detailId && assets.find(entry => entry.id === detailId) && <AssetDetails inline key={detailId} locale={locale} entry={assets.find(entry => entry.id === detailId)!} onClose={() => setDetailId(null)} onJump={handleJumpToSession} onReuse={onClose} />}
       </div>
     </div>
   );

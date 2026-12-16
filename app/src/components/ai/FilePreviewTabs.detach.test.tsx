@@ -81,7 +81,7 @@ describe('FilePreviewTabs detached window support', () => {
       });
     });
 
-    const detachButton = host.querySelector<HTMLButtonElement>('[aria-label="在独立窗口打开：Guide.md"]');
+    const detachButton = host.querySelector<HTMLButtonElement>('[aria-label="Open in separate window: Guide.md"]');
     expect(detachButton).not.toBeNull();
 
     await act(async () => {

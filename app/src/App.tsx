@@ -17,6 +17,7 @@ import {
   type LegacyBrandMigrationProgress,
 } from '@/lib/tauri';
 import { useStore } from '@/store/useStore';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { setActiveSettingsProfile } from '@/lib/settingsProfile';
 import { profileIdForWorkspacePath } from '@/lib/settingsProfile';
 
@@ -49,7 +50,7 @@ function subscribeStartupStorageMigration(
  */
 export default function App() {
   const initHistory = useStore((s) => s.initHistory);
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const sessionKey = useStore((s) => `${s.activeWorkspaceId ?? ''}:${s.activeSessionId ?? ''}`);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const startupMigration = useStartupStorageMigration();
@@ -82,7 +83,7 @@ export default function App() {
           </div>
         </div>
         <StatusBar />
-        <StartupStorageMigrationOverlay progress={startupMigration.progress} />
+        <StartupStorageMigrationOverlay progress={startupMigration.progress} locale={locale} />
       </TitleBarLayout>
     </div>
     </MainSurfaceProvider>
@@ -160,9 +161,12 @@ function useStartupStorageMigration(): {
 
 function StartupStorageMigrationOverlay({
   progress,
+  locale = DEFAULT_LOCALE,
 }: {
   progress: LegacyBrandMigrationProgress | null;
+  locale?: Locale;
 }) {
+  const isZh = locale === 'zh-CN';
   const percent = useMemo(() => {
     if (!progress?.filesTotal) return null;
     return Math.min(100, Math.round((progress.filesDone / progress.filesTotal) * 100));
@@ -179,29 +183,30 @@ function StartupStorageMigrationOverlay({
 
   const phaseText =
     progress.phase === 'scanning'
-      ? '扫描旧版配置'
+      ? (isZh ? '扫描旧版配置' : 'Scanning legacy settings')
       : progress.phase === 'copying'
-        ? '复制旧版配置'
+        ? (isZh ? '复制旧版配置' : 'Copying legacy settings')
         : progress.phase === 'archiving'
-          ? '归档旧目录'
-          : '准备迁移配置';
+          ? (isZh ? '归档旧目录' : 'Archiving legacy directories')
+          : (isZh ? '准备迁移配置' : 'Preparing settings migration');
   const fileText =
     progress.filesTotal > 0
-      ? `${progress.filesDone}/${progress.filesTotal} 个文件`
-      : `${progress.dirsDone} 个目录`;
+      ? (isZh ? `${progress.filesDone}/${progress.filesTotal} 个文件` : `${progress.filesDone}/${progress.filesTotal} files`)
+      : (isZh ? `${progress.dirsDone} 个目录` : `${progress.dirsDone} directories`);
   const pathText = shortMigrationPath(progress.currentPath);
+  const progressLabel = isZh ? '旧版配置迁移进度' : 'Legacy settings migration progress';
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 p-4">
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="旧版配置迁移进度"
+        aria-label={progressLabel}
         className="w-full max-w-md rounded-md border border-border bg-panel p-5 text-fg shadow-2xl"
       >
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-semibold">正在迁移旧版配置</div>
+            <div className="text-sm font-semibold">{isZh ? '正在迁移旧版配置' : 'Migrating legacy settings'}</div>
             <div className="mt-1 text-xs text-fg-dim">{phaseText}</div>
           </div>
           <div className="shrink-0 rounded border border-border bg-bg px-2 py-1 font-mono text-xs text-fg-dim">
@@ -210,7 +215,7 @@ function StartupStorageMigrationOverlay({
         </div>
         <div
           role="progressbar"
-          aria-label="旧版配置迁移进度"
+          aria-label={progressLabel}
           aria-valuemin={0}
           aria-valuemax={100}
           {...(percent === null ? {} : { 'aria-valuenow': percent })}
@@ -227,7 +232,7 @@ function StartupStorageMigrationOverlay({
         </div>
         <div className="mt-3 flex items-center justify-between gap-3 text-xs text-fg-dim">
           <span>{fileText}</span>
-          <span>{progress.rootsDone}/{progress.rootsTotal} 个目录</span>
+          <span>{isZh ? `${progress.rootsDone}/${progress.rootsTotal} 个目录` : `${progress.rootsDone}/${progress.rootsTotal} directories`}</span>
         </div>
         {pathText && (
           <div

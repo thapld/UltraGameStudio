@@ -43,7 +43,7 @@ describe('reskinCompare', () => {
     expect(exact.exactPixelMatch).toBe(true);
     expect(exact.aspectRatioMismatch).toBe(false);
     expect(exact.pixelDelta).toEqual({ width: 0, height: 0 });
-    expect(exact.badgeText).toBe('Gốc 512×512 vs Mới 512×512');
+    expect(exact.badgeText).toBe('Original 512×512 vs New 512×512');
     expect(exact.warningText).toBeNull();
 
     const sameRatioDifferentSize = compareDimensions(
@@ -54,9 +54,9 @@ describe('reskinCompare', () => {
     expect(sameRatioDifferentSize.exactPixelMatch).toBe(false);
     expect(sameRatioDifferentSize.aspectRatioMismatch).toBe(false);
     expect(sameRatioDifferentSize.pixelDelta).toEqual({ width: 512, height: 512 });
-    expect(sameRatioDifferentSize.badgeText).toBe('Gốc 512×512 vs Mới 1024×1024');
+    expect(sameRatioDifferentSize.badgeText).toBe('Original 512×512 vs New 1024×1024');
     expect(sameRatioDifferentSize.warningText).toContain('+512×+512 px');
-    expect(sameRatioDifferentSize.warningText).not.toContain('lệch tỷ lệ');
+    expect(sameRatioDifferentSize.warningText).not.toContain('aspect ratio mismatch');
 
     const ratioDrift = compareDimensions(
       { width: 1200, height: 630 },
@@ -66,12 +66,17 @@ describe('reskinCompare', () => {
     expect(ratioDrift.aspectRatioMismatch).toBe(true);
     expect(ratioDrift.pixelDelta).toEqual({ width: -176, height: 394 });
     expect(ratioDrift.warningText).toContain('-176×+394 px');
-    expect(ratioDrift.warningText).toContain('lệch tỷ lệ');
+    expect(ratioDrift.warningText).toContain('aspect ratio mismatch');
 
     const partial = compareDimensions({ width: 800, height: 600 }, null);
     expect(partial.status).toBe('unknown');
-    expect(partial.badgeText).toBe('Gốc 800×600 vs Mới ?×?');
+    expect(partial.badgeText).toBe('Original 800×600 vs New ?×?');
     expect(partial.warningText).toBeNull();
+
+    const unknown = compareDimensions(null, null);
+    expect(unknown.status).toBe('unknown');
+    expect(unknown.badgeText).toBe('Unknown dimensions (Original ?×? vs New ?×?)');
+    expect(unknown.warningText).toBeNull();
   });
 
   it('extracts compareBeforePath and dimensions from AssetEntry.meta variants', () => {

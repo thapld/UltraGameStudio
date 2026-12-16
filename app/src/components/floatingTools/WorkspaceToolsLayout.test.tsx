@@ -50,10 +50,10 @@ async function clickText(text: string) {
 
 describe('标题栏浏览器入口', () => {
   it('每次点击都新建浏览器标签，切换及关闭时保留其他标签', async () => {
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     const first = container.querySelector<HTMLElement>('[data-ugs-browser-panel]')!;
-    await click('[aria-label="打开浏览器"]');
-    const tabs = container.querySelectorAll<HTMLElement>('[role="tab"][aria-label="浏览器"]');
+    await click('[aria-label="Open browser"]');
+    const tabs = container.querySelectorAll<HTMLElement>('[role="tab"][aria-label="Browser"]');
     const panes = container.querySelectorAll<HTMLElement>('[data-ugs-browser-panel]');
     expect(tabs).toHaveLength(2);
     expect(panes).toHaveLength(2);
@@ -62,15 +62,15 @@ describe('标题栏浏览器入口', () => {
     await act(async () => tabs[0].click());
     expect(first.hidden).toBe(false);
     expect(panes[1].hidden).toBe(true);
-    const closeButtons = container.querySelectorAll<HTMLButtonElement>('[aria-label="关闭预览：浏览器"]');
+    const closeButtons = container.querySelectorAll<HTMLButtonElement>('[aria-label="Close preview: Browser"]');
     await act(async () => closeButtons[0].click());
-    expect(container.querySelectorAll('[role="tab"][aria-label="浏览器"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[role="tab"][aria-label="Browser"]')).toHaveLength(1);
     expect(container.querySelector('[data-ugs-browser-panel]')).toBe(panes[1]);
     expect(panes[1].hidden).toBe(false);
   });
 
   it('位于标题栏操作区首位，移除原工作区悬浮工具', async () => {
-    const action = container.querySelector<HTMLButtonElement>('[aria-label="打开浏览器"]')!;
+    const action = container.querySelector<HTMLButtonElement>('[aria-label="Open browser"]')!;
     expect(action.closest('.ugs-titlebar-content')).not.toBeNull();
     expect(action.parentElement?.firstElementChild).toBe(action);
     expect(container.querySelector('.ugs-workspace-chat-region [aria-label="快捷工具"]')).toBeNull();
@@ -83,39 +83,39 @@ describe('标题栏浏览器入口', () => {
     const closed = vi.fn();
     window.addEventListener(CLOSE_PROJECT_RIGHT_PANEL_EVENT, closed);
     try {
-      await click('[aria-label="打开浏览器"]');
+      await click('[aria-label="Open browser"]');
       const pane = container.querySelector<HTMLElement>('[data-ugs-browser-panel]')!;
       expect(pane.dataset.expanded).toBe('true');
       expect(pane.hidden).toBe(false);
-      expect(container.querySelector('[role="tab"][aria-label="浏览器"]')?.getAttribute('aria-selected')).toBe('true');
+      expect(container.querySelector('[role="tab"][aria-label="Browser"]')?.getAttribute('aria-selected')).toBe('true');
       expect(closed).not.toHaveBeenCalled();
     } finally { window.removeEventListener(CLOSE_PROJECT_RIGHT_PANEL_EVENT, closed); }
   });
 
   it('切换会话时保留浏览器，重新点击入口新建标签', async () => {
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     const first = container.querySelector<HTMLElement>('[data-ugs-browser-panel]')!;
-    await click('[aria-label="会话信息流"]');
+    await click('[aria-label="Session messages"]');
     expect(first.hidden).toBe(true);
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     const panes = container.querySelectorAll<HTMLElement>('[data-ugs-browser-panel]');
     expect(panes).toHaveLength(2);
     expect(panes[0]).toBe(first);
     expect(first.hidden).toBe(true);
     expect(panes[1].hidden).toBe(false);
-    expect(container.querySelectorAll('[role="tab"][aria-label="浏览器"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[role="tab"][aria-label="Browser"]')).toHaveLength(2);
   });
 
   it('跨工作区保留当前浏览器，切换文件或其他主界面时隐藏', async () => {
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     const pane = container.querySelector<HTMLElement>('[data-ugs-browser-panel]')!;
     await act(async () => useFilePreviewTabs.getState().open({ ref: { path: 'one.md', basename: 'one.md' }, previewFile: vi.fn(), diffEnabled: false, canOpenExternally: false }));
     expect(pane.hidden).toBe(true);
-    await click('[role="tab"][aria-label="浏览器"]');
+    await click('[role="tab"][aria-label="Browser"]');
     expect(pane.hidden).toBe(false);
     await act(async () => useStore.setState({ composer: { ...useStore.getState().composer, workspace: 'E:/Other' } }));
     expect(pane.hidden).toBe(false);
-    expect(container.querySelector('[role="tab"][aria-label="浏览器"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('[role="tab"][aria-label="Browser"]')?.getAttribute('aria-selected')).toBe('true');
     await clickText('切换到任务');
     expect(pane.hidden).toBe(true);
     await clickText('切换到会话');
@@ -124,26 +124,26 @@ describe('标题栏浏览器入口', () => {
   });
 
   it('还原到侧栏后点击标题栏，新建标签并保留原浏览器', async () => {
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     const pane = container.querySelector<HTMLElement>('[data-ugs-browser-panel]')!;
     await clickText('还原侧栏');
-    expect(container.querySelector('[role="tab"][aria-label="浏览器"]')).toBeNull();
+    expect(container.querySelector('[role="tab"][aria-label="Browser"]')).toBeNull();
     expect(pane.dataset.expanded).toBe('false');
     expect(pane.hidden).toBe(false);
     await act(async () => useStore.setState({ composer: { ...useStore.getState().composer, workspace: 'E:/Other' } }));
     expect(pane.hidden).toBe(false);
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     const panes = container.querySelectorAll<HTMLElement>('[data-ugs-browser-panel]');
     expect(panes).toHaveLength(2);
     expect(panes[0]).toBe(pane);
     expect(pane.dataset.expanded).toBe('true');
     expect(pane.hidden).toBe(true);
     expect(panes[1].hidden).toBe(false);
-    expect(container.querySelectorAll('[role="tab"][aria-label="浏览器"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[role="tab"][aria-label="Browser"]')).toHaveLength(2);
   });
 
   it('手动还原到侧栏后，打开文件面板会关闭浏览器侧栏', async () => {
-    await click('[aria-label="打开浏览器"]');
+    await click('[aria-label="Open browser"]');
     await clickText('还原侧栏');
     await act(async () => window.dispatchEvent(new CustomEvent(PROJECT_RIGHT_PANEL_VISIBILITY_EVENT, { detail: { open: true } })));
     expect(container.querySelector('[data-ugs-browser-panel]')).toBeNull();

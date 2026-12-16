@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+import type { Locale } from '@/lib/i18n';
 import { translatePublicText } from '@/lib/publicTranslation';
 import {
   subscribeTranslationSettings,
@@ -88,7 +88,7 @@ function guessSourceLocale(description: string, target: Locale): Locale {
   if (CYRILLIC_RE.test(description)) return 'ru-RU';
   if (ARABIC_RE.test(description)) return 'ar-SA';
   if (DEVANAGARI_RE.test(description)) return 'hi-IN';
-  return target === 'en-US' ? DEFAULT_LOCALE : 'en-US';
+  return target === 'en-US' ? 'zh-CN' : 'en-US';
 }
 
 export function cachedPluginDescriptionTranslation(

@@ -290,13 +290,13 @@ describe('isolated temporary chat', () => {
     const storageKey = `ultragamestudio.temporaryChat.sessions.v1:${encodeURIComponent(key)}`;
     localStorage.setItem(storageKey, '{');
     const group = new ChatSessions(key); group.create();
-    expect(group.storageError).toContain('停止写入');
+    expect(group.storageError).toContain('writes paused');
     expect(localStorage.getItem(storageKey)).toBe('{');
     localStorage.removeItem(storageKey);
     const quota = new ChatSessions(`quota-${crypto.randomUUID()}`);
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     quota.create();
-    expect(quota.storageError).toContain('保存失败');
+    expect(quota.storageError).toContain('Failed to save Quick Chat history');
     write.mockRestore();
   });
 });

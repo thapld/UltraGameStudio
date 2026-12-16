@@ -18,11 +18,18 @@ describe('tool catalog panel', () => {
   it('renders real schema and cache status without permission switches', async () => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
     await act(async () => root.render(<ToolCatalogPanel scope={scope} snapshot={snapshot('a', 'lookup')} mode="project" />));
+    expect(container.textContent).toContain('Last discovered only');
+    expect(container.textContent).toContain('Current connection unverified');
+    expect(container.textContent).toContain('Exposure unknown');
+    expect(container.querySelector('pre')?.textContent).toContain('object');
+    expect(container.querySelector('input[type=checkbox]')).toBeNull();
+  });
+  it('preserves Chinese labels when locale is zh-CN', async () => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    await act(async () => root.render(<ToolCatalogPanel scope={scope} snapshot={snapshot('a', 'lookup')} mode="project" locale="zh-CN" />));
     expect(container.textContent).toContain('仅上次发现');
     expect(container.textContent).toContain('未验证当前连接');
     expect(container.textContent).toContain('暴露方式未知');
-    expect(container.querySelector('pre')?.textContent).toContain('object');
-    expect(container.querySelector('input[type=checkbox]')).toBeNull();
   });
   it('drops an old pending response after switching sessions', async () => {
     let resolveA!: (s: ToolCatalogSnapshot) => void;

@@ -13,14 +13,17 @@ describe('生成物卡片', () => {
     try {
       await act(async () => root.render(<GeneratedArtifactsCard artifacts={[artifact]} cwd="E:/Game" onOpenFile={onOpenFile} />));
       expect(container.textContent).toContain('报告.docx');
-      await act(async () => (container.querySelector('button[aria-label="打开生成物：报告.docx"]') as HTMLButtonElement).click());
+      await act(async () => (container.querySelector('button[aria-label="Open artifact: 报告.docx"]') as HTMLButtonElement).click());
       expect(onOpenFile).toHaveBeenLastCalledWith(artifact.ref);
-      await act(async () => (container.querySelector('button[aria-label="在文件夹中显示：报告.docx"]') as HTMLButtonElement).click());
+      await act(async () => (container.querySelector('button[aria-label="Show in folder: 报告.docx"]') as HTMLButtonElement).click());
       expect(onOpenFile).toHaveBeenLastCalledWith(artifact.ref, { reveal: true });
       await act(async () => root.unmount());
       root = createRoot(container);
       await act(async () => root.render(<GeneratedArtifactsCard artifacts={JSON.parse(JSON.stringify([artifact]))} onOpenFile={onOpenFile} />));
       expect(container.querySelector('section[data-ugs-generated-artifacts]')).not.toBeNull();
+      await act(async () => root.render(<GeneratedArtifactsCard artifacts={[artifact]} cwd="E:/Game" locale="zh-CN" onOpenFile={onOpenFile} />));
+      expect(container.querySelector('button[aria-label="打开生成物：报告.docx"]')).not.toBeNull();
+      expect(container.querySelector('button[aria-label="在文件夹中显示：报告.docx"]')).not.toBeNull();
     } finally { await act(async () => root.unmount()); container.remove(); }
   });
 });

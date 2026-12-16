@@ -42,12 +42,12 @@ it('会话标题栏保留各浏览器网页与拖放文件，并可切换和关�
   document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<MainSurfaceProvider><TitleBarLayout><WorkspaceToolsLayout /></TitleBarLayout></MainSurfaceProvider>));
+    await act(async () => root.render(<MainSurfaceProvider><TitleBarLayout locale="zh-CN"><WorkspaceToolsLayout /></TitleBarLayout></MainSurfaceProvider>));
     const action = host.querySelector<HTMLButtonElement>('.ugs-titlebar-end .ugs-chat-header-actions [aria-label="打开浏览器"]');
     expect(action).not.toBeNull();
     const actions = action!.parentElement!;
     expect(Array.from(actions.querySelectorAll<HTMLButtonElement>('button')).map((button) => button.getAttribute('aria-label'))).toEqual([
-      '新会话', '打开浏览器', 'Agent 使用情况', '模型榜单', '复制', '导出', '搜索 AI 返回内容', '显示右侧栏',
+      '新会话', '打开浏览器', '模型用量与限额', 'Agent 使用情况', '模型榜单', '复制', '导出', '搜索 AI 返回内容', '显示右侧栏',
     ]);
     expect(host.querySelectorAll('.ugs-agent-usage')).toHaveLength(1);
     expect(host.querySelectorAll('.ugs-model-rankings')).toHaveLength(1);
@@ -187,7 +187,7 @@ it('左栏会话与顶部预览以最后一次点击为准', async () => {
     .find((button) => button.textContent?.includes(second.title))!;
   const pending = Promise.withResolvers<typeof second>();
   try {
-    await act(async () => root.render(<MainSurfaceProvider><TitleBarLayout>
+    await act(async () => root.render(<MainSurfaceProvider><TitleBarLayout locale="zh-CN">
       <Sidebar /><WorkspaceToolsLayout />
     </TitleBarLayout></MainSurfaceProvider>));
     const preview = visiblePreview();

@@ -4,6 +4,7 @@ import {
   writeSettingsRaw,
 } from '@/lib/generationSettingsStore';
 import { generateCloudflareImage, tauriAvailable, tauriFetch } from '@/lib/tauri';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { APP_VERSION } from '@/lib/updateCheck';
 
 export type BuiltInImageProviderId =
@@ -972,7 +973,7 @@ function normalizeCustomImageProvider(
     note:
       typeof source.note === 'string' && source.note.trim()
         ? source.note.trim()
-        : '自定义 OpenAI-compatible 生图渠道。',
+        : 'Custom OpenAI-compatible image channel.',
   };
 }
 
@@ -1120,6 +1121,63 @@ export function imageProviderById(
   settings = loadImageGenerationSettings(),
 ): ImageProviderDefinition {
   return imageProviders(settings).find((provider) => provider.id === id) ?? IMAGE_PROVIDERS[0];
+}
+
+const IMAGE_PROVIDER_EN_LABELS: Partial<Record<BuiltInImageProviderId, string>> = {
+  'agnes-image': 'Agnes AI Image',
+  siliconflow: 'SiliconFlow',
+  'local-comfyui': 'ComfyUI (Local / Remote)',
+  'local-vllm-image': 'Local OpenAI Images / vLLM',
+  'openai-compatible-image-router': 'OpenAI-Compatible Image Router',
+  'zhipu-cogview': 'Zhipu CogView',
+  'dashscope-wanx': 'Alibaba Bailian Wanx',
+  minimax: 'MiniMax Hailuo',
+  'volcengine-seedream': 'Volcengine Ark Seedream',
+};
+
+const IMAGE_PROVIDER_EN_NOTES: Partial<Record<BuiltInImageProviderId, string>> = {
+  'agnes-image': 'Agnes AI free image model with an OpenAI-compatible /images/generations endpoint. Supports multi-style text-to-image and image editing; create a key at platform.agnes-ai.com.',
+  siliconflow: 'Chinese-service friendly. Uses /images/generations for Qwen-Image, Kolors, FLUX, and more; check the console for free-tier or starter credits.',
+  pollinations: 'Unified API. All generation requests require an API key; Secret Keys have no rate limit while Publishable Keys have stricter quotas.',
+  'local-comfyui': 'Connect to a local or remote ComfyUI instance. Its base URL drives both simple image generation and the inline ComfyUI node-graph editor (/comfyui-mode-start) via POST /prompt. Local instances usually need no key; supports Flux2, Qwen-Image, HiDream, Z-Image, SD3.5, and more.',
+  'openai-image': 'Official OpenAI image generation via OpenAI-compatible /images/generations; change Base URL to point to a compatible proxy.',
+  'openai-compatible-image-router': 'Generic image aggregator/proxy for Midjourney, Jimeng, Banana, Qwen, or third-party routers. Enter a Base URL supporting /images/generations.',
+  'zhipu-cogview': 'Chinese commercial service. CogView-4 supports bilingual Chinese/English prompts and Chinese text rendering; pay-per-use via Zhipu Open Platform keys.',
+  'dashscope-wanx': 'Chinese commercial service using Alibaba Cloud Bailian Beijing DashScope API by default; wan2.6 uses synchronous generation while legacy Wan/Qwen Image models use task polling.',
+  minimax: 'Multimodal commercial service using /image_generation, supporting text-to-image and reference-image generation.',
+  'volcengine-seedream': 'Chinese commercial service. Volcengine Ark image API is compatible with OpenAI images/generations, and Seedream supports high resolution and image batches.',
+};
+
+const IMAGE_PROVIDER_EN_PLACEHOLDERS: Partial<Record<BuiltInImageProviderId, string>> = {
+  'openai-compatible-image-router': 'Paste OpenAI-compatible /v1 Base URL',
+};
+
+export function imageProviderDisplayLabel(
+  provider: Pick<ImageProviderDefinition, 'id' | 'label' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+  settings?: ImageGenerationSettings,
+): string {
+  if (provider.custom || settings?.providerLabels?.[provider.id]) return provider.label;
+  if (locale !== 'zh-CN') {
+    return IMAGE_PROVIDER_EN_LABELS[provider.id as BuiltInImageProviderId] ?? provider.label;
+  }
+  return provider.label;
+}
+
+export function imageProviderDisplayNote(
+  provider: Pick<ImageProviderDefinition, 'id' | 'note' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.note;
+  return IMAGE_PROVIDER_EN_NOTES[provider.id as BuiltInImageProviderId] ?? provider.note;
+}
+
+export function imageProviderDisplayEndpointPlaceholder(
+  provider: Pick<ImageProviderDefinition, 'id' | 'endpointPlaceholder' | 'custom'>,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (provider.custom || locale === 'zh-CN') return provider.endpointPlaceholder;
+  return IMAGE_PROVIDER_EN_PLACEHOLDERS[provider.id as BuiltInImageProviderId] ?? provider.endpointPlaceholder;
 }
 
 export function imageProviderModel(

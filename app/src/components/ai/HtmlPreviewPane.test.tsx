@@ -5,7 +5,10 @@ import HtmlPreviewPane from './HtmlPreviewPane';
 import { openExternal, type LocalFilePreview } from '@/lib/tauri';
 
 vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (path: string) => `http://asset.localhost/${encodeURIComponent(path)}` }));
-vi.mock('@/lib/tauri', () => ({ openExternal: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@/lib/tauri', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/tauri')>()),
+  openExternal: vi.fn().mockResolvedValue(undefined),
+}));
 
 describe('HTML theme preview', () => {
   let container: HTMLDivElement, root: Root, oldStyle: string | null;
@@ -66,7 +69,7 @@ describe('HTML theme preview', () => {
     expect(html).toContain('data:application/javascript;base64,');
     expect(html).toContain('https://example.com/remote.png');
     expect(fetch).toHaveBeenCalledTimes(3);
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="查看 HTML 源码"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="View HTML source"]')!.click());
     expect(container.querySelector('pre')?.textContent).toBe(source);
   });
   it('switches to complete original source and back without reloading the iframe', async () => {
@@ -75,10 +78,10 @@ describe('HTML theme preview', () => {
     vi.stubGlobal('fetch', fetch);
     await act(async () => root.render(createElement(HtmlPreviewPane, { file })));
     const iframe = container.querySelector('iframe')!;
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="查看 HTML 源码"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="View HTML source"]')!.click());
     expect(container.querySelector('pre')?.textContent).toBe(original);
     expect(iframe.hidden).toBe(true);
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="显示 HTML 预览"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show HTML preview"]')!.click());
     expect(container.querySelector('iframe')).toBe(iframe);
     expect(iframe.hidden).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -88,7 +91,7 @@ describe('HTML theme preview', () => {
     vi.stubGlobal('fetch', fetch);
     await act(async () => root.render(createElement(HtmlPreviewPane, { file })));
     expect(container.querySelector('iframe')!.srcdoc).toContain('旧内容');
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="刷新 HTML 预览"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Refresh HTML preview"]')!.click());
     expect(container.querySelector('iframe')!.srcdoc).toContain('更新内容');
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[1][1].cache).toBe('no-store');
@@ -98,7 +101,7 @@ describe('HTML theme preview', () => {
     await act(async () => root.render(createElement(HtmlPreviewPane, { file })));
     const frame = container.querySelector('iframe')!;
     const original = frame.srcdoc;
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="放大预览"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Zoom in preview"]')!.click());
     expect(container.querySelector('output')?.textContent).toBe('120%');
     expect(frame.srcdoc).toBe(original);
     await act(async () => window.dispatchEvent(new MessageEvent('message', { source: window, data: { type: 'ugs-preview-zoom', value: 3 } })));
@@ -109,7 +112,7 @@ describe('HTML theme preview', () => {
   it('shows file loading failures instead of an empty preview', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
     await act(async () => root.render(createElement(HtmlPreviewPane, { file })));
-    expect(container.textContent).toContain('无法预览：HTTP 404');
+    expect(container.textContent).toContain('Unable to preview: HTTP 404');
   });
 
   it('opens only web URLs requested by the visible preview with its own token', async () => {

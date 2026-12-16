@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { loadThinkingLevelsEnabled } from '@/lib/composerStorage';
-import { t } from '@/lib/i18n';
+import { loadLocale, loadThinkingLevelsEnabled } from '@/lib/composerStorage';
+import { DEFAULT_LOCALE, t, type Locale } from '@/lib/i18n';
 import { THINKING_LEVEL_DEFAULT_ID, thinkingLevelLabelKey } from '@/lib/thinkingLevels';
 import {
   loadTemporaryChatModels,
@@ -48,10 +48,22 @@ const nativePort: ChatPort = {
   cancel: (requestId) => invoke('temporary_chat_cancel', { requestId }),
 };
 
+function resolveLocale(explicit?: Locale): Locale {
+  if (explicit) return explicit;
+  try {
+    const storeLocale = (useStore as { getState?: () => { locale?: Locale } } | undefined)?.getState?.()?.locale;
+    if (storeLocale) return storeLocale;
+  } catch {
+    // Tests may provide a minimal useStore mock without getState.
+  }
+  return loadLocale() ?? DEFAULT_LOCALE;
+}
+
 type Active = { id: string; group: ChatSessions; session: ChatSession; turn: ChatTurn; started: Promise<void> };
 
 export class TemporaryChat {
-  state: ChatState = { models: [], selected: -1, thinkingOptions: [], showThinking: loadThinkingLevelsEnabled(), turns: [], busy: false, status: '正在读取渠道…', error: '', sessions: [], sessionId: '', storageError: '', historyLoading: false };
+  private readonly locale: Locale;
+  state: ChatState;
   private group: ChatSessions;
   private unsubscribe: () => void;
   private sourceKey?: string;
@@ -73,7 +85,22 @@ export class TemporaryChat {
   private context?: ChatContext;
   private referenceVersion = 0;
 
-  constructor(private changed: (state: ChatState) => void, private port = nativePort, source?: ContextSource) {
+  constructor(private changed: (state: ChatState) => void, private port = nativePort, source?: ContextSource, locale?: Locale) {
+    this.locale = resolveLocale(locale);
+    this.state = {
+      models: [],
+      selected: -1,
+      thinkingOptions: [],
+      showThinking: loadThinkingLevelsEnabled(),
+      turns: [],
+      busy: false,
+      status: this.locale === 'zh-CN' ? '正在读取渠道…' : 'Loading providers…',
+      error: '',
+      sessions: [],
+      sessionId: '',
+      storageError: '',
+      historyLoading: false,
+    };
     this.sourceKey = source?.key;
     this.source = source;
     this.group = chatSessions(source?.key);
@@ -120,16 +147,20 @@ export class TemporaryChat {
       const level = manual >= 0 ? this.modelOverride?.thinkingLevel : undefined;
       const preference = level ?? (this.state.selected === defaultIndex ? this.settings.thinkingLevel : undefined);
       this.state.thinkingLevel = this.state.thinkingOptions[this.state.selected]?.some(({ id }) => id === preference) ? preference : undefined;
+      const isZh = this.locale === 'zh-CN';
       this.state.error = this.modelLoadError ||
-        (models.length && this.state.selected < 0 ? '设置中的默认模型已不可用，请在此处选择模型或修改随手聊设置。' : '');
+        (models.length && this.state.selected < 0
+          ? (isZh ? '设置中的默认模型已不可用，请在此处选择模型或修改随手聊设置。' : 'The default model in Settings is unavailable. Select a model here or update Quick Chat settings.')
+          : '');
     }
+    const isZh = this.locale === 'zh-CN';
     const last = session.turns.at(-1);
-    if (group.loading) this.state.status = '正在读取随手聊历史…';
-    else if (this.state.busy) this.state.status = last?.assistant ? '正在回复…' : '正在思考…';
-    else if (last?.status === 'stopped') this.state.status = '已停止';
-    else if (last?.status === 'error') this.state.status = '回答失败，可重试';
-    else if (this.state.models.length && this.state.selected < 0) this.state.status = '请选择模型';
-    else if (this.state.models.length) this.state.status = last ? '可以继续追问' : '可以开始聊天';
+    if (group.loading) this.state.status = isZh ? '正在读取随手聊历史…' : 'Loading Quick Chat history…';
+    else if (this.state.busy) this.state.status = last?.assistant ? (isZh ? '正在回复…' : 'Replying…') : (isZh ? '正在思考…' : 'Thinking…');
+    else if (last?.status === 'stopped') this.state.status = isZh ? '已停止' : 'Stopped';
+    else if (last?.status === 'error') this.state.status = isZh ? '回答失败，可重试' : 'Reply failed; retry available';
+    else if (this.state.models.length && this.state.selected < 0) this.state.status = isZh ? '请选择模型' : 'Select a model';
+    else if (this.state.models.length) this.state.status = last ? (isZh ? '可以继续追问' : 'Ready for follow-up') : (isZh ? '可以开始聊天' : 'Ready to chat');
     this.publish();
   }
 
@@ -171,16 +202,25 @@ export class TemporaryChat {
       if (this.disposed) return;
       this.state.models = models;
       this.updateThinkingOptions();
-      this.modelLoadError = models.length ? '' : '没有可用渠道，请在设置中配置 API 地址、密钥和模型，再点刷新。';
-      this.state.status = models.length ? '可以开始聊天' : '需要配置渠道';
+      const isZh = this.locale === 'zh-CN';
+      this.modelLoadError = models.length
+        ? ''
+        : (isZh ? '没有可用渠道，请在设置中配置 API 地址、密钥和模型，再点刷新。' : 'No providers available. Configure an API URL, key, and model in Settings, then click refresh.');
+      this.state.status = models.length ? (isZh ? '可以开始聊天' : 'Ready to chat') : (isZh ? '需要配置渠道' : 'Provider setup required');
     } catch (error) {
-      if (!this.disposed) { this.modelLoadError = typeof error === 'string' ? error : '无法读取渠道，请在桌面版中重试'; this.state.status = '渠道读取失败'; }
+      const isZh = this.locale === 'zh-CN';
+      if (!this.disposed) {
+        this.modelLoadError = typeof error === 'string'
+          ? error
+          : (isZh ? '无法读取渠道，请在桌面版中重试' : 'Unable to load providers. Try again in the desktop app.');
+        this.state.status = isZh ? '渠道读取失败' : 'Failed to load providers';
+      }
     } finally { this.loading = false; this.sync(); }
   }
   private updateThinkingOptions() {
     this.state.thinkingOptions = this.state.models.map(model => temporaryChatThinkingOptions(model).map(({ id }) => {
       const key = thinkingLevelLabelKey(id);
-      return { id, label: key ? t('zh-CN', key) : id };
+      return { id, label: key ? t(this.locale, key) : id };
     }));
   }
   select(index: number, level?: string) {
@@ -231,7 +271,7 @@ export class TemporaryChat {
     messages.push({ role: 'user', content: text.trim() });
     const turn: ChatTurn = { user: text.trim(), assistant: '', status: 'running' };
     session.turns.push(turn);
-    if (session.title === '新会话' && session.turns.length === 1) session.title = text.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if ((session.title === 'New chat' || session.title === '新会话') && session.turns.length === 1) session.title = text.trim().replace(/\s+/g, ' ').slice(0, 40);
     session.updatedAt = Date.now();
     const active: Active = { id: crypto.randomUUID(), group, session, turn, started: Promise.resolve() };
     const stop = () => this.stopActive(active);
@@ -262,7 +302,7 @@ export class TemporaryChat {
     active.started = started.catch(error => {
       if (!this.active.has(active)) return;
       this.active.delete(active); group.running.delete(session.id); turn.status = 'error';
-      turn.error = typeof error === 'string' ? error : '聊天请求失败，请重试';
+      turn.error = typeof error === 'string' ? error : (this.locale === 'zh-CN' ? '聊天请求失败，请重试' : 'Chat request failed. Please try again.');
       session.updatedAt = Date.now(); group.notify(true);
     });
   }

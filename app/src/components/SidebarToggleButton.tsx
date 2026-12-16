@@ -1,8 +1,8 @@
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import './SidebarToggleButton.css';
 
 export default function SidebarToggleButton({
-  side, open, onClick, controls, locale = 'zh-CN', className = '',
+  side, open, onClick, controls, locale = DEFAULT_LOCALE, className = '',
 }: {
   side: 'left' | 'right';
   open: boolean;

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { savePastedClipboardMedia } from '@/lib/clipboardMedia';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 import { tauriAvailable } from '@/lib/tauri';
 import { useStore } from '@/store/useStore';
 import { TemporaryChat, handleChatAction } from './chat';
@@ -8,18 +10,24 @@ import { temporaryChatDocument, TEMPORARY_CHAT_PERMISSIONS, TEMPORARY_CHAT_SANDB
 import { useTemporaryChatSendShortcut } from './useTemporaryChatSendShortcut';
 
 // The frame and controller live together so hidden file tabs keep their own conversation.
-export default function TemporaryChatFrame({ source, title, hidden = false, fileTab = false, followSource = false, updateSource = false }: {
-  source?: ContextSource; title: string; hidden?: boolean; fileTab?: boolean; followSource?: boolean; updateSource?: boolean;
+export default function TemporaryChatFrame({ source, title, hidden = false, fileTab = false, followSource = false, updateSource = false, locale: localeProp }: {
+  source?: ContextSource; title: string; hidden?: boolean; fileTab?: boolean; followSource?: boolean; updateSource?: boolean; locale?: Locale;
 }) {
+  const locale = useLocale(localeProp);
+  const isZh = locale === 'zh-CN';
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const isZhRef = useRef(isZh);
+  isZhRef.current = isZh;
   const frame = useRef<HTMLIFrameElement>(null);
   const syncSendShortcut = useTemporaryChatSendShortcut(frame);
   const initialSource = useRef(source);
   const pasteCwd = useRef(source?.cwd);
   const controllerRef = useRef<TemporaryChat | null>(null);
-  const [document] = useState(() => temporaryChatDocument({ fileTab, pasteImages: tauriAvailable() }));
+  const [document] = useState(() => temporaryChatDocument({ fileTab, pasteImages: tauriAvailable(), locale }));
 
   useEffect(() => {
-    const controller = new TemporaryChat(state => frame.current?.contentWindow?.postMessage({ scope: 'ugs-temporary-chat', type: 'state', state }, '*'), undefined, initialSource.current);
+    const controller = new TemporaryChat(state => frame.current?.contentWindow?.postMessage({ scope: 'ugs-temporary-chat', type: 'state', state }, '*'), undefined, initialSource.current, localeRef.current);
     controllerRef.current = controller;
     let disposed = false;
     const receive = (event: MessageEvent) => {
@@ -33,7 +41,9 @@ export default function TemporaryChatFrame({ source, title, hidden = false, file
           if (disposed || event.source !== frame.current?.contentWindow) return;
           const paths = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
           const failure = results.find(result => result.status === 'rejected');
-          const error = failure ? `${results.length === 1 ? '截图保存失败' : '有截图保存失败'}：${failure.reason instanceof Error ? failure.reason.message : String(failure.reason)}` : '';
+          const error = failure
+            ? `${isZhRef.current ? (results.length === 1 ? '截图保存失败' : '有截图保存失败') + '：' : (results.length === 1 ? 'Failed to save screenshot: ' : 'Failed to save some screenshots: ')}${failure.reason instanceof Error ? failure.reason.message : String(failure.reason)}`
+            : '';
           frame.current?.contentWindow?.postMessage({ scope: 'ugs-temporary-chat', type: 'paste-result', id: action.id, paths, error }, '*');
         });
         return;

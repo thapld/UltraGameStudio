@@ -97,10 +97,10 @@ export function compareDimensions(
     const afterRatio = after.width / after.height;
     const aspectRatioMismatch = Math.abs(beforeRatio - afterRatio) > ASPECT_RATIO_EPSILON;
     const status = exactPixelMatch ? 'match' : 'mismatch';
-    const badgeText = `Gốc ${before.width}×${before.height} vs Mới ${after.width}×${after.height}`;
+    const badgeText = `Original ${before.width}×${before.height} vs New ${after.width}×${after.height}`;
     const warningText = exactPixelMatch
       ? null
-      : `Cảnh báo lệch kích thước pixel (${formatSignedDelta(pixelDelta.width)}×${formatSignedDelta(pixelDelta.height)} px${aspectRatioMismatch ? ' · lệch tỷ lệ' : ''})`;
+      : `Pixel dimension mismatch warning (${formatSignedDelta(pixelDelta.width)}×${formatSignedDelta(pixelDelta.height)} px${aspectRatioMismatch ? ' · aspect ratio mismatch' : ''})`;
 
     return {
       before,
@@ -125,8 +125,8 @@ export function compareDimensions(
     aspectRatioMismatch: false,
     pixelDelta: null,
     badgeText: before || after
-      ? `Gốc ${beforeLabel} vs Mới ${afterLabel}`
-      : 'Chưa rõ kích thước (Gốc ?×? vs Mới ?×?)',
+      ? `Original ${beforeLabel} vs New ${afterLabel}`
+      : 'Unknown dimensions (Original ?×? vs New ?×?)',
     warningText: null,
   };
 }

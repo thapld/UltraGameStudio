@@ -45,12 +45,12 @@
         try {
           // <html lang> drives font selection, line breaking and screen-reader
           // pronunciation, so it must match the UI language before first paint.
-          const storedLocale = localStorage.getItem('ultragamestudio.locale.v1');
+          const storedLocale = localStorage.getItem('ultragamestudio.locale.v2');
           const lang =
             storedLocale && locales.has(storedLocale)
               ? storedLocale
-              : navigator.language;
-          if (lang) document.documentElement.lang = lang;
+              : 'en-US';
+          document.documentElement.lang = lang;
         } catch {
           // keep the markup default
         }

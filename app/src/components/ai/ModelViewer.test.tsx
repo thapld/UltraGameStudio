@@ -17,7 +17,8 @@ const loaderState = vi.hoisted(() => ({
   hasSkinnedMesh: true,
 }));
 
-vi.mock('@/lib/tauri', () => ({
+vi.mock('@/lib/tauri', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/tauri')>()),
   fetchModelAssetDataUrl: tauriMocks.fetchModelAssetDataUrl,
   readModelAssetDataUrl: tauriMocks.readModelAssetDataUrl,
   openExternal: tauriMocks.openExternal,
@@ -306,7 +307,7 @@ describe('ModelViewer', () => {
         'https://assets.meshy.ai/tasks/refined/model.glb',
       );
       expect(loaderState.urls).toEqual(['data:model/gltf-binary;base64,AAAA']);
-      expect(container.textContent).not.toContain('模型预览失败');
+      expect(container.textContent).not.toContain('Model preview failed');
     } finally {
       await act(async () => {
         root.unmount();
@@ -336,7 +337,7 @@ describe('ModelViewer', () => {
         { cwd: undefined },
       );
       expect(loaderState.urls).toEqual(['data:model/gltf-binary;base64,BBBB']);
-      expect(container.textContent).not.toContain('模型预览失败');
+      expect(container.textContent).not.toContain('Model preview failed');
     } finally {
       await act(async () => {
         root.unmount();
@@ -362,7 +363,7 @@ describe('ModelViewer', () => {
       await flushAsyncWork();
 
       const animationButtons = Array.from(
-        container.querySelectorAll('button[aria-label^="播放动画 "]'),
+        container.querySelectorAll('button[aria-label^="Play animation "]'),
       );
       expect(
         animationButtons.map((button) => button.textContent),
@@ -370,7 +371,7 @@ describe('ModelViewer', () => {
       expect(loaderState.playCalls.at(-1)).toBe('Idle');
 
       const walkButton = container.querySelector(
-        'button[aria-label="播放动画 Walk"]',
+        'button[aria-label="Play animation Walk"]',
       ) as HTMLButtonElement | null;
       expect(walkButton).not.toBeNull();
       await act(async () => {
@@ -380,7 +381,7 @@ describe('ModelViewer', () => {
       expect(loaderState.playCalls.at(-1)).toBe('Walk');
       expect(
         container
-          .querySelector('button[aria-label="播放动画 Walk"]')
+          .querySelector('button[aria-label="Play animation Walk"]')
           ?.getAttribute('aria-pressed'),
       ).toBe('true');
 
@@ -449,7 +450,7 @@ describe('ModelViewer', () => {
       await flushAsyncWork();
 
       const animationButtons = Array.from(
-        container.querySelectorAll('button[aria-label^="播放动画 "]'),
+        container.querySelectorAll('button[aria-label^="Play animation "]'),
       ) as HTMLButtonElement[];
       expect(
         animationButtons.map((button) => button.textContent),
@@ -457,7 +458,7 @@ describe('ModelViewer', () => {
       expect(animationButtons.every((button) => button.disabled)).toBe(true);
       expect(loaderState.playCalls).toEqual([]);
       expect(container.textContent).toContain(
-        '模型未包含真实骨骼/动画，需要先生成动画版模型。',
+        'Model has no skeleton or animations; generate a rigged/animated model first.',
       );
     } finally {
       await act(async () => {

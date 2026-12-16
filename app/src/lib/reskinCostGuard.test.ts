@@ -56,7 +56,9 @@ describe('reskinCostGuard', () => {
         provider: 'flow-router',
         model: 'gpt-image-1',
       }),
-    ).toThrow(ReskinCostGuardError);
+    ).toThrow(
+      'Batch reskin (5 slots, up to 10 API calls) blocked pending user confirmation.',
+    );
   });
 
   it('allows batch execution only when confirmed === true', () => {
@@ -88,7 +90,7 @@ describe('reskinCostGuard', () => {
     expect(estimate.estimatedMaxCost).toBeNull();
     expect(estimate.costEstimateText).toBe(UNCONFIGURED_PRICE_ESTIMATE_LABEL);
     expect(estimate.costEstimateText).toBe(
-      'Chưa cấu hình đơn giá — theo biểu phí flow-router',
+      'Unit price not configured — billed per flow-router rates',
     );
   });
 
@@ -107,6 +109,7 @@ describe('reskinCostGuard', () => {
     expect(estimate.estimatedMaxCost).toBe(0.6);
     expect(estimate.costEstimateText).toContain('USD 0.2');
     expect(estimate.costEstimateText).toContain('USD 0.6');
+    expect(estimate.costEstimateText).toContain('up to 12 calls');
   });
 
   it('treats verifyEnabled=false as 0 retries and blocks invalid/zero slot counts', () => {
@@ -130,6 +133,22 @@ describe('reskinCostGuard', () => {
     expect(zeroSlots.allowed).toBe(false);
     expect(zeroSlots.blockedReason).toBe('NO_SLOTS_TO_RESKIN');
     expect(zeroSlots.maxApiCalls).toBe(0);
+    expect(() =>
+      assertReskinCostGuard({
+        slotCount: 0,
+        provider: 'flow-router',
+        model: 'gpt-image-1',
+        confirmed: true,
+      }),
+    ).toThrow(ReskinCostGuardError);
+    expect(() =>
+      assertReskinCostGuard({
+        slotCount: 0,
+        provider: 'flow-router',
+        model: 'gpt-image-1',
+        confirmed: true,
+      }),
+    ).toThrow('No valid slots to reskin.');
   });
 
   it('formats a complete summary containing provider, model, slots, retries, maxApiCalls, and cost text', () => {
@@ -144,6 +163,7 @@ describe('reskinCostGuard', () => {
     expect(summary).toContain('gemini-3-pro-image-preview');
     expect(summary).toContain('5');
     expect(summary).toContain('10');
+    expect(summary).toContain('Estimated cost:');
     expect(summary).toContain(UNCONFIGURED_PRICE_ESTIMATE_LABEL);
   });
 });

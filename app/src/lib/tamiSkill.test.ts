@@ -9,6 +9,7 @@ describe('tamiSkill', () => {
   it('detects Vietnamese and English Tami/reskin intents without matching ordinary chat', () => {
     expect(isTamiReskinIntent('Reskin toàn bộ art game hero-clash trên Tami sang phong cách cyberpunk')).toBe(true);
     expect(isTamiReskinIntent('Đổi skin bộ icon và splash sang Noel rồi tạo draft set')).toBe(true);
+    expect(isTamiReskinIntent('Thay skin icon nhân vật sang chủ đề Tết')).toBe(true);
     expect(isTamiReskinIntent('Pull art_set and upload item_art for blade-7')).toBe(true);
     expect(isTamiReskinIntent('Kiểm tra banner_home và maintenance_art')).toBe(true);
 

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { completeGatewayText, resolveCliGatewayRoute, resolveDirectGatewayRoute } from '@/lib/modelGateway/modelGateway';
 import type { GatewaySelection } from '@/lib/modelGateway/types';
 
@@ -13,14 +14,24 @@ type Setup = {
   adapters: string[];
 };
 
-export async function autoConfigureProjectRun<T>(workspace: string, model: GatewaySelection, signal: AbortSignal): Promise<T> {
+export async function autoConfigureProjectRun<T>(
+  workspace: string,
+  model: GatewaySelection,
+  signal: AbortSignal,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<T> {
+  const isZh = locale === 'zh-CN';
   const direct = resolveDirectGatewayRoute(model);
   let route = direct;
   if (!route) {
     try {
       route = await resolveCliGatewayRoute(model, true);
     } catch {
-      throw new Error('请先在设置中配置可用的编程 AI。');
+      throw new Error(
+        isZh
+          ? '请先在设置中配置可用的编程 AI。'
+          : 'Configure a coding AI in Settings first.',
+      );
     }
   }
   signal.throwIfAborted();
@@ -41,7 +52,11 @@ export async function autoConfigureProjectRun<T>(workspace: string, model: Gatew
     userContent: JSON.stringify(setup),
   }).catch((reason: unknown) => {
     if (/not logged in|login required|unauthorized|authentication|未登录|未配置.*(?:密钥|模型)|HTTP\s*401/i.test(String(reason))) {
-      throw new Error('编程 AI 无法认证，请先在设置中配置模型或登录命令行。');
+      throw new Error(
+        isZh
+          ? '编程 AI 无法认证，请先在设置中配置模型或登录命令行。'
+          : 'Coding AI authentication failed. Configure a model or sign in via the CLI in Settings.',
+      );
     }
     throw reason;
   });
@@ -50,7 +65,11 @@ export async function autoConfigureProjectRun<T>(workspace: string, model: Gatew
   try {
     selection = JSON.parse(reply.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'));
   } catch {
-    throw new Error('编程 AI 未返回可读取的调试配置。');
+    throw new Error(
+      isZh
+        ? '编程 AI 未返回可读取的调试配置。'
+        : 'Coding AI did not return a readable debug configuration.',
+    );
   }
   if (typeof selection === 'object' && selection !== null && 'error' in selection && typeof selection.error === 'string') {
     throw new Error(selection.error.slice(0, 350));

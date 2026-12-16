@@ -49,7 +49,7 @@ import {
   type OpenProjectRightPanelFilePreviewEventDetail,
   type ProjectRightPanelTab,
 } from '@/panels/projectRightPanelEvents';
-import { t, type Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, t, type Locale } from '@/lib/i18n';
 import {
   buildSessionFileTree,
   countSessionFileChanges,
@@ -278,7 +278,7 @@ const ENGINE_LABELS: Record<ProjectEngine, string> = {
   unity: 'Unity',
   godot: 'Godot',
   cocos: 'Cocos',
-  generic: '项目',
+  generic: 'Project',
 };
 
 const ENGINE_BADGES: Record<ProjectEngine, string> = {
@@ -719,9 +719,11 @@ function fileRefFromEntry(entry: WorkspaceTreeEntry): FileRef {
   };
 }
 
-function errorMessage(err: unknown): string {
+function errorMessage(err: unknown, locale = useStore.getState?.()?.locale ?? DEFAULT_LOCALE): string {
   if (err instanceof Error && err.message === 'NO_BACKEND') {
-    return '当前浏览器模式不能读取本机文件。请使用桌面端。';
+    return locale === 'zh-CN'
+      ? '当前浏览器模式不能读取本机文件。请使用桌面端。'
+      : 'Local files cannot be read in browser preview mode. Please use the desktop app.';
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -819,7 +821,8 @@ function sessionFileCountLine(
 }
 
 export default function ProjectFileTree() {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
   const workspaces = useStore((s) => s.workspaces);
   const activeWorkspaceId = useStore((s) => s.activeWorkspaceId);
   const activeSessionId = useStore((s) => s.activeSessionId);
@@ -1570,10 +1573,14 @@ export default function ProjectFileTree() {
       reveal: true,
     }).then((opened) => {
       if (!opened && typeof window !== 'undefined') {
-        window.alert('当前环境不能打开系统文件浏览器。请使用桌面端。');
+        window.alert(
+          isZh
+            ? '当前环境不能打开系统文件浏览器。请使用桌面端。'
+            : 'Cannot open the system file manager in this environment. Please use the desktop app.',
+        );
       }
     });
-  }, [selectedRootPath, contextMenu]);
+  }, [isZh, selectedRootPath, contextMenu]);
 
   const revealContextMenuEntryInEngine = useCallback(() => {
     if (!contextMenu) return;
@@ -1902,7 +1909,7 @@ export default function ProjectFileTree() {
             </span>
           ))}
           <span className="ml-auto shrink-0 rounded border border-border-soft px-1.5 py-0.5 text-[10px] text-fg-faint">
-            {ENGINE_LABELS[projectEngine]}
+            {projectEngine === 'generic' && isZh ? '项目' : ENGINE_LABELS[projectEngine]}
           </span>
         </div>
 
@@ -1994,6 +2001,7 @@ export default function ProjectFileTree() {
   }, [
     selectedRootPath,
     locale,
+    isZh,
     openEntryContextMenu,
     openPreviewDirectory,
     previewDirectoryKey,
@@ -2268,8 +2276,8 @@ export default function ProjectFileTree() {
             customContent={
               teamDetailsPreview
                 ? {
-                    label: '岗位视角和 Skill',
-                    path: '专家视角库 / 岗位视角与 Skill',
+                    label: isZh ? '岗位视角和 Skill' : 'Role Perspectives & Skills',
+                    path: isZh ? '专家视角库 / 岗位视角与 Skill' : 'Expert Perspectives / Role Perspectives & Skills',
                     children: (
                       <GameTeamPanel
                         mode="details"
@@ -2316,7 +2324,7 @@ export default function ProjectFileTree() {
             </button>
             <div
               role="tablist"
-              aria-label="右侧项目面板"
+              aria-label={isZh ? '右侧项目面板' : 'Right project panel'}
               className="flex min-w-0 flex-1 gap-0.5 rounded-md bg-panel-2/40 p-0.5"
             >
               <button

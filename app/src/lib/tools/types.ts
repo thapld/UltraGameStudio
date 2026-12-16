@@ -1,3 +1,5 @@
+import type { Locale } from '../i18n';
+
 /** Runtime evidence only. A catalogue never grants execution permission. */
 export interface ToolCatalogScope {
   workspaceId: string;
@@ -69,6 +71,6 @@ export interface ToolCatalogCapabilities {
 
 /** A new adapter implements this port; the panel is protocol-independent. */
 export interface ToolCatalogPort {
-  describeCapabilities(agentId: string): ToolCatalogCapabilities;
+  describeCapabilities(agentId: string, locale?: Locale): ToolCatalogCapabilities;
   listCatalog(scope: ToolCatalogScope): Promise<ToolCatalogSnapshot | null>;
 }

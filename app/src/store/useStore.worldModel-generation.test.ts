@@ -96,7 +96,7 @@ describe('world-model generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('世界模型生成完成');
+      return !!assistant && assistant.text.includes('World model generation complete');
     }, 'world model generation to finish');
 
     const assistant = useStore
@@ -150,7 +150,7 @@ describe('world-model generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('世界模型生成完成');
+      return !!assistant && assistant.text.includes('World model generation complete');
     }, 'sticky world model generation to finish');
 
     const body = JSON.parse(

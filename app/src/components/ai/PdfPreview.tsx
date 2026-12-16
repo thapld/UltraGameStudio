@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { FileWarning, Loader2 } from 'lucide-react';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, PDFPageProxy } from 'pdfjs-dist';
 import { useStore } from '@/store/useStore';
-import { t, tArgs, type Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, t, tArgs, type Locale } from '@/lib/i18n';
 import { PDF_DOCUMENT_OPTIONS } from '@/lib/pdfAssets'; // Moon Add
 import ImagePreviewPane from './ImagePreviewPane';
 import PreviewZoomControls from './PreviewZoomControls';
@@ -74,6 +74,7 @@ const PdfPageView = memo(function PdfPageView({
           onSize={setSize}
           onError={setError}
           onImage={onImage}
+          locale={locale}
         />
       )}
       {error !== null && (
@@ -87,7 +88,7 @@ const PdfPageView = memo(function PdfPageView({
 });
 
 function PdfPageCanvas({
-  doc, number, availableWidth, zoom, onSize, onError, onImage,
+  doc, number, availableWidth, zoom, onSize, onError, onImage, locale,
 }: {
   doc: PDFDocumentProxy;
   number: number;
@@ -96,7 +97,9 @@ function PdfPageCanvas({
   onSize: (size: PageSize) => void;
   onError: (error: string) => void;
   onImage: (image: string) => void;
+  locale: Locale;
 }) {
+  const isZh = locale === 'zh-CN';
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [page, setPage] = useState<PDFPageProxy | null>(null);
   const [imageRegions, setImageRegions] = useState<ReturnType<typeof pdfImageRegions>>([]);
@@ -161,8 +164,8 @@ function PdfPageCanvas({
         <button
           key={index}
           type="button"
-          aria-label="查看 PDF 图片"
-          title="点击放大图片"
+          aria-label={isZh ? '查看 PDF 图片' : 'View PDF image'}
+          title={isZh ? '点击放大图片' : 'Click to enlarge image'}
           className="absolute cursor-zoom-in border-0 bg-transparent p-0 hover:outline hover:outline-2 hover:outline-accent"
           style={{ left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.width * 100}%`, height: `${region.height * 100}%` }}
           onClick={() => {
@@ -202,6 +205,7 @@ function PdfScrollView({
   url: string;
   locale: Locale;
 }) {
+  const isZh = locale === 'zh-CN';
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const zoomAnchor = useRef<{ page: HTMLElement; fraction: number } | null>(null);
@@ -307,9 +311,9 @@ function PdfScrollView({
           ))}
         </div>
       </div>
-      {imagePreview && <div role="dialog" aria-label="PDF 图片查看" className="absolute inset-0 z-10 flex flex-col bg-bg">
-        <div className="flex justify-end border-b border-border-soft px-3 py-1.5" onClick={(event) => { if (event.target === event.currentTarget) setImagePreview(null); }}><button type="button" onClick={() => setImagePreview(null)} className="rounded px-2 py-1 text-xs text-fg-dim hover:bg-panel-2">关闭</button></div>
-        <ImagePreviewPane src={imagePreview} alt="PDF 图片" onDismiss={() => setImagePreview(null)} />
+      {imagePreview && <div role="dialog" aria-label={isZh ? 'PDF 图片查看' : 'PDF image viewer'} className="absolute inset-0 z-10 flex flex-col bg-bg">
+        <div className="flex justify-end border-b border-border-soft px-3 py-1.5" onClick={(event) => { if (event.target === event.currentTarget) setImagePreview(null); }}><button type="button" onClick={() => setImagePreview(null)} className="rounded px-2 py-1 text-xs text-fg-dim hover:bg-panel-2">{isZh ? '关闭' : 'Close'}</button></div>
+        <ImagePreviewPane src={imagePreview} alt={isZh ? 'PDF 图片' : 'PDF image'} locale={locale} onDismiss={() => setImagePreview(null)} />
       </div>}
     </div>
   );
@@ -317,7 +321,7 @@ function PdfScrollView({
 
 /** Load from the asset URL so pdf.js can use Range requests for large files. */
 function PdfDocumentPreview({ url }: { url: string }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const [state, setState] = useState<PdfState>({ status: 'loading' });
 
   useEffect(() => {

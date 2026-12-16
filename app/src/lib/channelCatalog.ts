@@ -8,7 +8,7 @@ import {
   isRemoteRunnerProvider,
   remoteRunnerProviderMatchesWorkspace,
 } from './remoteWorkspace';
-import { t, type Locale } from './i18n';
+import { DEFAULT_LOCALE, t, type Locale } from './i18n';
 import { providerModelOptions } from './modelLists';
 
 export const PINNED_CHANNELS_STORAGE = 'ugs_pinned_channels_v1';
@@ -95,7 +95,7 @@ export function listDefaultChannelCatalog(options?: {
   pinnedChannelIds?: readonly string[];
   providers?: readonly Provider[];
 }): DefaultChannelCatalogEntry[] {
-  const locale = options?.locale ?? 'zh-CN';
+  const locale = options?.locale ?? DEFAULT_LOCALE;
   const activeRemoteWorkspaceId = options?.activeRemoteWorkspaceId ?? '';
   const pinned = new Set(options?.pinnedChannelIds ?? loadPinnedChannelIds());
   const source = options?.providers ?? listProviders();

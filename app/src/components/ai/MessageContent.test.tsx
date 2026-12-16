@@ -431,9 +431,9 @@ describe('MessageContent integration', () => {
     );
 
     expect(html).toMatch(/ai-model-viewer/);
-    expect(html).toMatch(/3D 模型视口/);
-    expect(html).toMatch(/重置视角/);
-    expect(html).toMatch(/正在加载模型/);
+    expect(html).toMatch(/3D model viewport/);
+    expect(html).toMatch(/Reset view/);
+    expect(html).toMatch(/Loading model…/);
   });
 
   it('keeps generated 3D data URLs through markdown sanitization', () => {
@@ -537,9 +537,9 @@ describe('MessageContent integration', () => {
       }),
     );
 
-    expect(html).toMatch(/aria-label="播放动画 Idle"/);
-    expect(html).toMatch(/aria-label="播放动画 Walk"/);
-    expect(html).toMatch(/aria-label="播放动画 Run"/);
+    expect(html).toMatch(/aria-label="Play animation Idle"/);
+    expect(html).toMatch(/aria-label="Play animation Walk"/);
+    expect(html).toMatch(/aria-label="Play animation Run"/);
   });
 
   it('renders sandbox markdown links with unicode local filenames as file chips', () => {

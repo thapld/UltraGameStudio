@@ -42,17 +42,17 @@ export interface ImageCompareLabels {
 }
 
 const DEFAULT_LABELS: ImageCompareLabels = {
-  sliderTab: 'Trước / Sau',
+  sliderTab: 'Before / After',
   onionTab: 'Onion-Skin',
-  sideBySideTab: 'Song song',
-  beforeLabel: 'Gốc',
-  afterLabel: 'Mới',
-  sliderAriaLabel: 'Tỷ lệ Trước/Sau',
-  opacityAriaLabel: 'Độ mờ Onion-Skin',
-  zoomAriaLabel: 'Tỷ lệ thu phóng',
-  resetLabel: 'Đặt lại',
-  pixelGridLabel: 'Lưới pixel',
-  clearCompareLabel: 'Đóng so sánh',
+  sideBySideTab: 'Side by Side',
+  beforeLabel: 'Original',
+  afterLabel: 'Reskinned',
+  sliderAriaLabel: 'Before/After split',
+  opacityAriaLabel: 'Onion-Skin opacity',
+  zoomAriaLabel: 'Zoom level',
+  resetLabel: 'Reset',
+  pixelGridLabel: 'Pixel grid',
+  clearCompareLabel: 'Close compare',
 };
 
 export interface ImageComparePaneProps {
@@ -271,7 +271,7 @@ export default function ImageComparePane({
     <div className={cn('flex min-h-0 flex-1 flex-col bg-bg text-fg', className)} data-image-compare-pane="true">
       {/* Top toolbar: mode tabs + zoom + dimension badge */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-soft px-3 py-1.5 text-[11px]">
-        <div role="tablist" aria-label="Chế độ so sánh ảnh" className="inline-flex rounded border border-border-soft bg-panel-2 p-0.5">
+        <div role="tablist" aria-label="Image comparison mode" className="inline-flex rounded border border-border-soft bg-panel-2 p-0.5">
           {modeTabs.map((tab) => {
             const selected = mode === tab.id;
             return (
@@ -319,7 +319,7 @@ export default function ImageComparePane({
         <div className="ml-auto flex items-center gap-1">
           <button
             type="button"
-            aria-label="Thu nhỏ"
+            aria-label="Zoom out"
             onClick={() => setView((prev) => ({ ...prev, scale: clampCompareZoom(prev.scale / 1.25) }))}
             className="rounded border border-border-soft px-1.5 py-0.5 text-fg-dim hover:border-accent hover:text-fg"
           >
@@ -330,7 +330,7 @@ export default function ImageComparePane({
           </output>
           <button
             type="button"
-            aria-label="Phóng to"
+            aria-label="Zoom in"
             onClick={() => setView((prev) => ({ ...prev, scale: clampCompareZoom(prev.scale * 1.25) }))}
             className="rounded border border-border-soft px-1.5 py-0.5 text-fg-dim hover:border-accent hover:text-fg"
           >
@@ -347,7 +347,7 @@ export default function ImageComparePane({
                 ? 'border-accent bg-accent/15 text-accent'
                 : 'border-border-soft text-fg-dim hover:border-accent hover:text-fg',
             )}
-            title="Phóng to 400% để bật lưới pixel"
+            title="Zoom to 400% to toggle pixel grid"
           >
             400%
           </button>

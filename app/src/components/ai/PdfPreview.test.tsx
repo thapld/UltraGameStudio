@@ -39,16 +39,16 @@ describe('PDF preview', () => {
     const canvas = container.querySelector('canvas')!;
     const originalWidth = canvas.width;
     expect(mocks.render.mock.lastCall?.[0].recordImages).toBe(true);
-    expect(container.querySelector('[aria-label="查看 PDF 图片"]')).not.toBeNull();
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="放大预览"]')!.click());
+    expect(container.querySelector('[aria-label="View PDF image"]')).not.toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Zoom in preview"]')!.click());
     expect(canvas.width).toBeGreaterThan(originalWidth);
-    expect(container.querySelector('output[aria-label="预览缩放比例"]')?.textContent).toBe('120%');
+    expect(container.querySelector('output[aria-label="Preview zoom level"]')?.textContent).toBe('120%');
     const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
     await act(async () => canvas.dispatchEvent(wheel));
     expect(wheel.defaultPrevented).toBe(true);
-    expect(container.querySelector('output[aria-label="预览缩放比例"]')?.textContent).toBe('147%');
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="查看 PDF 图片"]')!.click());
-    expect(container.querySelector('[role="dialog"][aria-label="PDF 图片查看"]')).not.toBeNull();
+    expect(container.querySelector('output[aria-label="Preview zoom level"]')?.textContent).toBe('147%');
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="View PDF image"]')!.click());
+    expect(container.querySelector('[role="dialog"][aria-label="PDF image viewer"]')).not.toBeNull();
     const viewport = container.querySelector<HTMLDivElement>('.ai-image-preview-viewport')!;
     viewport.setPointerCapture = vi.fn();
     viewport.hasPointerCapture = vi.fn(() => true);
@@ -58,10 +58,10 @@ describe('PDF preview', () => {
       Object.defineProperty(event, 'pointerId', { value: 1 });
       await act(async () => viewport.dispatchEvent(event));
     }
-    expect(container.querySelector('[role="dialog"][aria-label="PDF 图片查看"]')).toBeNull();
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="查看 PDF 图片"]')!.click());
+    expect(container.querySelector('[role="dialog"][aria-label="PDF image viewer"]')).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="View PDF image"]')!.click());
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    expect(container.querySelector('[role="dialog"][aria-label="PDF 图片查看"]')).toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="PDF image viewer"]')).toBeNull();
   });
 
   it('updates the page count while scrolling and keeps canvases near the viewport', async () => {

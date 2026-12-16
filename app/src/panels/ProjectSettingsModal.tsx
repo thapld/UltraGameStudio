@@ -138,7 +138,7 @@ import { PluginStorePanel } from '@/panels/PluginStorePanel';
 import KnowledgeBaseSettings from '@/panels/settings/KnowledgeBaseSettings';
 import SkillLearningPanel from '@/panels/settings/SkillLearningPanel';
 import CapabilityTranslateDialog from '@/components/CapabilityTranslateDialog';
-import { type Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 
 /**
  * ProjectSettingsModal predates the central i18n table, so its copy lives here
@@ -709,7 +709,7 @@ function ProjectSubTabBar({
   installedCount: number;
   registryCount?: number;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const items: { id: ProjectSubTabId; count?: number }[] = [
     { id: 'installed', count: installedCount },
     { id: 'registry', count: registryCount },
@@ -749,7 +749,7 @@ function ProjectSubTabBar({
 }
 
 function ProbeBadge({ result }: { result?: ProjectMcpProbeResult }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   if (!result) {
     return (
       <span className="rounded border border-border-soft bg-bg-alt px-2 py-0.5 text-[11px] text-fg-faint">
@@ -767,13 +767,13 @@ function ProbeBadge({ result }: { result?: ProjectMcpProbeResult }) {
       )}
       title={result.message}
     >
-      {result.ok && result.status === 'connected' ? tr('已连接', locale) : result.status === 'reachable' ? '仅端点响应' : tr('失败', locale)}
+      {result.ok && result.status === 'connected' ? tr('已连接', locale) : result.status === 'reachable' ? (locale === 'zh-CN' ? '仅端点响应' : 'Endpoint reachable') : tr('失败', locale)}
     </span>
   );
 }
 
 function LspProbeBadge({ result }: { result?: ProjectLspProbeResult }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   if (!result) {
     return (
       <span className="rounded border border-border-soft bg-bg-alt px-2 py-0.5 text-[11px] text-fg-faint">
@@ -797,7 +797,7 @@ function LspProbeBadge({ result }: { result?: ProjectLspProbeResult }) {
 }
 
 function McpTrustBadge({ trust }: { trust: McpServerDefinition['trust'] }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   return (
     <span className="shrink-0 rounded border border-border-soft bg-bg-alt px-1.5 py-0.5 text-[10px] text-fg-faint">
       {trust === 'official'
@@ -832,7 +832,7 @@ function McpRegistryView({
   onInstall: (definition: McpServerDefinition) => void;
   onUninstall: (id: string) => void;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyConnection = async (server: McpServerDefinition, text: string) => {
     await navigator.clipboard?.writeText(text);
@@ -1036,7 +1036,7 @@ function GameMcpCommandSourceInfo({
   command: string;
   sourceUrl: string;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   return (
     <div className="grid gap-2 text-[11px] text-fg-faint sm:grid-cols-2">
       <div className="rounded border border-border-soft bg-bg-alt px-3 py-2">
@@ -1076,7 +1076,7 @@ function UnrealMcpQuickSetup({
   onRun: () => void;
   onOpenFile: (path: string) => void;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const desktop = tauriAvailable();
   const restartNeeded = !!result?.ok && result.restartRequired === true;
   const ueConfigChanged =
@@ -1186,7 +1186,7 @@ function UnrealMcpQuickSetup({
           {result.configuredPlugins.length > 0 ? (
             <div>
               {locale === 'zh-CN' ? '已启用插件：' : 'Enabled plugins: '}
-              <span className="text-fg">{result.configuredPlugins.join('、')}</span>
+              <span className="text-fg">{result.configuredPlugins.join(locale === 'zh-CN' ? '、' : ', ')}</span>
             </div>
           ) : null}
           {result.changedFiles.length > 0 ? (
@@ -1280,7 +1280,7 @@ function GenericGameMcpQuickSetup({
   onRun: () => void;
   onOpenFile: (path: string) => void;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const desktop = tauriAvailable();
   return (
     <section
@@ -1425,7 +1425,7 @@ function UnityMcpQuickSetup({
   onRun: () => void;
   onOpenFile: (path: string) => void;
 }) {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const desktop = tauriAvailable();
   return (
     <section
@@ -1575,7 +1575,7 @@ function ProjectSettingsModalContent({
   embedTab,
 }: ProjectSettingsModalProps) {
   const [tab, setTab] = useState<ProjectSettingsTab>(embedTab ?? 'overview');
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const activeTabRef = useRef<ProjectSettingsTab>(embedTab ?? 'overview');
   const embedTabRef = useRef<ProjectEmbedTab | undefined>(embedTab);
 
@@ -1662,8 +1662,12 @@ function ProjectSettingsModalContent({
     for (const id of catalogProbeIds.current) void cancelCatalogDiscovery(id);
     catalogProbeIds.current = [];
     setProbing(false);
-    setStatus('目录发现已取消；仅回收 UGS 探测连接。');
-  }, []);
+    setStatus(
+      locale === 'zh-CN'
+        ? '目录发现已取消；仅回收 UGS 探测连接。'
+        : 'Catalog discovery canceled; UGS probe connections reclaimed.',
+    );
+  }, [locale]);
 
   const [lspProbing, setLspProbing] = useState(false);
   const [lspInstallingId, setLspInstallingId] = useState<string | null>(null);
@@ -1778,8 +1782,9 @@ function ProjectSettingsModalContent({
           metadata: record?.metadata ?? workspace.metadata,
         },
         scan,
+        locale,
       ),
-    [record?.metadata, scan, workspace],
+    [locale, record?.metadata, scan, workspace],
   );
   const showGameFeatures = settings.gameFeatures.isGameProject;
   const detectedOrConfiguredEngine = scan?.engine.engine ?? settings.engine;
@@ -2567,7 +2572,11 @@ function ProjectSettingsModalContent({
       }));
       if (generation !== catalogProbeGeneration.current) return;
       results.push(result);
-      setStatus(`目录发现 ${results.length}/${enabledServers.length} 已返回；${server.label}：${result.message}`);
+      setStatus(
+        locale === 'zh-CN'
+          ? `目录发现 ${results.length}/${enabledServers.length} 已返回；${server.label}：${result.message}`
+          : `Catalog discovery ${results.length}/${enabledServers.length} returned; ${server.label}: ${result.message}`,
+      );
       updateServer(server.id, { lastProbe: result });
     }));
     if (generation !== catalogProbeGeneration.current) return;
@@ -3317,7 +3326,7 @@ function ProjectSettingsModalContent({
       const result = await godotMcpSetupProject({ rootPath: workspacePath });
       setGodotSetupResult(result);
       if (!result.ok) {
-        setGodotSetupError(result.error || 'Godot MCP 配置失败。');
+        setGodotSetupError(result.error || (locale === 'zh-CN' ? 'Godot MCP 配置失败。' : 'Godot MCP setup failed.'));
         return;
       }
       setGodotSetupStep(tr('正在探测 MCP 连接...', locale));
@@ -3376,7 +3385,7 @@ function ProjectSettingsModalContent({
       const result = await cocosMcpSetupProject({ rootPath: workspacePath });
       setCocosSetupResult(result);
       if (!result.ok) {
-        setCocosSetupError(result.error || 'Cocos MCP 配置失败。');
+        setCocosSetupError(result.error || (locale === 'zh-CN' ? 'Cocos MCP 配置失败。' : 'Cocos MCP setup failed.'));
         return;
       }
       setCocosSetupStep(tr('正在探测 MCP 连接...', locale));
@@ -3410,7 +3419,7 @@ function ProjectSettingsModalContent({
         ? locale === 'zh-CN'
           ? '云端项目'
           : 'Cloud project'
-        : (scan?.engine.label ?? projectEngineLabel(detectedEngine));
+        : (scan?.engine.label ?? projectEngineLabel(detectedEngine, locale));
       const folderEntries = uniqueWorkspaceHistory([
         workspacePath,
         ...settings.folders,
@@ -3657,7 +3666,7 @@ function ProjectSettingsModalContent({
                   {projectTypeLabel}
                 </div>
                 <div className="mt-1 text-xs text-fg-faint">
-                  {scan?.engine.version ?? projectEngineLabel(detectedEngine)}
+                  {scan?.engine.version ?? projectEngineLabel(detectedEngine, locale)}
                 </div>
               </div>
               <span
@@ -4121,7 +4130,7 @@ function ProjectSettingsModalContent({
                   {locale === 'zh-CN' ? '项目类型' : 'Project type'}
                 </div>
                 <div className="mt-1 text-sm font-semibold text-fg">
-                  {scan?.engine.label ?? projectEngineLabel(settings.engine)}
+                  {scan?.engine.label ?? projectEngineLabel(settings.engine, locale)}
                 </div>
               </div>
               <div className="rounded border border-border-soft bg-bg-alt p-3">
@@ -4429,14 +4438,23 @@ function ProjectSettingsModalContent({
               </div>
 
               <details className="rounded-md border border-border-soft p-3">
-                <summary className="cursor-pointer text-xs text-fg-dim">查看项目发现工具（仅探测缓存）</summary>
+                <summary className="cursor-pointer text-xs text-fg-dim">
+                  {locale === 'zh-CN' ? '查看项目发现工具（仅探测缓存）' : 'View project discovered tools (probe cache only)'}
+                </summary>
                 {probing && <div role="status" className="mt-2 flex items-center gap-3 text-xs text-fg-faint">
-                  <span>目录发现进行中 · 已等待 {catalogProbeElapsed} 秒</span>
-                  <button type="button" onClick={cancelProjectCatalog} className="rounded border border-border-soft px-2 py-1 hover:border-accent">取消目录发现</button>
+                  <span>
+                    {locale === 'zh-CN'
+                      ? `目录发现进行中 · 已等待 ${catalogProbeElapsed} 秒`
+                      : `Catalog discovery in progress · ${catalogProbeElapsed}s elapsed`}
+                  </span>
+                  <button type="button" onClick={cancelProjectCatalog} className="rounded border border-border-soft px-2 py-1 hover:border-accent">
+                    {locale === 'zh-CN' ? '取消目录发现' : 'Cancel discovery'}
+                  </button>
                 </div>}
                 <div className="mt-3"><ToolCatalogPanel mode="project"
+                  locale={locale}
                   scope={catalogScope(workspace.id, null, { adapter: "project" })}
-                  snapshot={projectCatalog(catalogScope(workspace.id, null, { adapter: "project" }), settings.mcp.servers, settings.mcp.enabled)} /></div>
+                  snapshot={projectCatalog(catalogScope(workspace.id, null, { adapter: "project" }), settings.mcp.servers, settings.mcp.enabled, locale)} /></div>
               </details>
               <div className="grid gap-3">
                 {settings.mcp.servers.length === 0 ? (

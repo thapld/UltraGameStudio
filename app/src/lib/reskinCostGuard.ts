@@ -1,5 +1,5 @@
 export const UNCONFIGURED_PRICE_ESTIMATE_LABEL =
-  'Chưa cấu hình đơn giá — theo biểu phí flow-router';
+  'Unit price not configured — billed per flow-router rates';
 
 export type ReskinCostGuardBlockedReason =
   | 'NO_SLOTS_TO_RESKIN'
@@ -43,8 +43,8 @@ export class ReskinCostGuardError extends Error {
   constructor(decision: ReskinCostGuardDecision) {
     super(
       decision.blockedReason === 'NO_SLOTS_TO_RESKIN'
-        ? 'Không có slot hợp lệ để reskin.'
-        : `Batch reskin (${decision.slotCount} slots, tối đa ${decision.maxApiCalls} API calls) bị chặn khi chưa có xác nhận của người dùng.`,
+        ? 'No valid slots to reskin.'
+        : `Batch reskin (${decision.slotCount} slots, up to ${decision.maxApiCalls} API calls) blocked pending user confirmation.`,
     );
     this.name = 'ReskinCostGuardError';
     this.decision = decision;
@@ -108,7 +108,7 @@ export function estimateReskinCost(
     estimatedMinCost !== null && estimatedMaxCost !== null
       ? estimatedMinCost === estimatedMaxCost
         ? `${formatMoney(estimatedMaxCost, currency)} (${maxApiCalls} calls)`
-        : `${formatMoney(estimatedMinCost, currency)} – ${formatMoney(estimatedMaxCost, currency)} (tối đa ${maxApiCalls} calls)`
+        : `${formatMoney(estimatedMinCost, currency)} – ${formatMoney(estimatedMaxCost, currency)} (up to ${maxApiCalls} calls)`
       : UNCONFIGURED_PRICE_ESTIMATE_LABEL;
 
   return {
@@ -178,6 +178,6 @@ export function formatReskinCostGuardSummary(
     `Slots: ${estimate.slotCount}`,
     `verifyMaxRetries: ${estimate.verifyMaxRetries}`,
     `Max API calls: ${estimate.maxApiCalls}`,
-    `Ước tính chi phí: ${estimate.costEstimateText}`,
+    `Estimated cost: ${estimate.costEstimateText}`,
   ].join(' | ');
 }

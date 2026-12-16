@@ -56,7 +56,11 @@ async function bootstrap(): Promise<void> {
       import("@/store/useStore"),
     ]);
 
-  applyAppearance(useStore.getState().appearance);
+  const state = useStore.getState();
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = state.locale;
+  }
+  applyAppearance(state.appearance);
 
   createRoot(rootEl!).render(
     <StrictMode>

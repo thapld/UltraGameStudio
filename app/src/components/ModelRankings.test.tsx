@@ -22,14 +22,14 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 
 it('opens on hover, keeps the panel interactive and collapses after leaving', async () => {
   await act(async () => root.render(<ModelRankings />));
-  const trigger = host.querySelector<HTMLButtonElement>('[aria-label="模型榜单"]')!;
+  const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Model rankings"]')!;
   expect(trigger.textContent).toBe('');
   expect(trigger.querySelector('svg')).not.toBeNull();
   expect(host.querySelector('#ugs-model-rankings-panel')).toBeNull();
   await act(async () => host.querySelector('.ugs-model-rankings')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
   expect(host.querySelector('#ugs-model-rankings-panel')?.textContent).toContain('Alpha');
   expect(host.querySelector('#ugs-model-rankings-panel')?.textContent).toContain('59');
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="立即刷新模型榜单"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Refresh model rankings"]')!.click());
   expect(mocks.refresh).toHaveBeenCalledTimes(1);
   await act(async () => host.querySelector('.ugs-model-rankings')!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })));
   await act(async () => vi.advanceTimersByTime(180));
@@ -41,7 +41,7 @@ it('keeps the refresh button focused during loading and ignores repeated clicks'
   await act(async () => root.render(<ModelRankings />));
   const wrapper = host.querySelector('.ugs-model-rankings')!;
   await act(async () => wrapper.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-  const refresh = host.querySelector<HTMLButtonElement>('[aria-label="立即刷新模型榜单"]')!;
+  const refresh = host.querySelector<HTMLButtonElement>('[aria-label="Refresh model rankings"]')!;
   await act(async () => refresh.focus());
   await act(async () => {
     mocks.state.intelligence.loading = true;
@@ -61,7 +61,7 @@ it('keeps the refresh button focused during loading and ignores repeated clicks'
 
 it('keeps cached rankings visible without warnings when a refresh fails', async () => {
   await act(async () => root.render(<ModelRankings />));
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="模型榜单"]')!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Model rankings"]')!.click());
   const panel = host.querySelector('#ugs-model-rankings-panel')!;
   const cachedRows = panel.querySelector('.ugs-model-rankings-list')!.textContent;
   const footer = panel.querySelector('.ugs-model-rankings-footer')!;
@@ -84,8 +84,8 @@ it('shows one intelligence ranking with input and output prices and keeps rank w
   expect(host.querySelector('[role="tablist"]')).toBeNull();
   let rows = host.querySelectorAll('.ugs-model-rankings-row');
   expect(rows[0].textContent).toContain('Alpha');
-  expect(rows[0].querySelector('.ugs-model-rankings-price')?.getAttribute('aria-label')).toBe('输入 $2，输出 $8，美元 / 百万 Token');
-  expect(rows[1].querySelector('.ugs-model-rankings-price')?.getAttribute('aria-label')).toBe('输入 —，输出 —，美元 / 百万 Token');
+  expect(rows[0].querySelector('.ugs-model-rankings-price')?.getAttribute('aria-label')).toBe('Input $2, output $8, USD / 1M tokens');
+  expect(rows[1].querySelector('.ugs-model-rankings-price')?.getAttribute('aria-label')).toBe('Input —, output —, USD / 1M tokens');
   const input = host.querySelector<HTMLInputElement>('input')!;
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -102,9 +102,9 @@ it('shows one intelligence ranking with input and output prices and keeps rank w
 
 it('closes with Escape while returning keyboard focus to the trigger', async () => {
   await act(async () => root.render(<ModelRankings />));
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="模型榜单"]')!.focus());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Model rankings"]')!.focus());
   await act(async () => host.querySelector<HTMLInputElement>('input')!.focus());
   await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(host.querySelector('#ugs-model-rankings-panel')).toBeNull();
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('模型榜单');
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Model rankings');
 });

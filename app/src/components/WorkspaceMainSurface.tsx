@@ -4,6 +4,7 @@ import AIDock from '@/panels/AIDock';
 import MessagePlatformsPanel from '@/panels/MessagePlatformsPanel';
 import ScheduledTasksPanel from '@/panels/ScheduledTasksPanel';
 import ArtifactsPanel from '@/panels/DownloadsModal';
+import TamiReskinPanel from '@/panels/tamiReskin/TamiReskinPanel';
 import { useStore } from '@/store/useStore';
 import { DEFAULT_LOCALE } from '@/lib/i18n';
 import { sessionSource } from '@/components/temporaryChat/context';
@@ -26,7 +27,7 @@ export default function WorkspaceMainSurface() {
   const isZh = locale === 'zh-CN';
   const sessionChatLabel = isZh ? '会话随手聊' : 'Session Quick Chat';
   const assetCenterEnabled = useStore((s) => s.assetCenterEnabled);
-  const { surface, setSurface } = useMainSurface();
+  const { surface, setSurface, openSettings, settingsVersion } = useMainSurface();
   const returnToChat = useCallback(() => setSurface('chat'), [setSurface]);
   const sessionId = useStore((s) => s.activeSessionId);
   const workspaceId = useStore((s) => s.activeWorkspaceId);
@@ -79,5 +80,13 @@ export default function WorkspaceMainSurface() {
     {surface === 'message-platforms' && <MessagePlatformsPanel onClose={returnToChat} />}
     {surface === 'scheduled-tasks' && <ScheduledTasksPanel locale={locale} onClose={returnToChat} />}
     {surface === 'artifacts' && assetCenterEnabled && <ArtifactsPanel locale={locale} onClose={returnToChat} />}
+    {surface === 'tami-reskin' && (
+      <TamiReskinPanel
+        locale={locale}
+        onClose={returnToChat}
+        onOpenSettings={openSettings}
+        settingsVersion={settingsVersion}
+      />
+    )}
   </>;
 }

@@ -442,4 +442,268 @@ describe('TamiReskinOrchestrator end-to-end', () => {
     expect(generateImageMock).toHaveBeenCalledTimes(8);
     expect(result.items.map((item) => item.attempts)).toEqual([4, 4]);
   });
+
+  it('supports referenceImageDataUrls (max 4 after images[0]), onProgress, and readSlotDataUrl', async () => {
+    const fs = createMemoryReskinFs();
+    await fs.mkdir('/ws/ui-hooks/.tami-reskin/originals/set-1');
+    await fs.writeBinary('/ws/ui-hooks/.tami-reskin/originals/set-1/icon.png', TINY_PNG_BYTES);
+    await fs.writeText(
+      '/ws/ui-hooks/.tami-reskin/manifest.json',
+      JSON.stringify({
+        version: 1,
+        gameSlug: 'ui-hooks',
+        sourceSetId: 'set-1',
+        pulledAt: Date.now(),
+        slots: {
+          icon: {
+            key: 'icon',
+            compareBeforePath: '/ws/ui-hooks/.tami-reskin/originals/set-1/icon.png',
+            compareBeforeUrl: '/a/set-1/icon.png',
+            actualW: 512,
+            actualH: 512,
+            wantW: 512,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+        },
+      }),
+    );
+
+    const seenRefs: string[][] = [];
+    const phases: string[] = [];
+    let verifyCount = 0;
+
+    const orchestrator = new TamiReskinOrchestrator({
+      client: new TamiClient({ apiKey: 'tami_sk_hooks' }),
+      fs,
+      workspaceDir: '/ws/ui-hooks',
+      generateImageFn: async (req) => {
+        expect(req.removeBackground).toBe(false);
+        expect(req.reskinMode).toBe(true);
+        seenRefs.push(req.referenceImages ?? []);
+        return {
+          providerId: 'flow-router',
+          providerLabel: 'flow-router',
+          model: req.model ?? 'gpt-image-1',
+          prompt: req.prompt,
+          images: [TINY_PNG_DATA_URL],
+          removeBackground: false,
+        };
+      },
+      verifyAssetFn: async () => {
+        verifyCount += 1;
+        return verifyCount === 1
+          ? { pass: false, score: 45, defects: ['low contrast'], promptPatch: 'sharper' }
+          : { pass: true, score: 92, defects: [] };
+      },
+    });
+
+    const batchRes = await orchestrator.batch({
+      gameSlug: 'ui-hooks',
+      prompt: 'Cyber neon',
+      confirmed: true,
+      verifyEnabled: true,
+      verifyMaxRetries: 1,
+      referenceImageDataUrls: [
+        'data:image/png;base64,REF1',
+        'data:image/png;base64,REF2',
+        'data:image/png;base64,REF3',
+        'data:image/png;base64,REF4',
+        'data:image/png;base64,REF5_IGNORED',
+      ],
+      onProgress: (ev) => phases.push(ev.phase),
+    });
+
+    expect(seenRefs[0]).toEqual([
+      TINY_PNG_DATA_URL,
+      'data:image/png;base64,REF1',
+      'data:image/png;base64,REF2',
+      'data:image/png;base64,REF3',
+      'data:image/png;base64,REF4',
+    ]);
+    expect(phases).toEqual(['queued', 'generating', 'verifying', 'retrying', 'verifying', 'done']);
+    expect(batchRes.items[0].beforeDataUrl).toBe(TINY_PNG_DATA_URL);
+    expect(batchRes.items[0].afterDataUrl).toMatch(/^data:image\/png;base64,/);
+
+    const manifest = await orchestrator.loadManifest();
+    expect(manifest?.slots.icon.lastQaPass).toBe(true);
+    expect(manifest?.slots.icon.lastProviderId).toBe('flow-router');
+    expect(manifest?.slots.icon.lastModel).toBe('gpt-image-1');
+
+    expect(await orchestrator.readSlotDataUrl(manifest!.slots.icon, 'before')).toBe(
+      TINY_PNG_DATA_URL,
+    );
+    expect(await orchestrator.readSlotDataUrl(manifest!.slots.icon, 'after')).toMatch(
+      /^data:image\/png;base64,/,
+    );
+  });
+
+  it('saves completed slots and exits cleanly when AbortSignal triggers mid-batch', async () => {
+    const fs = createMemoryReskinFs();
+    await fs.mkdir('/ws/abort-game/.tami-reskin/originals/set-1');
+    await fs.writeBinary('/ws/abort-game/.tami-reskin/originals/set-1/icon.png', TINY_PNG_BYTES);
+    await fs.writeBinary('/ws/abort-game/.tami-reskin/originals/set-1/logo.png', TINY_PNG_BYTES);
+    await fs.writeText(
+      '/ws/abort-game/.tami-reskin/manifest.json',
+      JSON.stringify({
+        version: 1,
+        gameSlug: 'abort-game',
+        sourceSetId: 'set-1',
+        pulledAt: Date.now(),
+        slots: {
+          icon: {
+            key: 'icon',
+            compareBeforePath: '/ws/abort-game/.tami-reskin/originals/set-1/icon.png',
+            compareBeforeUrl: '/a/set-1/icon.png',
+            actualW: 512,
+            actualH: 512,
+            wantW: 512,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+          logo: {
+            key: 'logo',
+            compareBeforePath: '/ws/abort-game/.tami-reskin/originals/set-1/logo.png',
+            compareBeforeUrl: '/a/set-1/logo.png',
+            actualW: 1024,
+            actualH: 512,
+            wantW: 1024,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+        },
+      }),
+    );
+
+    const controller = new AbortController();
+    const events: string[] = [];
+
+    const orchestrator = new TamiReskinOrchestrator({
+      client: new TamiClient({ apiKey: 'tami_sk_abort' }),
+      fs,
+      workspaceDir: '/ws/abort-game',
+      generateImageFn: async (req) => {
+        controller.abort();
+        return {
+          providerId: 'flow-router',
+          providerLabel: 'flow-router',
+          model: req.model ?? 'gpt-image-1',
+          prompt: req.prompt,
+          images: [TINY_PNG_DATA_URL],
+          removeBackground: false,
+        };
+      },
+    });
+
+    const result = await orchestrator.batch({
+      gameSlug: 'abort-game',
+      prompt: 'Cancel test',
+      confirmed: true,
+      signal: controller.signal,
+      onProgress: (ev) => events.push(`${ev.slotKey}:${ev.phase}`),
+    });
+
+    expect(result.cancelled).toBe(true);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].slotKey).toBe('icon');
+    expect(events).toContain('logo:cancelled');
+
+    const saved = await orchestrator.loadManifest();
+    expect(saved?.slots.icon.reskinnedPath).toBeTruthy();
+    expect(saved?.slots.logo.reskinnedPath).toBeUndefined();
+  });
+
+  it('captures per-slot failures with secret redaction when continueOnError is true', async () => {
+    const fs = createMemoryReskinFs();
+    await fs.mkdir('/ws/err-game/.tami-reskin/originals/set-1');
+    await fs.writeBinary('/ws/err-game/.tami-reskin/originals/set-1/icon.png', TINY_PNG_BYTES);
+    await fs.writeBinary('/ws/err-game/.tami-reskin/originals/set-1/logo.png', TINY_PNG_BYTES);
+    await fs.writeText(
+      '/ws/err-game/.tami-reskin/manifest.json',
+      JSON.stringify({
+        version: 1,
+        gameSlug: 'err-game',
+        sourceSetId: 'set-1',
+        pulledAt: Date.now(),
+        slots: {
+          icon: {
+            key: 'icon',
+            compareBeforePath: '/ws/err-game/.tami-reskin/originals/set-1/icon.png',
+            compareBeforeUrl: '/a/set-1/icon.png',
+            actualW: 512,
+            actualH: 512,
+            wantW: 512,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+          logo: {
+            key: 'logo',
+            compareBeforePath: '/ws/err-game/.tami-reskin/originals/set-1/logo.png',
+            compareBeforeUrl: '/a/set-1/logo.png',
+            actualW: 1024,
+            actualH: 512,
+            wantW: 1024,
+            wantH: 512,
+            sha256: null,
+            kind: 'required',
+            custom: false,
+            bytes: TINY_PNG_BYTES.byteLength,
+            ext: 'png',
+          },
+        },
+      }),
+    );
+
+    let call = 0;
+    const orchestrator = new TamiReskinOrchestrator({
+      client: new TamiClient({ apiKey: 'tami_sk_err' }),
+      fs,
+      workspaceDir: '/ws/err-game',
+      generateImageFn: async (req) => {
+        call += 1;
+        if (call === 1) {
+          throw new Error('Upstream failed with token tami_sk_supersecret123456');
+        }
+        return {
+          providerId: 'flow-router',
+          providerLabel: 'flow-router',
+          model: req.model ?? 'gpt-image-1',
+          prompt: req.prompt,
+          images: [TINY_PNG_DATA_URL],
+          removeBackground: false,
+        };
+      },
+    });
+
+    const result = await orchestrator.batch({
+      gameSlug: 'err-game',
+      prompt: 'Continue on error test',
+      confirmed: true,
+      continueOnError: true,
+    });
+
+    expect(result.cancelled).toBe(false);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].slotKey).toBe('logo');
+    expect(result.failedSlots).toHaveLength(1);
+    expect(result.failedSlots?.[0].slotKey).toBe('icon');
+    expect(result.failedSlots?.[0].error).not.toContain('tami_sk_supersecret123456');
+    expect(result.failedSlots?.[0].error).toContain('[REDACTED]');
+  });
 });

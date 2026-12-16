@@ -3138,3 +3138,64 @@ async function resolveAgainstCwd(path: string, cwd?: string): Promise<string> {
     return path;
   }
 }
+
+export async function tamiReskinFsMkdir(
+  rootDir: string,
+  relPath: string,
+): Promise<void> {
+  if (!tauriAvailable()) {
+    throw new Error('NO_BACKEND');
+  }
+  const invoke = await getInvoke();
+  await invoke<void>('tami_reskin_fs_mkdir', { rootDir, relPath });
+}
+
+export async function tamiReskinFsReadText(
+  rootDir: string,
+  relPath: string,
+): Promise<string | null> {
+  if (!tauriAvailable()) {
+    throw new Error('NO_BACKEND');
+  }
+  const invoke = await getInvoke();
+  return invoke<string | null>('tami_reskin_fs_read_text', { rootDir, relPath });
+}
+
+export async function tamiReskinFsWriteText(
+  rootDir: string,
+  relPath: string,
+  content: string,
+): Promise<void> {
+  if (!tauriAvailable()) {
+    throw new Error('NO_BACKEND');
+  }
+  const invoke = await getInvoke();
+  await invoke<void>('tami_reskin_fs_write_text', { rootDir, relPath, content });
+}
+
+export async function tamiReskinFsReadBinary(
+  rootDir: string,
+  relPath: string,
+): Promise<string | null> {
+  if (!tauriAvailable()) {
+    throw new Error('NO_BACKEND');
+  }
+  const invoke = await getInvoke();
+  return invoke<string | null>('tami_reskin_fs_read_binary', { rootDir, relPath });
+}
+
+export async function tamiReskinFsWriteBinary(
+  rootDir: string,
+  relPath: string,
+  bytesBase64: string,
+): Promise<number> {
+  if (!tauriAvailable()) {
+    throw new Error('NO_BACKEND');
+  }
+  const invoke = await getInvoke();
+  return invoke<number>('tami_reskin_fs_write_binary', {
+    rootDir,
+    relPath,
+    bytesBase64,
+  });
+}

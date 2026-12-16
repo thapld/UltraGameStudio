@@ -498,7 +498,7 @@ import {
   type CapturePerfSkillDefinition,
 } from '@/lib/capturePerfSkills';
 
-  type SettingsTab =
+export type SettingsTab =
   | 'general'
   | 'personalization'
   | 'memory'
@@ -670,8 +670,11 @@ function stopSettingsInputKeyPropagation(
   event.stopPropagation();
 }
 
-export default function SettingsModal({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<SettingsTab>('general');
+export default function SettingsModal({ onClose, initialTab = 'general' }: { onClose: () => void; initialTab?: SettingsTab }) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const cliRuntime = useCliRuntimeState();
   const cliUpdateAvailable = useCliUpdateBadgeState();
   const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;

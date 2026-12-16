@@ -11,20 +11,62 @@ vi.mock('@/panels/ScheduledTasksPanel', () => ({ default: ({ onClose }: { onClos
 vi.mock('@/lib/tauri', () => ({ tauriAvailable: () => false }));
 vi.mock('@/panels/AIDock', () => ({ default: () => <><TitleBarContent enabled><span>原会话标题</span><TitleBarActions /></TitleBarContent><textarea defaultValue="未发送的草稿" /></> }));
 vi.mock('@/panels/MessagePlatformsPanel', () => ({ default: ({ onClose }: { onClose: () => void }) => <section data-ugs-message-platforms><button onClick={onClose}>返回对话</button></section> }));
+vi.mock('@/panels/tamiReskin/TamiReskinPanel', () => ({
+  default: ({
+    onClose,
+    onOpenSettings,
+    settingsVersion,
+  }: {
+    onClose: () => void;
+    onOpenSettings?: (tab?: 'tami' | 'imageGeneration' | 'visionModel') => void;
+    settingsVersion?: number;
+  }) => (
+    <section data-ugs-tami-reskin data-settings-version={String(settingsVersion ?? 0)}>
+      <button onClick={onClose}>返回对话</button>
+      <button onClick={() => onOpenSettings?.('tami')}>Open Settings → Tami CMS</button>
+    </section>
+  ),
+}));
 
 let root: Root;
 let container: HTMLDivElement;
 afterEach(async () => { if (root) await act(async () => root.unmount()); container?.remove(); });
 function Navigation() {
-  const { setSurface } = useMainSurface();
-  return <><button onClick={() => setSurface('message-platforms')}>消息平台</button><button onClick={() => setSurface('scheduled-tasks')}>定时任务</button><button onClick={() => setSurface('artifacts')}>产出物</button></>;
+  const { setSurface, pendingSettingsTab, clearPendingSettingsTab, notifySettingsClosed } = useMainSurface();
+  return (
+    <>
+      <button onClick={() => setSurface('message-platforms')}>消息平台</button>
+      <button onClick={() => setSurface('scheduled-tasks')}>定时任务</button>
+      <button onClick={() => setSurface('artifacts')}>产出物</button>
+      <button onClick={() => setSurface('tami-reskin')}>Tami Reskin</button>
+      {pendingSettingsTab && (
+        <div data-ugs-pending-settings={pendingSettingsTab}>
+          <button
+            onClick={() => {
+              clearPendingSettingsTab();
+              notifySettingsClosed();
+            }}
+          >
+            关闭设置
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
 async function render(sessionKey = 'first') {
   if (!container) { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); }
   await act(async () => root.render(<MainSurfaceProvider sessionKey={sessionKey}><TitleBarLayout><Navigation /><main><WorkspaceMainSurface /></main></TitleBarLayout></MainSurfaceProvider>));
 }
-describe.each(['message-platforms', 'scheduled-tasks', 'artifacts'] as const)('主信息流 %s 导航', (surface) => {
-  const navigationLabel = surface === 'message-platforms' ? '消息平台' : surface === 'scheduled-tasks' ? '定时任务' : '产出物';
+describe.each(['message-platforms', 'scheduled-tasks', 'artifacts', 'tami-reskin'] as const)('主信息流 %s 导航', (surface) => {
+  const navigationLabel =
+    surface === 'message-platforms'
+      ? '消息平台'
+      : surface === 'scheduled-tasks'
+        ? '定时任务'
+        : surface === 'artifacts'
+          ? '产出物'
+          : 'Tami Reskin';
   const panelSelector = `[data-ugs-${surface}]`;
   it('在主区域切换平台设置，隐藏聊天标题，返回时保留原草稿节点', async () => {
     container = undefined as unknown as HTMLDivElement;
@@ -54,5 +96,22 @@ describe.each(['message-platforms', 'scheduled-tasks', 'artifacts'] as const)('�
     await render('second');
     expect(container.querySelector(panelSelector)).toBeNull();
     expect(container.querySelector('[data-ugs-chat-surface]')?.hasAttribute('hidden')).toBe(false);
+  });
+});
+
+describe('Tami Reskin 设置深链', () => {
+  it('点击 Open Settings → Tami CMS 触发 openSettings("tami") 并在关闭设置后递增 settingsVersion', async () => {
+    container = undefined as unknown as HTMLDivElement;
+    await render();
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Tami Reskin')!.click());
+    const panel = container.querySelector('main [data-ugs-tami-reskin]');
+    expect(panel).not.toBeNull();
+    expect(panel?.getAttribute('data-settings-version')).toBe('0');
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Open Settings → Tami CMS')!.click());
+    const pendingBanner = container.querySelector('[data-ugs-pending-settings="tami"]');
+    expect(pendingBanner).not.toBeNull();
+    await act(async () => pendingBanner!.querySelector<HTMLButtonElement>('button')!.click());
+    expect(container.querySelector('[data-ugs-pending-settings]')).toBeNull();
+    expect(container.querySelector('main [data-ugs-tami-reskin]')?.getAttribute('data-settings-version')).toBe('1');
   });
 });

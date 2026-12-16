@@ -43,6 +43,7 @@ mod secure_store;
 mod skills;
 mod storage_paths;
 mod system_file_preview;
+mod tami_reskin_fs;
 mod temporary_chat;
 mod tools;
 use tools::mcp::{ProbeResult as ProjectMcpProbeResult, ServerConfig as ProjectMcpProbeServerConfig};
@@ -26812,7 +26813,12 @@ pub fn run() {
             cache_cleanup::manual_cache_cleanup,
             autosave::autosave_now,
             autosave::autosave_config,
-            autosave::autosave_list_snapshots
+            autosave::autosave_list_snapshots,
+            tami_reskin_fs::tami_reskin_fs_mkdir,
+            tami_reskin_fs::tami_reskin_fs_read_text,
+            tami_reskin_fs::tami_reskin_fs_write_text,
+            tami_reskin_fs::tami_reskin_fs_read_binary,
+            tami_reskin_fs::tami_reskin_fs_write_binary
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

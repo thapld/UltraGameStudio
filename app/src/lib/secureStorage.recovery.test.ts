@@ -539,8 +539,12 @@ describe('secure storage initialization recovery', () => {
     window.localStorage.setItem('ugs_providers', JSON.stringify(providers));
     backend.values.set(primary, JSON.stringify({ p1: 'fixture-deleted', p2: 'fixture-kept' }));
     await secure.initializeSecureStorage();
-    secure.flushSecretsToLocalStorageFallback();
-    const staleMirror = window.localStorage.getItem('ugs_providers');
+    // Seed a pre-existing legacy inline mirror directly (desktop flush no longer writes plaintext).
+    const staleMirror = JSON.stringify([
+      { ...providers[0], apiKey: 'fixture-deleted' },
+      { ...providers[1], apiKey: 'fixture-kept' },
+    ]);
+    window.localStorage.setItem('ugs_providers', staleMirror);
     expect(staleMirror).toContain('fixture-deleted');
     const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('fixture: quota full', 'QuotaExceededError');
@@ -579,8 +583,12 @@ describe('secure storage initialization recovery', () => {
     window.localStorage.setItem('ugs_model_gateway_v1', JSON.stringify(config));
     backend.values.set(gateway, JSON.stringify({ [defaultKey]: 'fixture-deleted', [alternateKey]: 'fixture-kept' }));
     await secure.initializeSecureStorage();
-    secure.flushSecretsToLocalStorageFallback();
-    const staleMirror = window.localStorage.getItem('ugs_model_gateway_v1');
+    // Seed a pre-existing legacy inline mirror directly (desktop flush no longer writes plaintext).
+    const staleMirror = JSON.stringify({ providers: [{ id: 'p1', channels: [
+      { id: 'default', apiKey: 'fixture-deleted' },
+      { id: 'alternate', apiKey: 'fixture-kept' },
+    ] }] });
+    window.localStorage.setItem('ugs_model_gateway_v1', staleMirror);
     expect(staleMirror).toContain('fixture-deleted');
     const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('fixture: quota full', 'QuotaExceededError');

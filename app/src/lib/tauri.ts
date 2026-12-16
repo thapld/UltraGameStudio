@@ -2908,10 +2908,11 @@ function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-/** Optional hard limits; omitted options retain ordinary fetch semantics. */
+/** Optional hard limits and correlation metadata; omitted options retain ordinary fetch semantics. */
 export interface TauriFetchOptions {
   timeoutMs?: number;
   maxResponseBytes?: number;
+  traceId?: string;
 }
 
 async function nativeFetchWithBudget(
@@ -3074,6 +3075,7 @@ export async function tauriFetch(
         method, url, headers, bodyBase64,
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         ...(options?.maxResponseBytes !== undefined ? { maxResponseBytes: options.maxResponseBytes } : {}),
+        ...(options?.traceId ? { traceId: options.traceId } : {}),
       },
     });
   }, signal, deadline);

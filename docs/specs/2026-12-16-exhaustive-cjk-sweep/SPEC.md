@@ -1,7 +1,7 @@
 # SPEC: Exhaustive CJK Leak Sweep Under Default `en-US`
 
 - **Date**: 2026-12-16 | **Status**: Approved (Direct Owner Request — 2026-12-16)
-- **Decisions**: `DECISIONS.md` (`D-016`..`D-019`, `D-026`..`D-029`)
+- **Decisions**: `DECISIONS.md` (`D-016`..`D-019`, `D-030`..`D-033`)
 - **Spec Audit**: `Spec audit: NOT RUN (worker constraint — no subagents permitted in this dispatch)`
 
 ## Goal
@@ -47,20 +47,20 @@ Audited all **234 files / 5,844 suspect lines** from the Scout report against li
 
 **Top 3 Riskiest Files (`path:line`)**:
 1. `app/src/runtime/failure.ts:30-161` & `app/src/store/useStore.ts:10086` & `app/cli/io/cli-spawn.ts:755-1094` — `parseRunFailure` classifies retryable CLI errors via Chinese regexes. **Mitigation**: Update regexes to match BOTH EN and ZH CLI error formats and test both.
-2. `app/src/lib/gameOrg.ts:419-1452`, `slashCommandGuards.ts:177-294`, `sessionNotification.ts:22-75`, `animationGeneration.ts:683-690`, `remoteWorkspaceStatus.ts:43-71` — Existing unit tests call without `locale` expecting Chinese (and `spriteGeneration.test.ts:180` asserts raw `provider.label`). **Mitigation**: Follow `D-026`/`D-027` — keep raw catalog values intact and keep no-arg Chinese fallback where legacy tests assert it, while passing active `locale` from all UI/store call sites.
+2. `app/src/lib/gameOrg.ts:419-1452`, `slashCommandGuards.ts:177-294`, `sessionNotification.ts:22-75`, `animationGeneration.ts:683-690`, `remoteWorkspaceStatus.ts:43-71` — Existing unit tests call without `locale` expecting Chinese (and `spriteGeneration.test.ts:180` asserts raw `provider.label`). **Mitigation**: Follow `D-030`/`D-031` — keep raw catalog values intact and keep no-arg Chinese fallback where legacy tests assert it, while passing active `locale` from all UI/store call sites.
 3. `app/src-tauri/src/provider_usage.rs:90-340`, `ProviderUsage.tsx:12-135`, `temporary_chat.rs:17-300` — English Rust payloads require updating 6 in-file Rust tests (`provider_usage.rs:907-1099`), 2 DSML tests (`temporary_chat.rs:1091,1106`), and mapping labels back to Chinese in `ProviderUsage.tsx` when `zh` is true.
 
 ---
 
 ## Design Contracts & Exact Changes
 
-### Slice 1 — Media, Vision, Free Channels & Model Gateway Catalogs + Settings UI (`D-026`)
+### Slice 1 — Media, Vision, Free Channels & Model Gateway Catalogs + Settings UI (`D-030`)
 - **Display Helpers**: Mirror `imageGeneration.ts:1126-1181` in all 12 catalogs (`video`, `speech`, `music`, `threeD`, `worldModel`, `visionModel`, `freeChannels`, `sprite`, `animation`, `meshLibrary`, `uiDesignChannels`, `capturePerfSkills`): export `<domain>ProviderDisplayLabel`/`Note`/`KeyLabel`/`AccountIdLabel`/`KeyPlaceholder`/`EndpointPlaceholder` (plus category/download-link/summary helpers) defaulting to `DEFAULT_LOCALE` (`'en-US'`). Return raw fields when `locale === 'zh-CN'` or `provider.custom`; return 0-CJK English otherwise. Keep raw catalog constants & CJK intent aliases untouched. For `animationGeneration.ts:683,690` and `meshLibrary.ts:402-403,822,855`, add optional `locale?: Locale` (keeping no-arg fallback for `animationGeneration.test.ts:82`).
 - **Gateway & Anthropic Errors**: Convert thrown user-visible errors in `openaiCompatible.ts:245,248,297,300,333`, `modelGateway.ts:79,194,225`, `reviewCompletionGateway.ts:32,48,49,54,55,63`, `skillReviewGateway.ts:94`, and `anthropic.ts:240,249,252` to English (preserving `REVIEW_*_BUDGET:` / `SKILL_REVIEW_UNAVAILABLE:` prefixes; DO NOT touch `CAPTAIN_LOOP_GUIDANCE` or `SIMPLE_CHAT_SYSTEM` in `anthropic.ts`).
 - **Game Expert I18n (`gameExpertI18n.ts`)**: Export `localizedGameExpertSummary(expert, locale = DEFAULT_LOCALE)` and `localizedGameExpertRole(expert, locale = DEFAULT_LOCALE)` for every built-in `GAME_EXPERTS` entry (fallback to raw for `zh-CN` or custom experts).
 - **UI Wiring**: Wire `visionProviderDisplay*` in `VisionModelSettings.tsx:157,453,476,540`; wire all display helpers in `SettingsModal.tsx` (fixing `L5632` clone `endpointPlaceholder` and `L13115-13116, 13495` `expert.summary`/`role`).
 
-### Slice 2 — Project Settings, MCP, LSP, Plugin Store, Capability Translate & Game Team (`D-026`)
+### Slice 2 — Project Settings, MCP, LSP, Plugin Store, Capability Translate & Game Team (`D-030`)
 - **`mcpCatalog.ts` & `lspCatalog.ts`**: Export `mcpServerDisplayDescription`/`Install` (including registry fallbacks `L510-511`) and `lspServerDisplayDescription`/`Install` + `lspInstallCommandDisplayLabel` (`L150-170, 188-965`), keeping `mcpCategoryLabel` and raw arrays intact.
 - **`pluginStore.ts` & `capabilityTranslate.ts`**: Export `localizedPluginStoreItem(item, locale = DEFAULT_LOCALE)` (`title`, `description`, `sourceName`, `category`) and `capabilityAgentDisplayReason(agent, locale = DEFAULT_LOCALE)` (`L41-88`).
 - **`game{AssetCapabilities,Org,Producer,SkillRegistry,TemplateProfiles}.ts`**: Keep raw arrays/prompts intact for existing unit tests; export display helpers `gameAssetCapabilityDisplayLabel`, `localizedGameOrgRoleProfile`, `localizedGameOrgSkillProtocol`, `localizedGameSkillSummary`, `localizedGameProducerStageLabel`, and `localizedGameTemplateDisplay`.
@@ -69,7 +69,7 @@ Audited all **234 files / 5,844 suspect lines** from the Scout report against li
   - `GameTeamPanel.tsx`: wire `localizedGameExpertSummary` (`L2614`), `localizedGameOrgRoleProfile`/`SkillProtocol`, `localizedGameSkillSummary`, `gameAssetCapabilityDisplayLabel`, and localize punctuation at `L2589, 2591`.
   - `PluginStorePanel.tsx` & `CapabilityTranslateDialog.tsx`: render `localizedPluginStoreItem` and `capabilityAgentDisplayReason`.
 
-### Slice 3 — Chat, Quick Chat, Preview, Canvas, Store/Runtime & Desktop UI Helpers (`D-027`)
+### Slice 3 — Chat, Quick Chat, Preview, Canvas, Store/Runtime & Desktop UI Helpers (`D-031`)
 - **Quick Chat / Preview / Debug Setup / Canvas / Usage**:
   - `temporaryChat/context.ts`: accept optional `locale?: Locale` (fallback to store locale / `DEFAULT_LOCALE`) for all 22 strings.
   - `ai/lib/previewZoom.ts`: add `locale = DEFAULT_LOCALE` to `withPreviewInteractions` (`L103, 107`), passed from `HtmlPreviewPane.tsx` and `OfficePreviewPane.tsx`.
@@ -85,7 +85,7 @@ Audited all **234 files / 5,844 suspect lines** from the Scout report against li
   - `store/generationActions.ts`: use `*DisplayLabel(provider, locale)` for all 8 media pipelines so chat headers show English provider names under `en-US`.
 - **Desktop UI Helpers (21 libs)**: Localize user-visible dialogs, notifications, and action errors in `quitFlush.ts:90-91`, `sessionNotification.ts:22-75` (optional `locale`, keeping no-arg fallback for `sessionNotification.test.ts`), `persist.ts`, `folderPicker.ts`, `tauri.ts:1865,2762,2803`, `assetReuse.ts`, `assetCopy.ts`, `previewWindow.ts`, `cliConfig.ts`, `sessionHandoffModel.ts`, `skillLearningDesktop.ts`, `skillLearningRecovery.ts`, `memoryRefresh.ts`, `memoryReviewDesktop.ts`, `comfyui.ts`, `publicTranslation.ts`, `apiConfig.ts:694`, `gatewayConfig.ts:542`, `remoteWorkspaceStatus.ts` (optional `locale`, keeping no-arg fallback for `remoteWorkspaceStatus.test.ts:95`), `remoteWorkspace.ts`, and `messagePlatformTurns.ts:23-46` (replace hardcoded `locale: 'zh-CN'` at `L37` with `state.locale ?? DEFAULT_LOCALE`).
 
-### Slice 4 — CLI Localization & User-Visible Rust IPC Errors (`D-028`, `D-029`)
+### Slice 4 — CLI Localization & User-Visible Rust IPC Errors (`D-032`, `D-033`)
 - **CLI (`app/cli/`)**: Add `app/cli/lib/locale.ts` (`cliLocale`, `isCliZh`: returns `'zh-CN'` only when `override === 'zh-CN'` or `process.env.UGS_LOCALE === 'zh-CN'`, default `'en-US'`). Localize all user-facing text/errors across the 14 CLI source files. Update the 6 CLI test files (`studio`, `studioSummary`, `tools`, `objectiveChecks`, `cli-spawn`, `adapters`) to assert the `en-US` default AND add `UGS_LOCALE=zh-CN` assertions (stronger dual-locale coverage).
 - **Rust IPC (`app/src-tauri/src/`)**: Convert user-visible `Err(...)`, status, and progress strings to clear English across all 26 listed Rust files. Preserve every error-code prefix (`INVALID_CLI_PATH:`, `UNSUPPORTED_CLI_TYPE:`, `NOT_FILE:`, `tools/mcp.rs` codes) and `free_proxy.rs:791-930` Chinese upstream matchers; sync `mcode_stream.rs:101` (`"⏳ Requesting model…\n"`) with `app/cli/io/{mcode-stream,cli-spawn}.ts`; update in-file Rust unit tests in `provider_usage.rs:907-1099`, `temporary_chat.rs:1091,1106`, and `mcode_stream.rs:351`.
 
@@ -246,7 +246,7 @@ Audited all **234 files / 5,844 suspect lines** from the Scout report against li
 ## Risks Ranked
 
 1. **High — Breaking CLI failure retry classification (`failure.ts`, `useStore.ts:10086`, `cli-spawn.ts`)**: Match BOTH EN and ZH CLI error patterns in `parseRunFailure` and `useStore.ts:10086`; unit-test both.
-2. **High — Breaking legacy unit tests asserting raw Chinese fields**: Use `*Display*` helpers (`D-026`) leaving raw catalog constants untouched, and preserve no-arg Chinese defaults where legacy unit tests assert them while passing active `locale` from UI/store callers.
+2. **High — Breaking legacy unit tests asserting raw Chinese fields**: Use `*Display*` helpers (`D-030`) leaving raw catalog constants untouched, and preserve no-arg Chinese defaults where legacy unit tests assert them while passing active `locale` from UI/store callers.
 3. **Medium — Dropping machine-readable prefixes in Rust/Gateway**: Preserve `INVALID_CLI_PATH:`, `UNSUPPORTED_CLI_TYPE:`, `NOT_FILE:`, `REVIEW_*_BUDGET:`, `SKILL_REVIEW_UNAVAILABLE:`, and `cc-switch database not found`.
 4. **Medium — Regressing `zh-CN` in `ProviderUsage`**: Map English `provider_usage.rs` labels back to Chinese in `ProviderUsage.tsx` when `zh` is true.
 5. **Low — Missed `placeholder`/`title`/`aria-label` CJK leaks**: Regression tests scan `textContent`, `placeholder`, `title`, and `aria-label` across every Settings & Project Settings tab.

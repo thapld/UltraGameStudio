@@ -115,7 +115,18 @@ describe('apiConfig disk-backed provider store (Tauri)', () => {
     });
     await secure.flushSecureStorage();
     await api.flushApiConfigDiskWrites();
-    secure.flushSecretsToLocalStorageFallback();
+    // Seed a legacy inline mirror directly so restart non-resurrection stays exercised.
+    const storedProviders = JSON.parse(
+      window.localStorage.getItem('ugs_providers') ?? '[]',
+    ) as Array<Record<string, unknown>>;
+    window.localStorage.setItem(
+      'ugs_providers',
+      JSON.stringify(
+        storedProviders.map((item) =>
+          item.id === provider.id ? { ...item, apiKey: 'old-key' } : item,
+        ),
+      ),
+    );
 
     // WebView's mirror can stay stale (quota/write failure or another instance's
     // beforeunload). The durable keychain write nevertheless succeeds.

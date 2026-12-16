@@ -1,13 +1,24 @@
-import { describe, expect, it, vi } from 'vitest';
+import { Blob as NodeBlob } from 'node:buffer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_TAMI_BASE_URL,
   TAMI_FILE_UPLOAD_MAX_BYTES,
   TAMI_ITEM_ART_MAX_BYTES,
   TAMI_ZIP_IMPORT_MAX_BYTES,
   TamiClient,
+  TamiClientError,
   filterPresentArtSlots,
   redactTamiSecrets,
 } from './tamiClient';
+
+const tauriIpc = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriIpc.invoke }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  tauriIpc.invoke.mockReset();
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -336,5 +347,48 @@ describe('TamiClient', () => {
     expect(backupCalledPath).toMatch(
       /^\.tami-reskin\/backups\/items\/hero-clash\/sword-1\/icon-\d+\.png$/,
     );
+  });
+
+  it('propagates traceId through default Tauri fetch without mutating headers and attaches redacted traceId on errors', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    tauriIpc.invoke.mockResolvedValueOnce({
+      status: 200,
+      statusText: 'OK',
+      headers: [{ name: 'Content-Type', value: 'application/json' }],
+      bodyBase64: btoa(JSON.stringify({ success: true, data: [{ slug: 'g1', name: 'G1' }] })),
+      url: `${DEFAULT_TAMI_BASE_URL}/api/v1/admin/games`,
+    });
+
+    const defaultClient = new TamiClient({ apiKey: 'tami_sk_default_123' });
+    const games = await defaultClient.listGames();
+    expect(games).toEqual([{ slug: 'g1', name: 'G1' }]);
+    expect(tauriIpc.invoke).toHaveBeenCalledTimes(1);
+    const reqPayload = tauriIpc.invoke.mock.calls[0]?.[1]?.request as {
+      traceId?: string;
+      headers: Array<{ name: string; value: string }>;
+    };
+    expect(reqPayload.traceId).toMatch(/^tami-/);
+    expect(reqPayload.headers.some((h) => h.name.toLowerCase().includes('trace'))).toBe(false);
+
+    const failingFetch = vi.fn(async () => {
+      throw new Error('upstream down Bearer super_secret_tok');
+    });
+    const customClient = new TamiClient({
+      apiKey: 'tami_sk_custom_456',
+      fetchFn: failingFetch as unknown as typeof fetch,
+    });
+    let caught: unknown;
+    try {
+      await customClient.listGames();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(TamiClientError);
+    const clientErr = caught as TamiClientError;
+    expect(clientErr.traceId).toMatch(/^tami-/);
+    expect(clientErr.message).toContain(`[trace=${clientErr.traceId}]`);
+    expect(clientErr.message).not.toContain('super_secret_tok');
+    expect(failingFetch.mock.calls[0]).toHaveLength(2);
   });
 });

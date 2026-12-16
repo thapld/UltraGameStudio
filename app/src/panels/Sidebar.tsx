@@ -22,6 +22,7 @@ import {
   FolderOpen,
   MoreHorizontal,
   MessageCircle,
+  Palette,
   Pencil,
   Pin,
   PinOff,
@@ -109,7 +110,7 @@ import {
   subscribeAssets,
   mergeCachedAssetsFromDisk,
 } from '@/lib/downloadRegistry';
-import SettingsModal from './SettingsModal';
+import SettingsModal, { type SettingsTab } from './SettingsModal';
 import ProjectSettingsModal from './ProjectSettingsModal';
 import ScheduledTaskDialog from './ScheduledTaskDialog';
 import { useMainSurface } from '@/components/MainSurface';
@@ -599,7 +600,21 @@ export default function Sidebar({
     (s) => s.setWorkflowScheduledTaskSession,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { surface, setSurface } = useMainSurface();
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('general');
+  const {
+    surface,
+    setSurface,
+    pendingSettingsTab,
+    clearPendingSettingsTab,
+    notifySettingsClosed,
+  } = useMainSurface();
+
+  useEffect(() => {
+    if (!pendingSettingsTab) return;
+    setSettingsInitialTab(pendingSettingsTab);
+    setSettingsOpen(true);
+    clearPendingSettingsTab();
+  }, [pendingSettingsTab, clearPendingSettingsTab]);
   const [projectSettingsWorkspace, setProjectSettingsWorkspace] =
     useState<WorkspaceSummary | null>(null);
   const [projectScanCache, setProjectScanCache] = useState<
@@ -2114,6 +2129,15 @@ export default function Sidebar({
             </span>
           </span>
         </button>
+        <button
+          type="button"
+          onClick={() => setSurface('tami-reskin')}
+          aria-current={surface === 'tami-reskin' ? 'page' : undefined}
+          className={`${sidebarPrimaryButtonClassName} ${surface === 'tami-reskin' ? 'bg-panel-2 text-fg' : ''}`}
+        >
+          <Palette size={16} className="shrink-0 text-fg-faint transition-colors group-hover:text-fg-dim" aria-hidden="true" />
+          <span>{t(locale, 'sidebar.tamiReskin')}</span>
+        </button>
         {assetCenterEnabled && (
           <button
             type="button"
@@ -2529,7 +2553,10 @@ export default function Sidebar({
       <div className="flex flex-col gap-1 p-3">
         <button
           type="button"
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => {
+            setSettingsInitialTab('general');
+            setSettingsOpen(true);
+          }}
           title={t(locale, 'settings.openHint')}
           className={cn(sidebarTextButtonClassName, 'relative')}
         >
@@ -2554,7 +2581,14 @@ export default function Sidebar({
       </div>
 
       {settingsOpen && (
-        <SettingsModal onClose={() => setSettingsOpen(false)} />
+        <SettingsModal
+          initialTab={settingsInitialTab}
+          onClose={() => {
+            setSettingsOpen(false);
+            setSettingsInitialTab('general');
+            notifySettingsClosed();
+          }}
+        />
       )}
 
       {projectSettingsWorkspace && (

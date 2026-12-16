@@ -29,6 +29,7 @@ import {
   TamiClientError,
   decodeBase64Bytes,
   encodeBytesToBase64,
+  redactTamiSecrets,
   stripDataUrlPrefix,
   type TamiArtSlot,
 } from './tamiClient';
@@ -66,6 +67,32 @@ export function createMemoryReskinFs(): ReskinFsAdapter {
   };
 }
 
+export type TamiSlotRunPhase =
+  | 'queued'
+  | 'generating'
+  | 'verifying'
+  | 'retrying'
+  | 'done'
+  | 'failed'
+  | 'cancelled';
+
+export interface TamiReskinProgressEvent {
+  slotKey: string;
+  index: number;
+  total: number;
+  completed: number;
+  attempt: number;
+  maxAttempts: number;
+  phase: TamiSlotRunPhase;
+  verdict?: AssetVerdict | null;
+  error?: string;
+}
+
+export interface TamiBatchSlotError {
+  slotKey: string;
+  error: string;
+}
+
 export interface TamiManifestSlot {
   key: string;
   compareBeforePath: string;
@@ -83,6 +110,10 @@ export interface TamiManifestSlot {
   reskinnedExt?: string;
   reskinnedAt?: number;
   lastScore?: number;
+  lastQaPass?: boolean;
+  lastQaNotes?: string;
+  lastProviderId?: string;
+  lastModel?: string;
 }
 
 export interface TamiReskinManifest {
@@ -139,6 +170,8 @@ export interface PilotReskinResult {
   verdict: AssetVerdict | null;
   providerId: ImageProviderId;
   model: string;
+  beforeDataUrl?: string;
+  afterDataUrl?: string;
 }
 
 export interface BatchReskinItemResult {
@@ -148,12 +181,16 @@ export interface BatchReskinItemResult {
   compareBeforePath: string;
   attempts: number;
   verdict: AssetVerdict | null;
+  beforeDataUrl?: string;
+  afterDataUrl?: string;
 }
 
 export interface BatchReskinResult {
   gameSlug: string;
   decision: ReskinCostGuardDecision;
   items: BatchReskinItemResult[];
+  cancelled?: boolean;
+  failedSlots?: TamiBatchSlotError[];
 }
 
 export interface PublishReskinResult {
@@ -255,11 +292,33 @@ function composeReskinPrompt(
   return parts.join('\n\n');
 }
 
+class ReskinAbortedError extends Error {
+  constructor(message = 'Reskin cancelled') {
+    super(message);
+    this.name = 'ReskinAbortedError';
+  }
+}
+
+function toRedactedErrorMessage(
+  err: unknown,
+  extraSecrets?: Array<string | null | undefined>,
+): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return redactTamiSecrets(raw, extraSecrets);
+}
+
 export class TamiReskinOrchestrator {
   private readonly deps: TamiReskinOrchestratorDeps;
 
   constructor(deps: TamiReskinOrchestratorDeps) {
     this.deps = deps;
+  }
+
+  private redactError(err: unknown): string {
+    const providerSecrets = Object.values(
+      this.deps.imageSettings?.providerKeys ?? {},
+    );
+    return toRedactedErrorMessage(err, providerSecrets);
   }
 
   manifestPath(): string {
@@ -270,6 +329,19 @@ export class TamiReskinOrchestrator {
     const raw = await this.deps.fs.readText(this.manifestPath());
     if (!raw) return null;
     return JSON.parse(raw) as TamiReskinManifest;
+  }
+
+  async readSlotDataUrl(
+    slot: TamiManifestSlot,
+    kind: 'before' | 'after',
+  ): Promise<string | null> {
+    const filePath =
+      kind === 'before' ? slot.compareBeforePath : slot.reskinnedPath;
+    if (!filePath) return null;
+    const bytes = await this.deps.fs.readBinary(filePath);
+    if (!bytes || bytes.byteLength === 0) return null;
+    const ext = kind === 'before' ? slot.ext : (slot.reskinnedExt ?? slot.ext);
+    return `data:${mimeFromExt(ext)};base64,${encodeBytesToBase64(bytes)}`;
   }
 
   private async saveManifest(manifest: TamiReskinManifest): Promise<void> {
@@ -601,12 +673,26 @@ export class TamiReskinOrchestrator {
     verifyThreshold?: number;
     selection?: GatewaySelection;
     registerInAssetHub?: boolean;
+    referenceImageDataUrls?: string[];
+    onProgress?: (event: TamiReskinProgressEvent) => void;
+    signal?: AbortSignal;
+    index?: number;
+    total?: number;
+    completed?: number;
   }): Promise<BatchReskinItemResult> {
     const referenceDataUrl = await this.slotOriginalDataUrl(options.slot);
+    const extraRefs = (options.referenceImageDataUrls ?? [])
+      .map((u) => u.trim())
+      .filter(Boolean)
+      .slice(0, 4);
+    const referenceImages = [referenceDataUrl, ...extraRefs];
     const size = slotSizeString(options.slot);
     const maxAttempts = 1 + (options.verifyEnabled ? Math.max(0, options.verifyMaxRetries) : 0);
     const runGenerate = this.deps.generateImageFn ?? generateImage;
     const runVerify = this.deps.verifyAssetFn ?? verifyAsset;
+    const slotIndex = options.index ?? 0;
+    const totalSlots = options.total ?? 1;
+    const completedCount = options.completed ?? 0;
 
     let currentPrompt = composeReskinPrompt(
       options.prompt,
@@ -617,12 +703,25 @@ export class TamiReskinOrchestrator {
     let attempts = 0;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new ReskinAbortedError();
+      }
       attempts = attempt;
+      options.onProgress?.({
+        slotKey: options.slot.key,
+        index: slotIndex,
+        total: totalSlots,
+        completed: completedCount,
+        attempt,
+        maxAttempts,
+        phase: attempt === 1 ? 'generating' : 'retrying',
+      });
+
       const genRequest: ImageGenerationRequest = {
         providerId: options.providerId,
         model: options.model,
         prompt: currentPrompt,
-        referenceImages: [referenceDataUrl],
+        referenceImages,
         size,
         n: 1,
         removeBackground: false,
@@ -644,6 +743,20 @@ export class TamiReskinOrchestrator {
         lastVerdict = null;
         break;
       }
+
+      if (options.signal?.aborted) {
+        throw new ReskinAbortedError();
+      }
+
+      options.onProgress?.({
+        slotKey: options.slot.key,
+        index: slotIndex,
+        total: totalSlots,
+        completed: completedCount,
+        attempt,
+        maxAttempts,
+        phase: 'verifying',
+      });
 
       lastVerdict = await runVerify({
         kind: 'image',
@@ -696,10 +809,22 @@ export class TamiReskinOrchestrator {
       decoded.bytes,
     );
 
+    const resolvedProviderId = lastResult?.providerId ?? options.providerId;
+    const resolvedModel = lastResult?.model ?? options.model ?? '';
+
     options.slot.reskinnedPath = outputPath;
     options.slot.reskinnedExt = decoded.ext;
     options.slot.reskinnedAt = Date.now();
-    if (lastVerdict) options.slot.lastScore = lastVerdict.score;
+    options.slot.lastProviderId = resolvedProviderId;
+    options.slot.lastModel = resolvedModel;
+    if (lastVerdict) {
+      options.slot.lastScore = lastVerdict.score;
+      options.slot.lastQaPass = lastVerdict.pass;
+      options.slot.lastQaNotes =
+        lastVerdict.defects.length > 0
+          ? lastVerdict.defects.join('; ')
+          : lastVerdict.promptPatch;
+    }
 
     await this.maybeRegisterInAssetHub({
       enabled: options.registerInAssetHub,
@@ -708,8 +833,19 @@ export class TamiReskinOrchestrator {
       outputBytes: bytesWritten,
       outputDataUrl: decoded.dataUrl,
       prompt: currentPrompt,
-      providerId: lastResult?.providerId ?? options.providerId,
-      model: lastResult?.model ?? options.model ?? '',
+      providerId: resolvedProviderId,
+      model: resolvedModel,
+    });
+
+    options.onProgress?.({
+      slotKey: options.slot.key,
+      index: slotIndex,
+      total: totalSlots,
+      completed: completedCount + 1,
+      attempt: attempts,
+      maxAttempts,
+      phase: 'done',
+      verdict: lastVerdict,
     });
 
     return {
@@ -719,6 +855,8 @@ export class TamiReskinOrchestrator {
       compareBeforePath: options.slot.compareBeforePath,
       attempts,
       verdict: lastVerdict,
+      beforeDataUrl: referenceDataUrl,
+      afterDataUrl: decoded.dataUrl,
     };
   }
 
@@ -736,6 +874,9 @@ export class TamiReskinOrchestrator {
     verifyThreshold?: number;
     selection?: GatewaySelection;
     registerInAssetHub?: boolean;
+    referenceImageDataUrls?: string[];
+    onProgress?: (event: TamiReskinProgressEvent) => void;
+    signal?: AbortSignal;
   }): Promise<PilotReskinResult> {
     const manifest = await this.loadManifest();
     if (!manifest) {
@@ -754,30 +895,85 @@ export class TamiReskinOrchestrator {
       );
     }
     const providerId: ImageProviderId = options.providerId ?? 'flow-router';
-    const item = await this.runSingleSlotReskin({
-      manifest,
-      slot: manifest.slots[slotKey],
-      prompt: options.prompt,
-      stylePromptPrefix: options.stylePromptPrefix,
-      providerId,
-      model: options.model,
-      verifyEnabled: options.verifyEnabled ?? false,
-      verifyMaxRetries: 0,
-      verifyThreshold: options.verifyThreshold,
-      selection: options.selection,
-      registerInAssetHub: options.registerInAssetHub,
-    });
-    await this.saveManifest(manifest);
+    if (options.signal?.aborted) {
+      options.onProgress?.({
+        slotKey,
+        index: 0,
+        total: 1,
+        completed: 0,
+        attempt: 0,
+        maxAttempts: 1,
+        phase: 'cancelled',
+      });
+      throw new TamiClientError('Reskin pilot cancelled.', {
+        code: 'RESKIN_CANCELLED',
+      });
+    }
 
-    return {
-      slotKey: item.slotKey,
-      size: item.size,
-      outputPath: item.outputPath,
-      compareBeforePath: item.compareBeforePath,
-      verdict: item.verdict,
-      providerId,
-      model: options.model ?? '',
-    };
+    try {
+      const item = await this.runSingleSlotReskin({
+        manifest,
+        slot: manifest.slots[slotKey],
+        prompt: options.prompt,
+        stylePromptPrefix: options.stylePromptPrefix,
+        providerId,
+        model: options.model,
+        verifyEnabled: options.verifyEnabled ?? false,
+        verifyMaxRetries: 0,
+        verifyThreshold: options.verifyThreshold,
+        selection: options.selection,
+        registerInAssetHub: options.registerInAssetHub,
+        referenceImageDataUrls: options.referenceImageDataUrls,
+        onProgress: options.onProgress,
+        signal: options.signal,
+        index: 0,
+        total: 1,
+        completed: 0,
+      });
+      await this.saveManifest(manifest);
+
+      return {
+        slotKey: item.slotKey,
+        size: item.size,
+        outputPath: item.outputPath,
+        compareBeforePath: item.compareBeforePath,
+        verdict: item.verdict,
+        providerId,
+        model: options.model ?? '',
+        beforeDataUrl: item.beforeDataUrl,
+        afterDataUrl: item.afterDataUrl,
+      };
+    } catch (err) {
+      if (err instanceof ReskinAbortedError || options.signal?.aborted) {
+        options.onProgress?.({
+          slotKey,
+          index: 0,
+          total: 1,
+          completed: 0,
+          attempt: 0,
+          maxAttempts: 1,
+          phase: 'cancelled',
+        });
+        throw new TamiClientError('Reskin pilot cancelled.', {
+          code: 'RESKIN_CANCELLED',
+        });
+      }
+      const redacted = this.redactError(err);
+      options.onProgress?.({
+        slotKey,
+        index: 0,
+        total: 1,
+        completed: 0,
+        attempt: 0,
+        maxAttempts: 1,
+        phase: 'failed',
+        error: redacted,
+      });
+      if (err instanceof TamiClientError) {
+        throw err;
+      }
+      throw new TamiClientError(redacted, { code: 'RESKIN_PILOT_FAILED' });
+    }
   }
 
   /**
@@ -799,6 +995,10 @@ export class TamiReskinOrchestrator {
     confirmed?: boolean;
     selection?: GatewaySelection;
     registerInAssetHub?: boolean;
+    referenceImageDataUrls?: string[];
+    onProgress?: (event: TamiReskinProgressEvent) => void;
+    signal?: AbortSignal;
+    continueOnError?: boolean;
   }): Promise<BatchReskinResult> {
     const manifest = await this.loadManifest();
     if (!manifest) {
@@ -826,29 +1026,109 @@ export class TamiReskinOrchestrator {
       confirmed: options.confirmed,
     });
 
+    const maxAttempts = 1 + (verifyEnabled ? Math.max(0, decision.verifyMaxRetries) : 0);
     const items: BatchReskinItemResult[] = [];
-    for (const slot of targets) {
-      const item = await this.runSingleSlotReskin({
-        manifest,
-        slot,
-        prompt: options.prompt,
-        stylePromptPrefix: options.stylePromptPrefix,
-        providerId,
-        model,
-        verifyEnabled,
-        verifyMaxRetries: decision.verifyMaxRetries,
-        verifyThreshold: options.verifyThreshold,
-        selection: options.selection,
-        registerInAssetHub: options.registerInAssetHub,
+    const failedSlots: TamiBatchSlotError[] = [];
+    let cancelled = false;
+
+    for (let index = 0; index < targets.length; index += 1) {
+      const slot = targets[index];
+      if (options.signal?.aborted) {
+        cancelled = true;
+        await this.saveManifest(manifest);
+        options.onProgress?.({
+          slotKey: slot.key,
+          index,
+          total: targets.length,
+          completed: items.length,
+          attempt: 0,
+          maxAttempts,
+          phase: 'cancelled',
+        });
+        break;
+      }
+
+      options.onProgress?.({
+        slotKey: slot.key,
+        index,
+        total: targets.length,
+        completed: items.length,
+        attempt: 0,
+        maxAttempts,
+        phase: 'queued',
       });
-      items.push(item);
+
+      try {
+        const item = await this.runSingleSlotReskin({
+          manifest,
+          slot,
+          prompt: options.prompt,
+          stylePromptPrefix: options.stylePromptPrefix,
+          providerId,
+          model,
+          verifyEnabled,
+          verifyMaxRetries: decision.verifyMaxRetries,
+          verifyThreshold: options.verifyThreshold,
+          selection: options.selection,
+          registerInAssetHub: options.registerInAssetHub,
+          referenceImageDataUrls: options.referenceImageDataUrls,
+          onProgress: options.onProgress,
+          signal: options.signal,
+          index,
+          total: targets.length,
+          completed: items.length,
+        });
+        items.push(item);
+        await this.saveManifest(manifest);
+      } catch (err) {
+        if (err instanceof ReskinAbortedError || options.signal?.aborted) {
+          cancelled = true;
+          await this.saveManifest(manifest);
+          options.onProgress?.({
+            slotKey: slot.key,
+            index,
+            total: targets.length,
+            completed: items.length,
+            attempt: 0,
+            maxAttempts,
+            phase: 'cancelled',
+          });
+          break;
+        }
+        const redacted = this.redactError(err);
+        options.onProgress?.({
+          slotKey: slot.key,
+          index,
+          total: targets.length,
+          completed: items.length,
+          attempt: 0,
+          maxAttempts,
+          phase: 'failed',
+          error: redacted,
+        });
+        if (options.continueOnError) {
+          failedSlots.push({ slotKey: slot.key, error: redacted });
+          await this.saveManifest(manifest);
+          continue;
+        }
+        await this.saveManifest(manifest);
+        if (err instanceof TamiClientError) {
+          throw err;
+        }
+        throw new TamiClientError(redacted, { code: 'RESKIN_BATCH_FAILED' });
+      }
     }
-    await this.saveManifest(manifest);
+
+    if (targets.length === 0) {
+      await this.saveManifest(manifest);
+    }
 
     return {
       gameSlug: manifest.gameSlug,
       decision,
       items,
+      cancelled,
+      failedSlots,
     };
   }
 

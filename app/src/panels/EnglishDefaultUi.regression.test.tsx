@@ -293,6 +293,9 @@ describe('English default UI regression suite', () => {
       for (const leak of leaks) {
         allLeaks.push(`[${view.name}] ${leak}`);
       }
+      if (view.name === 'Sidebar') {
+        expect(viewHost.textContent).toContain('Tami Reskin');
+      }
       if (!viewHost.textContent?.trim() && viewHost.querySelectorAll('[aria-label], [title]').length === 0) {
         allLeaks.push(`[${view.name}] rendered empty content`);
       }

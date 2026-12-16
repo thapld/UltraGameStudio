@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+import { useStore } from '@/store/useStore';
 
 /**
  * Surfaces render-time exceptions on screen instead of letting React unmount
@@ -13,6 +15,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 interface ErrorBoundaryProps {
   /** Short label for the region being guarded, shown in the fallback. */
   label?: string;
+  locale?: Locale;
   children: ReactNode;
 }
 
@@ -57,15 +60,20 @@ export default class ErrorBoundary extends Component<
       .filter(Boolean)
       .join('\n');
 
+    const locale = this.props.locale ?? useStore.getState?.()?.locale ?? DEFAULT_LOCALE;
+    const isZh = locale === 'zh-CN';
+
     return (
       <div className="space-y-3 rounded-lg border border-status-error/40 bg-status-error/10 p-4">
         <div className="text-sm font-semibold text-status-error">
           {this.props.label
-            ? `「${this.props.label}」渲染出错 / failed to render`
-            : '渲染出错 / failed to render'}
+            ? (isZh ? `「${this.props.label}」渲染出错` : `"${this.props.label}" failed to render`)
+            : (isZh ? '渲染出错' : 'Failed to render')}
         </div>
         <p className="text-[11px] leading-relaxed text-status-error/80">
-          这一部分崩溃了，所以它的输入框无法使用。下面是具体错误，请反馈给开发者。
+          {isZh
+            ? '这一部分崩溃了，所以它的输入框无法使用。下面是具体错误，请反馈给开发者。'
+            : 'This section crashed, so its inputs are unavailable. Please share the error details below with the developers.'}
         </p>
         <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded border border-status-error/30 bg-black/30 p-2 font-mono text-[10px] leading-relaxed text-status-error">
           {detail}
@@ -75,7 +83,7 @@ export default class ErrorBoundary extends Component<
           onClick={this.reset}
           className="inline-flex items-center rounded border border-status-error/40 bg-status-error/10 px-2.5 py-1 text-xs text-status-error transition-colors hover:bg-status-error/20"
         >
-          重试 / Retry
+          {isZh ? '重试' : 'Retry'}
         </button>
       </div>
     );

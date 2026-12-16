@@ -87,7 +87,7 @@ describe('随手聊桌面历史', () => {
     await group.ready;
     expect(group.sessions[0].turns).toEqual([
       { user: '解释协议', assistant: example, status: 'done' },
-      { user: '查项目', assistant: '', status: 'error', error: '项目工具调用未执行。' },
+      { user: '查项目', assistant: '', status: 'error', error: 'Project tool call was not executed.' },
     ]);
   });
 
@@ -110,7 +110,7 @@ describe('随手聊桌面历史', () => {
     await corrupt.ready;
     corrupt.create();
     await corrupt.flush();
-    expect(corrupt.storageError).toContain('停止写入');
+    expect(corrupt.storageError).toContain('writes paused');
     expect(files.size).toBe(0);
   });
 

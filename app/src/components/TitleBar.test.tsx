@@ -49,7 +49,7 @@ it('places agent usage immediately before model rankings', async () => {
 
 it('uses native window actions and does not maximize when editing the title', async () => {
   await render();
-  for (const [label, method] of [['最小化', 'minimize'], ['最大化', 'toggleMaximize'], ['关闭窗口', 'close']] as const) {
+  for (const [label, method] of [['Minimize', 'minimize'], ['Maximize', 'toggleMaximize'], ['Close window', 'close']] as const) {
     await act(async () => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
     expect(native.window[method]).toHaveBeenCalledTimes(1);
   }
@@ -79,7 +79,7 @@ it('drags nested blank space in the portaled header exactly once before Tauri do
 
 it('preserves controls, editing, file tabs, right click and canceled mouse events', async () => {
   await render();
-  for (const selector of ['header button', '[role="tab"] span', 'header input', '[aria-label="最小化"]']) {
+  for (const selector of ['header button', '[role="tab"] span', 'header input', '[aria-label="Minimize"]']) {
     await act(async () => host.querySelector(selector)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, detail: 1 })));
   }
   const blank = host.querySelector('[data-testid="titlebar-blank"]')!;
@@ -97,7 +97,7 @@ it('shows native dragging failures instead of silently ignoring them', async () 
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     await act(async () => host.querySelector('[data-testid="titlebar-blank"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, detail: 1 })));
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('窗口操作失败');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Window action failed');
   } finally { error.mockRestore(); }
 });
 
@@ -106,7 +106,7 @@ it('updates maximize state on native resize and releases listeners', async () =>
   native.window.isMaximized.mockResolvedValueOnce(true);
   const resize = native.window.onResized.mock.calls[0][0] as () => void;
   await act(async () => resize());
-  expect(host.querySelector('[aria-label="还原窗口"]')).toBeTruthy();
+  expect(host.querySelector('[aria-label="Restore window"]')).toBeTruthy();
   const stops = await Promise.all([native.window.onResized.mock.results[0].value, native.window.onFocusChanged.mock.results[0].value]);
   await act(async () => root.unmount());
   stops.forEach((stop) => expect(stop).toHaveBeenCalledTimes(1));
@@ -138,7 +138,7 @@ it('keeps the left sidebar toggle first and separate from window actions', async
   ));
   const button = host.querySelector<HTMLButtonElement>('[data-ugs-sidebar-toggle="left"]')!;
   expect(host.querySelector('.ugs-titlebar-brand')?.firstElementChild).toBe(button);
-  expect(button.getAttribute('aria-label')).toBe('隐藏左侧栏');
+  expect(button.getAttribute('aria-label')).toBe('Hide left sidebar');
   expect(button.getAttribute('aria-controls')).toBe('ugs-left-sidebar');
   await act(async () => button.click());
   expect(toggle).toHaveBeenCalledTimes(1);
@@ -147,8 +147,18 @@ it('keeps the left sidebar toggle first and separate from window actions', async
   await act(async () => root.render(
     <TitleBarLayout sidebarOpen={false} onToggleSidebar={toggle}><main /></TitleBarLayout>,
   ));
-  expect(button.getAttribute('aria-label')).toBe('显示左侧栏');
+  expect(button.getAttribute('aria-label')).toBe('Show left sidebar');
   expect(button.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('preserves Chinese window controls and sidebar toggle labels when locale is zh-CN', async () => {
+  await act(async () => root.render(
+    <TitleBarLayout sidebarOpen onToggleSidebar={vi.fn()} locale="zh-CN"><main /></TitleBarLayout>,
+  ));
+  expect(host.querySelector('[aria-label="最小化"]')).toBeTruthy();
+  expect(host.querySelector('[aria-label="最大化"]')).toBeTruthy();
+  expect(host.querySelector('[aria-label="关闭窗口"]')).toBeTruthy();
+  expect(host.querySelector('[data-ugs-sidebar-toggle="left"]')?.getAttribute('aria-label')).toBe('隐藏左侧栏');
 });
 
 it('keeps standalone dock rendering valid without a title bar provider', async () => {

@@ -4,6 +4,7 @@ import { ArrowDownToLine, ArrowUpFromLine, Bug, ChevronDown, CornerDownRight, Ha
 import { tauriAvailable } from '@/lib/tauri';
 import { workflowDefaultGatewaySelection } from '@/lib/modelGateway/resolver';
 import { useStore } from '@/store/useStore';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { requestProjectRightPanelFilePreview } from '@/panels/projectRightPanelEvents';
 import { autoConfigureProjectRun } from './projectRunSetup';
 import './ProjectRunToolbar.css';
@@ -35,36 +36,39 @@ type ProjectInfo = {
   installed: boolean; build: boolean; debugger: boolean; attach: boolean; pie: boolean;
   profile?: Action; issue?: string;
 };
-type Profile = { action: Action; label: string; debug?: boolean };
+type Profile = { action: Action; label: string; zhLabel: string; debug?: boolean };
 
 const profilesByEngine: Partial<Record<string, Profile[]>> = {
   unreal: [
-    { action: 'pie', label: '编辑器内运行（PIE）' },
-    { action: 'editor', label: '运行 Unreal 编辑器' },
-    { action: 'game', label: '运行独立游戏' },
-    { action: 'debugEditor', label: 'C++ 调试编辑器', debug: true },
-    { action: 'debugGame', label: 'C++ 调试独立游戏', debug: true },
-    { action: 'attach', label: '附加到当前项目编辑器', debug: true },
+    { action: 'pie', label: 'Run in Editor (PIE)', zhLabel: '编辑器内运行（PIE）' },
+    { action: 'editor', label: 'Run Unreal Editor', zhLabel: '运行 Unreal 编辑器' },
+    { action: 'game', label: 'Run Standalone Game', zhLabel: '运行独立游戏' },
+    { action: 'debugEditor', label: 'C++ Debug Editor', zhLabel: 'C++ 调试编辑器', debug: true },
+    { action: 'debugGame', label: 'C++ Debug Standalone', zhLabel: 'C++ 调试独立游戏', debug: true },
+    { action: 'attach', label: 'Attach to Project Editor', zhLabel: '附加到当前项目编辑器', debug: true },
   ],
   unity: [
-    { action: 'debugEditor', label: 'C# 调试 Unity 编辑器', debug: true },
-    { action: 'editor', label: '运行 Unity 编辑器' },
+    { action: 'debugEditor', label: 'C# Debug Unity Editor', zhLabel: 'C# 调试 Unity 编辑器', debug: true },
+    { action: 'editor', label: 'Run Unity Editor', zhLabel: '运行 Unity 编辑器' },
   ],
   godot: [
-    { action: 'debugGame', label: 'GDScript 调试主场景', debug: true },
-    { action: 'game', label: '运行主场景' },
-    { action: 'editor', label: '运行 Godot 编辑器' },
+    { action: 'debugGame', label: 'GDScript Debug Main Scene', zhLabel: 'GDScript 调试主场景', debug: true },
+    { action: 'game', label: 'Run Main Scene', zhLabel: '运行主场景' },
+    { action: 'editor', label: 'Run Godot Editor', zhLabel: '运行 Godot 编辑器' },
   ],
 };
 const engineLabels: Record<string, string> = { unreal: 'Unreal Engine', unity: 'Unity', godot: 'Godot', cocos: 'Cocos' };
 
 export default function ProjectRunToolbar() {
-  const workspace = useStore((state) => state.workspaces.find((item) => item.id === state.activeWorkspaceId)?.path);
+  const workspace = useStore((state) => state.workspaces?.find((item) => item.id === state.activeWorkspaceId)?.path);
+  const rawLocale = useStore((state) => state.locale);
+  const locale: Locale = rawLocale === 'zh-CN' ? 'zh-CN' : DEFAULT_LOCALE;
   const localWorkspace = workspace && tauriAvailable() && !/^\w+:\/\//.test(workspace) ? workspace : undefined;
-  return <WorkspaceRunToolbar key={localWorkspace} workspace={localWorkspace} />;
+  return <WorkspaceRunToolbar key={localWorkspace} workspace={localWorkspace} locale={locale} />;
 }
 
-function WorkspaceRunToolbar({ workspace }: { workspace?: string }) {
+function WorkspaceRunToolbar({ workspace, locale }: { workspace?: string; locale: Locale }) {
+  const isZh = locale === 'zh-CN';
   const [project, setProject] = useState<ProjectInfo>();
   const [status, setStatus] = useState<Status>();
   const [open, setOpen] = useState(false);
@@ -200,9 +204,20 @@ function WorkspaceRunToolbar({ workspace }: { workspace?: string }) {
   const checking = profiles.length > 0 && !status && !message && !project?.issue;
   const unityNeedsVerification = engine === 'unity' && Boolean(project?.editor && project.editor !== status?.unityDebugEditor);
   const ready = Boolean(profiles.length && project?.installed && project.debugger && !project.issue && status && !message && !unityNeedsVerification);
-  const stateLabel = paused ? '已暂停' : debuggerState?.phase === 'starting' ? '启动调试中' : debuggerState?.phase === 'stopping' ? '断开调试中' : debuggerState ? '调试中'
-    : status?.pie === 'starting' ? '启动 PIE 中' : status?.pie === 'stopping' ? '结束 PIE 中' : status?.pie ? 'PIE 运行中' : status?.build ? '编译中' : status?.run ? `${status.run}运行中`
-    : configuring ? '配置中' : pending ? '正在处理' : checking ? '检查中' : ready ? '就绪' : '待配置';
+  const stateLabel = paused ? (isZh ? '已暂停' : 'Paused')
+    : debuggerState?.phase === 'starting' ? (isZh ? '启动调试中' : 'Starting debugger')
+    : debuggerState?.phase === 'stopping' ? (isZh ? '断开调试中' : 'Detaching debugger')
+    : debuggerState ? (isZh ? '调试中' : 'Debugging')
+    : status?.pie === 'starting' ? (isZh ? '启动 PIE 中' : 'Starting PIE')
+    : status?.pie === 'stopping' ? (isZh ? '结束 PIE 中' : 'Stopping PIE')
+    : status?.pie ? (isZh ? 'PIE 运行中' : 'PIE running')
+    : status?.build ? (isZh ? '编译中' : 'Building')
+    : status?.run ? (isZh ? `${status.run}运行中` : `${status.run} running`)
+    : configuring ? (isZh ? '配置中' : 'Configuring')
+    : pending ? (isZh ? '正在处理' : 'Working')
+    : checking ? (isZh ? '检查中' : 'Checking')
+    : ready ? (isZh ? '就绪' : 'Ready')
+    : (isZh ? '待配置' : 'Needs setup');
 
   async function configure() {
     if (!workspace || busy.current || active) return;
@@ -216,11 +231,11 @@ function WorkspaceRunToolbar({ workspace }: { workspace?: string }) {
     try {
       const { workflow, composer } = useStore.getState();
       const model = workflowDefaultGatewaySelection(workflow, composer.model);
-      const info = await autoConfigureProjectRun<ProjectInfo>(workspace, model, controller.signal);
+      const info = await autoConfigureProjectRun<ProjectInfo>(workspace, model, controller.signal, locale);
       if (controller.signal.aborted) return;
       setProject(info);
       setError('');
-      setSetupNotice('已保存项目调试配置。');
+      setSetupNotice(isZh ? '已保存项目调试配置。' : 'Project debug configuration saved.');
       const nextStatus = await invoke<Status>('project_run_status', { workspace });
       if (!controller.signal.aborted) setStatus(nextStatus);
     } catch (reason) {
@@ -266,57 +281,58 @@ function WorkspaceRunToolbar({ workspace }: { workspace?: string }) {
 
   return (
     <div className="ugs-project-run" ref={toolbar} data-tauri-drag-region="false">
-      <div className="ugs-project-run-bar" role="group" aria-label="项目运行与调试">
+      <div className="ugs-project-run-bar" role="group" aria-label={isZh ? '项目运行与调试' : 'Project run and debug'}>
         <span className="ugs-project-run-led" data-state={message ? 'error' : paused ? 'paused' : active ? 'running' : ready ? 'ready' : 'idle'} title={message || project?.issue || status?.notice || stateLabel} aria-label={stateLabel} />
         {profiles.length > 0 && <>
           <Tool icon={debuggerState?.phase === 'running' ? Pause : Play} color={debuggerState?.phase === 'running' ? 'blue' : 'green'}
-            label={paused ? '继续' : debuggerState?.phase === 'running' ? '暂停' : selected?.label || '运行'}
+            label={paused ? (isZh ? '继续' : 'Continue') : debuggerState?.phase === 'running' ? (isZh ? '暂停' : 'Pause') : (selected ? (isZh ? selected.zhLabel : selected.label) : (isZh ? '运行' : 'Run'))}
+            isZh={isZh}
             disabled={debuggerState ? pending || !['running', 'paused'].includes(debuggerState.phase) : !canLaunch(selected)}
             shortcut={debugAction && (paused || debugAction === selected?.action) ? 'F5' : undefined}
             onClick={() => { if (paused) void run('continue'); else if (debuggerState) void run('pause'); else if (selected) void run(selected.action); }} />
-          <Tool icon={CornerDownRight} label="单步跳过" disabled={!paused || pending || engine === 'unity'} onClick={() => void run('next')} />
-          <Tool icon={ArrowDownToLine} label="单步进入" disabled={!paused || pending || engine === 'unity'} onClick={() => void run('stepIn')} />
-          <Tool icon={ArrowUpFromLine} label="单步跳出" disabled={!paused || pending || engine === 'unity'} onClick={() => void run('stepOut')} />
-          <Tool icon={RotateCcw} label="重启调试" color="green" disabled={pending || !debuggerState || debuggerState.attached || !['paused', 'running'].includes(debuggerState.phase)} onClick={() => void run('restart')} />
-          <Tool icon={debuggerState?.attached ? Unplug : Square} label={debuggerState && !status?.pie ? debuggerState.attached ? '断开调试' : '停止调试' : status?.pie ? '结束 PIE' : status?.cancelBuild ? '取消编译' : '停止运行'} color="red" disabled={pending || !canStop || (debuggerState?.phase === 'stopping')} onClick={stop} />
+          <Tool icon={CornerDownRight} label={isZh ? '单步跳过' : 'Step over'} isZh={isZh} disabled={!paused || pending || engine === 'unity'} onClick={() => void run('next')} />
+          <Tool icon={ArrowDownToLine} label={isZh ? '单步进入' : 'Step into'} isZh={isZh} disabled={!paused || pending || engine === 'unity'} onClick={() => void run('stepIn')} />
+          <Tool icon={ArrowUpFromLine} label={isZh ? '单步跳出' : 'Step out'} isZh={isZh} disabled={!paused || pending || engine === 'unity'} onClick={() => void run('stepOut')} />
+          <Tool icon={RotateCcw} label={isZh ? '重启调试' : 'Restart debugger'} isZh={isZh} color="green" disabled={pending || !debuggerState || debuggerState.attached || !['paused', 'running'].includes(debuggerState.phase)} onClick={() => void run('restart')} />
+          <Tool icon={debuggerState?.attached ? Unplug : Square} label={debuggerState && !status?.pie ? debuggerState.attached ? (isZh ? '断开调试' : 'Detach debugger') : (isZh ? '停止调试' : 'Stop debugging') : status?.pie ? (isZh ? '结束 PIE' : 'Stop PIE') : status?.cancelBuild ? (isZh ? '取消编译' : 'Cancel build') : (isZh ? '停止运行' : 'Stop run')} isZh={isZh} color="red" disabled={pending || !canStop || (debuggerState?.phase === 'stopping')} onClick={stop} />
         </>}
-        <Tool icon={ChevronDown} label="运行配置" expanded={open} onClick={() => setOpen((value) => !value)} />
+        <Tool icon={ChevronDown} label={isZh ? '运行配置' : 'Run configuration'} isZh={isZh} expanded={open} onClick={() => setOpen((value) => !value)} />
       </div>
 
-      {open && <section className="ugs-project-run-panel" aria-label="运行配置">
+      {open && <section className="ugs-project-run-panel" aria-label={isZh ? '运行配置' : 'Run configuration'}>
         <header>
           <strong>{projectName || engineLabels[engine]}</strong>
           {!active && !ready && !configuring && !pending && !checking
-            ? <button type="button" disabled={!profiles.length} onClick={() => void configure()}>自动配置</button>
+            ? <button type="button" disabled={!profiles.length} onClick={() => void configure()}>{isZh ? '自动配置' : 'Auto configure'}</button>
             : <span>{stateLabel}</span>}
         </header>
         {project?.issue && <p role="status">{project.issue}</p>}
-        {unityNeedsVerification && !active && !message && !project?.issue && <p role="status">按 F5 验证 Unity C# 调试连接。</p>}
+        {unityNeedsVerification && !active && !message && !project?.issue && <p role="status">{isZh ? '按 F5 验证 Unity C# 调试连接。' : 'Press F5 to verify Unity C# debug connection.'}</p>}
         {message && <p className="ugs-project-run-error" role="alert">{message}</p>}
         {setupError && <p className="ugs-project-run-error" role="alert">{setupError}</p>}
         {setupNotice && <p role="status">{setupNotice}</p>}
         {profiles.length > 0 && <>
           <label className="ugs-project-run-config">
-            <span>运行配置</span>
+            <span>{isZh ? '运行配置' : 'Run profile'}</span>
             <select value={selected?.action} disabled={pending || configuring || active} onChange={(event) => void selectProfile(event.target.value as Action)}>
-              {profiles.map((item) => <option key={item.action} value={item.action}>{item.label}</option>)}
+              {profiles.map((item) => <option key={item.action} value={item.action}>{isZh ? item.zhLabel : item.label}</option>)}
             </select>
           </label>
           {engine === 'unreal' && <div className="ugs-project-run-actions">
             <button type="button" disabled={pending || configuring || !project?.build || Boolean(status?.build)} onClick={() => void run('build')} title={project?.target}>
-              <Hammer size={14} /> 编译
+              <Hammer size={14} /> {isZh ? '编译' : 'Build'}
             </button>
-            <button type="button" disabled={pending || configuring || !project?.installed || project.pie === false || Boolean(status?.build || status?.pie) || debuggerState?.phase === 'paused'} onClick={() => void run('pie')}><Play size={14} /> 开始 PIE</button>
-            <button type="button" disabled={pending || configuring || !project?.installed || !project?.attach || Boolean(debuggerState || status?.build)} onClick={() => void run('attach')}><Bug size={14} /> 附加调试</button>
-            {status?.cancelBuild && <button type="button" onClick={() => void run('cancelBuild')} disabled={pending}>取消编译</button>}
-            {debuggerState && status?.pie && <button type="button" onClick={() => void run('disconnect')} disabled={pending || debuggerState.phase === 'stopping'}>断开调试</button>}
+            <button type="button" disabled={pending || configuring || !project?.installed || project.pie === false || Boolean(status?.build || status?.pie) || debuggerState?.phase === 'paused'} onClick={() => void run('pie')}><Play size={14} /> {isZh ? '开始 PIE' : 'Start PIE'}</button>
+            <button type="button" disabled={pending || configuring || !project?.installed || !project?.attach || Boolean(debuggerState || status?.build)} onClick={() => void run('attach')}><Bug size={14} /> {isZh ? '附加调试' : 'Attach debugger'}</button>
+            {status?.cancelBuild && <button type="button" onClick={() => void run('cancelBuild')} disabled={pending}>{isZh ? '取消编译' : 'Cancel build'}</button>}
+            {debuggerState && status?.pie && <button type="button" onClick={() => void run('disconnect')} disabled={pending || debuggerState.phase === 'stopping'}>{isZh ? '断开调试' : 'Detach debugger'}</button>}
           </div>}
           {debuggerState?.reason && <p role="status">{debuggerState.reason}</p>}
           {paused && <div className="ugs-project-run-stack">
-            <div><h3>调用栈</h3>{debuggerState.frames.map((frame) => <button type="button" key={frame.id} aria-pressed={frame.id === debuggerState.frameId} title={frame.source?.path || frame.name} onClick={() => selectFrame(frame)}>
+            <div><h3>{isZh ? '调用栈' : 'Call stack'}</h3>{debuggerState.frames.map((frame) => <button type="button" key={frame.id} aria-pressed={frame.id === debuggerState.frameId} title={frame.source?.path || frame.name} onClick={() => selectFrame(frame)}>
               <span>{frame.name}</span>{frame.source?.name && <small>{frame.source.name}:{frame.line}</small>}
             </button>)}</div>
-            <div><h3>局部变量</h3>{debuggerState.variables.map((variable, index) => <div className="ugs-project-run-variable" key={`${variable.name}-${index}`} title={`${variable.type ?? ''} ${variable.value}`}>{variable.name} = {variable.value}</div>)}</div>
+            <div><h3>{isZh ? '局部变量' : 'Local variables'}</h3>{debuggerState.variables.map((variable, index) => <div className="ugs-project-run-variable" key={`${variable.name}-${index}`} title={`${variable.type ?? ''} ${variable.value}`}>{variable.name} = {variable.value}</div>)}</div>
           </div>}
         </>}
       </section>}
@@ -324,8 +340,8 @@ function WorkspaceRunToolbar({ workspace }: { workspace?: string }) {
   );
 }
 
-function Tool({ icon: Icon, label, color, disabled, expanded, shortcut, onClick }: {
-  icon: LucideIcon; label: string; color?: 'green' | 'blue' | 'red'; disabled?: boolean; expanded?: boolean; shortcut?: string; onClick: () => void;
+function Tool({ icon: Icon, label, isZh, color, disabled, expanded, shortcut, onClick }: {
+  icon: LucideIcon; label: string; isZh: boolean; color?: 'green' | 'blue' | 'red'; disabled?: boolean; expanded?: boolean; shortcut?: string; onClick: () => void;
 }) {
-  return <button type="button" className="ugs-project-run-tool" data-color={color} aria-label={label} aria-keyshortcuts={shortcut} title={shortcut ? `${label}（${shortcut}）` : label} aria-expanded={expanded} disabled={disabled} onClick={onClick}><Icon size={15} strokeWidth={1.8} aria-hidden="true" /></button>;
+  return <button type="button" className="ugs-project-run-tool" data-color={color} aria-label={label} aria-keyshortcuts={shortcut} title={shortcut ? (isZh ? `${label}（${shortcut}）` : `${label} (${shortcut})`) : label} aria-expanded={expanded} disabled={disabled} onClick={onClick}><Icon size={15} strokeWidth={1.8} aria-hidden="true" /></button>;
 }

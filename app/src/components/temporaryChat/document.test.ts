@@ -109,7 +109,7 @@ it('默认用 Ctrl+Enter 发送，更新快捷键时保留草稿并避开输入�
   const sends = () => post.mock.calls.filter(([message]) => message.type === 'send');
 
   input.value = '草稿';
-  expect(send.title).toBe('发送（Ctrl+Enter）');
+  expect(send.title).toBe('Send (Ctrl+Enter)');
   expect(press({})).toBe(true);
   expect(press({ ctrlKey: true, shiftKey: true })).toBe(true);
   expect(press({ ctrlKey: true, isComposing: true })).toBe(true);
@@ -121,9 +121,9 @@ it('默认用 Ctrl+Enter 发送，更新快捷键时保留草稿并避开输入�
   const setting = { scope: 'ugs-temporary-chat', type: 'send-shortcut',
     binding: DEFAULT_SHORTCUT_SETTINGS['composer-newline'], label: 'Enter' };
   receive({ source: {}, data: setting });
-  expect(send.title).toBe('发送（Ctrl+Enter）');
+  expect(send.title).toBe('Send (Ctrl+Enter)');
   receive({ source: parent, data: setting });
-  expect(send.title).toBe('发送（Enter）');
+  expect(send.title).toBe('Send (Enter)');
   expect(input.value).toBe('保留新草稿');
   expect(press({ ctrlKey: true })).toBe(true);
   expect(press({})).toBe(false);
@@ -131,7 +131,7 @@ it('默认用 Ctrl+Enter 发送，更新快捷键时保留草稿并避开输入�
   expect(sends()[1][0].text).toBe('保留新草稿');
 
   publish({ ...state, busy: true });
-  expect(send.title).toBe('停止生成');
+  expect(send.title).toBe('Stop generating');
   expect(press({})).toBe(false);
   expect(sends()).toHaveLength(2);
   expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'stop' }), '*');
@@ -149,15 +149,15 @@ it('会话列表支持新建、切换和二次确认删除，并在切换时恢�
   draft.value = '第一会话草稿';
   (doc.querySelector('.session-toggle') as HTMLButtonElement).click();
   expect(doc.querySelectorAll('.session-row')).toHaveLength(2);
-  (doc.querySelector('[aria-label="打开会话：第二条"]') as HTMLButtonElement).click();
+  (doc.querySelector('[aria-label="Open chat: 第二条"]') as HTMLButtonElement).click();
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'select-session', id: 'b' }), '*');
   publish({ ...state, sessionId: 'b', turns: [] });
-  expect(doc.querySelector('main')?.textContent).toContain('有什么想聊的');
+  expect(doc.querySelector('main')?.textContent).toContain('What would you like to talk about?');
   expect(draft.value).toBe('');
   publish(state);
   expect(draft.value).toBe('第一会话草稿');
   (doc.querySelector('.session-toggle') as HTMLButtonElement).click();
-  (doc.querySelector('[aria-label="删除会话：第二条"]') as HTMLButtonElement).click();
+  (doc.querySelector('[aria-label="Delete chat: 第二条"]') as HTMLButtonElement).click();
   expect((doc.querySelector('.session-menu') as HTMLElement).hidden).toBe(false);
   expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'delete-session' }), '*');
   (doc.querySelector('.session-confirm') as HTMLButtonElement).click();
@@ -186,7 +186,7 @@ it('模型下拉按渠道搜索，思考深度从对应模型的子菜单提交'
   search.value = 'neon';
   search.dispatchEvent(new win.Event('input', { bubbles: true }));
   expect(Array.from(doc.querySelectorAll('.picker-choice'), node => node.textContent)).toEqual(['gemini-4-neon']);
-  doc.querySelector<HTMLButtonElement>('[aria-label="gemini-4-neon 的思考深度"]')!.click();
+  doc.querySelector<HTMLButtonElement>('[aria-label="Thinking level for gemini-4-neon"]')!.click();
   doc.querySelectorAll<HTMLButtonElement>('.picker-choice')[1].click();
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'select', providerId: 'kuro', model: 'gemini-4-neon', level: 'high' }), '*');
   publish({ ...state, selected: 1, thinkingLevel: 'high' });
@@ -203,11 +203,11 @@ it('在每个失败回合展示明确的失败状态，并允许重试最后一�
     ],
   });
   expect(Array.from(doc.querySelectorAll('.turn .error'), node => node.textContent)).toEqual([
-    '回答失败：项目工具调用未执行。',
-    '回答失败：渠道返回的工具调用不完整。',
+    'Reply failed: 项目工具调用未执行。',
+    'Reply failed: 渠道返回的工具调用不完整。',
   ]);
-  expect(doc.querySelectorAll('.turn [aria-label="重试"]')).toHaveLength(1);
-  doc.querySelector<HTMLButtonElement>('[aria-label="重试"]')!.click();
+  expect(doc.querySelectorAll('.turn [aria-label="Retry"]')).toHaveLength(1);
+  doc.querySelector<HTMLButtonElement>('[aria-label="Retry"]')!.click();
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'retry' }), '*');
 });
 
@@ -221,7 +221,7 @@ it('拖拽输入区顶部调整高度，并在输入、窗口变化和取消拖�
   const listeners = new Map<string, EventListener>();
   const fakeWindow = { addEventListener: (type: string, listener: EventListener) => listeners.set(type, listener) };
   const input = doc.querySelector<HTMLTextAreaElement>('textarea')!;
-  const handle = doc.querySelector<HTMLElement>('[aria-label="拖动调整输入框高度"]')!;
+  const handle = doc.querySelector<HTMLElement>('[aria-label="Drag to resize message input"]')!;
   const main = doc.querySelector<HTMLElement>('main')!;
   let availableHeight = 400;
   let visible = true;

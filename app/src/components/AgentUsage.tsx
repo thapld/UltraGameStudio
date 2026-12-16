@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity } from 'lucide-react';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { localDayKey, migrateAgentUsageHistory, readActiveAgentUsage, readAgentUsageHistory, recentDayKeys, subscribeAgentUsageHistory, type ActiveAgentUsage, type AgentUsageRecord } from '@/lib/agentUsageHistory';
 import './AgentUsage.css';
 
@@ -12,7 +12,7 @@ function tokenCount(value: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: value >= 10000 ? 'compact' : 'standard' }).format(value);
 }
 
-export default function AgentUsage({ locale = 'zh-CN' }: { locale?: Locale }) {
+export default function AgentUsage({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
   const zh = locale === 'zh-CN';
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState('today');

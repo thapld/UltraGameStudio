@@ -182,6 +182,7 @@ import {
 } from '@/lib/cliConfig';
 import { pickFile } from '@/lib/folderPicker';
 import {
+  DEFAULT_LOCALE,
   LANGUAGE_SELECT_OPTIONS,
   t,
   type Locale,
@@ -256,6 +257,9 @@ import {
 import {
   createCustomImageProviderId,
   imageProviderBaseUrl,
+  imageProviderDisplayEndpointPlaceholder,
+  imageProviderDisplayLabel,
+  imageProviderDisplayNote,
   imageProviderModel,
   imageProviders,
   imageProviderReady,
@@ -634,7 +638,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>('general');
   const cliRuntime = useCliRuntimeState();
   const cliUpdateAvailable = useCliUpdateBadgeState();
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
   const setLocale = useStore((s) => s.setLocale);
   const promptAutoTranslate = useStore((s) => s.promptAutoTranslate);
   const setPromptAutoTranslate = useStore((s) => s.setPromptAutoTranslate);
@@ -890,7 +894,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
               ) : tab === 'temporaryChat' ? (
                 <TemporaryChatSettings locale={locale} />
               ) : tab === 'visionModel' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.visionModel')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.visionModel')}>
                   <VisionModelSettings
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -899,11 +903,11 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'tami' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.tami')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.tami')}>
                   <TamiSettings locale={locale} />
                 </ErrorBoundary>
               ) : tab === 'imageGeneration' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.imageGeneration')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.imageGeneration')}>
                   <ImageGenerationSettingsPanel
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -912,7 +916,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'musicGeneration' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.musicGeneration')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.musicGeneration')}>
                   <MusicGenerationSettingsPanel
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -921,7 +925,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'videoGeneration' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.videoGeneration')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.videoGeneration')}>
                   <VideoGenerationSettingsPanel
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -930,7 +934,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'animationGeneration' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.animationGeneration')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.animationGeneration')}>
                   <AnimationGenerationSettingsPanel
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -939,7 +943,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'worldModelGeneration' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.worldModelGeneration')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.worldModelGeneration')}>
                   <WorldModelGenerationSettingsPanel
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -948,7 +952,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'speechGeneration' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.speechGeneration')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.speechGeneration')}>
                   <SpeechGenerationSettingsPanel
                     key={settingsProfileId ?? 'local'}
                     locale={locale}
@@ -1001,11 +1005,11 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
               ) : tab === 'commands' ? (
                 <CommandsSettings locale={locale} />
               ) : tab === 'memory' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.memory')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.memory')}>
                   <MemorySettings locale={locale} workspaceId={activeWorkspaceId} />
                 </ErrorBoundary>
               ) : tab === 'knowledgeBase' ? (
-                <ErrorBoundary label={t(locale, 'settings.tabs.knowledgeBase')}>
+                <ErrorBoundary locale={locale} label={t(locale, 'settings.tabs.knowledgeBase')}>
                   <KnowledgeBaseSettings
                     key={settingsWorkspace?.id ?? settingsWorkspace?.path ?? 'global'}
                     locale={locale}
@@ -1013,7 +1017,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                 </ErrorBoundary>
               ) : tab === 'mcp' || tab === 'lsp' || tab === 'skills' ? (
-                <ErrorBoundary label={t(locale, `settings.tabs.${tab}`)}>
+                <ErrorBoundary locale={locale} label={t(locale, `settings.tabs.${tab}`)}>
                   {tab === 'skills' && <div className="mb-6">
                     <SkillLearningPanel scope="global" locale={locale} remote={remoteSettingsProfile} />
                   </div>}
@@ -5503,7 +5507,7 @@ function ImageGenerationSettingsPanel({
   );
   const providerOptions = providers.map((provider) => ({
     id: provider.id,
-    label: provider.label,
+    label: imageProviderDisplayLabel(provider, locale, settings),
     hint: `${imageProviderCategoryLabel(provider.category, locale)} · ${imageProviderStatusLabel(
       provider,
       settings,
@@ -5516,7 +5520,14 @@ function ImageGenerationSettingsPanel({
   const [channelQuery, setChannelQuery] = useState('');
   const visibleProviders = channelQuery.trim()
     ? activeProviders.filter((provider) =>
-        generationProviderMatches(provider, channelQuery),
+        generationProviderMatches(
+          {
+            ...provider,
+            label: `${provider.label} ${imageProviderDisplayLabel(provider, locale, settings)}`,
+            note: `${provider.note ?? ''} ${imageProviderDisplayNote(provider, locale)}`,
+          },
+          channelQuery,
+        ),
       )
     : activeProviders;
   const showNoMatch = channelQuery.trim().length > 0 && visibleProviders.length === 0;
@@ -5539,7 +5550,7 @@ function ImageGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: draft.baseUrl,
       keyPlaceholder: 'sk-...',
-      note: '自定义 OpenAI-compatible 生图渠道。',
+      note: locale === 'zh-CN' ? '自定义 OpenAI-compatible 生图渠道。' : 'Custom OpenAI-compatible image channel.',
     };
     const next: ImageGenerationSettings = {
       ...settings,
@@ -5591,9 +5602,13 @@ function ImageGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: ImageProviderDefinition) => {
-    const baseName = provider.label.trim() || '自定义渠道';
+    const baseName =
+      imageProviderDisplayLabel(provider, locale, settings).trim() ||
+      (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
-    const existing = new Set(providers.map((item) => item.label.trim()));
+    const existing = new Set(
+      providers.map((item) => imageProviderDisplayLabel(item, locale, settings).trim()),
+    );
     let candidate = `${baseName}${suffix}`;
     let i = 2;
     while (existing.has(candidate)) candidate = `${baseName}${suffix} ${i++}`;
@@ -5619,7 +5634,7 @@ function ImageGenerationSettingsPanel({
       keyPlaceholder: provider.keyPlaceholder,
       accountIdLabel: provider.accountIdLabel,
       accountIdPlaceholder: provider.accountIdPlaceholder,
-      note: provider.note,
+      note: imageProviderDisplayNote(provider, locale),
     };
     const next: ImageGenerationSettings = {
       ...settings,
@@ -5872,9 +5887,12 @@ function ImageProviderSettingsRow({
   onClone?: () => void;
   onRename?: (label: string) => void;
 }) {
+  const displayLabel = imageProviderDisplayLabel(provider, locale, settings);
+  const displayNote = imageProviderDisplayNote(provider, locale);
+  const displayEndpointPlaceholder = imageProviderDisplayEndpointPlaceholder(provider, locale);
   const [showKey, setShowKey] = useState(false);
   const [editingLabel, setEditingLabel] = useState(false);
-  const [labelValue, setLabelValue] = useState(provider.label);
+  const [labelValue, setLabelValue] = useState(displayLabel);
   const [modelRefresh, setModelRefresh] = useState<{
     loading: boolean;
     error: string | null;
@@ -6063,7 +6081,7 @@ function ImageProviderSettingsRow({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur();
                   if (event.key === 'Escape') {
-                    setLabelValue(provider.label);
+                    setLabelValue(displayLabel);
                     setEditingLabel(false);
                   }
                 }}
@@ -6077,13 +6095,13 @@ function ImageProviderSettingsRow({
               <button
                 type="button"
                 onClick={() => {
-                  setLabelValue(provider.label);
+                  setLabelValue(displayLabel);
                   setEditingLabel(true);
                 }}
                 title={t(locale, 'settings.models.editTitle')}
                 className="group inline-flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-sm font-semibold text-fg transition-colors hover:bg-panel hover:text-accent"
               >
-                <span className="truncate">{provider.label}</span>
+                <span className="truncate">{displayLabel}</span>
                 <Pencil
                   size={12}
                   strokeWidth={2.2}
@@ -6091,7 +6109,7 @@ function ImageProviderSettingsRow({
                 />
               </button>
             ) : (
-              <span className="text-sm font-semibold text-fg">{provider.label}</span>
+              <span className="text-sm font-semibold text-fg">{displayLabel}</span>
             )}
             <span
               className={cn(
@@ -6129,7 +6147,7 @@ function ImageProviderSettingsRow({
             </span>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-faint">
-            {provider.note}
+            {displayNote}
           </p>
         </div>
         {provider.credentialUrl && (
@@ -6183,7 +6201,7 @@ function ImageProviderSettingsRow({
               type="text"
               value={baseUrl}
               onChange={(event) => patchProvider({ baseUrl: event.target.value })}
-              placeholder={effectiveBaseUrl || provider.endpointPlaceholder}
+              placeholder={effectiveBaseUrl || displayEndpointPlaceholder}
               autoComplete="off"
               spellCheck={false}
               className="w-full rounded-md border border-border bg-panel px-2.5 py-1.5 font-mono text-sm text-fg outline-none transition-colors focus:border-accent"
@@ -6386,7 +6404,7 @@ function MusicGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: draft.baseUrl,
       keyPlaceholder: 'sk-...',
-      note: '自定义 OpenAI-compatible 音乐生成渠道。',
+      note: locale === 'zh-CN' ? '自定义 OpenAI-compatible 音乐生成渠道。' : 'Custom OpenAI-compatible music channel.',
     };
     const next: MusicGenerationSettings = {
       ...settings,
@@ -6430,7 +6448,7 @@ function MusicGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: MusicProviderDefinition) => {
-    const baseName = provider.label.trim() || '自定义渠道';
+    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
     const existing = new Set(providers.map((item) => item.label.trim()));
     let candidate = `${baseName}${suffix}`;
@@ -7082,7 +7100,7 @@ function VideoGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: draft.baseUrl,
       keyPlaceholder: 'sk-...',
-      note: '自定义 OpenAI-compatible 视频生成渠道。',
+      note: locale === 'zh-CN' ? '自定义 OpenAI-compatible 视频生成渠道。' : 'Custom OpenAI-compatible video channel.',
     };
     const next: VideoGenerationSettings = {
       ...settings,
@@ -7124,7 +7142,7 @@ function VideoGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: VideoProviderDefinition) => {
-    const baseName = provider.label.trim() || '自定义渠道';
+    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
     const existing = new Set(providers.map((item) => item.label.trim()));
     let candidate = `${baseName}${suffix}`;
@@ -8400,7 +8418,7 @@ function SpeechGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: draft.baseUrl,
       keyPlaceholder: 'sk-...',
-      note: '自定义 OpenAI-compatible 语音生成渠道。',
+      note: locale === 'zh-CN' ? '自定义 OpenAI-compatible 语音生成渠道。' : 'Custom OpenAI-compatible speech channel.',
     };
     const next: SpeechGenerationSettings = {
       ...settings,
@@ -8450,7 +8468,7 @@ function SpeechGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: SpeechProviderDefinition) => {
-    const baseName = provider.label.trim() || '自定义渠道';
+    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
     const existing = new Set(providers.map((item) => item.label.trim()));
     let candidate = `${baseName}${suffix}`;
@@ -9972,17 +9990,17 @@ function MeshLibrarySettingsPanel({
     }
     const library: CustomMeshLibraryDefinition = {
       id,
-      label: draft.name.trim() || customMeshLibraryName(draft.homepageUrl, '自定义模型库'),
+      label: draft.name.trim() || customMeshLibraryName(draft.homepageUrl, locale === 'zh-CN' ? '自定义模型库' : 'Custom library'),
       category: 'marketplace',
       searchKind: 'link-out',
       needsKey: !!draft.token.trim(),
       supportsDownload: false,
       homepageUrl: customMeshHomepageUrl(draft.homepageUrl),
       credentialUrl: customMeshHomepageUrl(draft.homepageUrl),
-      keyLabel: 'Token / 账号备注',
-      keyPlaceholder: '可选；记录账号、Token 或授权备注',
+      keyLabel: locale === 'zh-CN' ? 'Token / 账号备注' : 'Token / account note',
+      keyPlaceholder: locale === 'zh-CN' ? '可选；记录账号、Token 或授权备注' : 'Optional; note your account, token, or license',
       searchUrlTemplate: customMeshSearchUrlTemplate(draft.homepageUrl),
-      note: '自定义在线模型库渠道（深链搜索）。',
+      note: locale === 'zh-CN' ? '自定义在线模型库渠道（深链搜索）。' : 'Custom online model library channel (deep-link search).',
     };
     const apiKeys = { ...settings.apiKeys };
     if (draft.token.trim()) apiKeys[id] = draft.token.trim();
@@ -10542,7 +10560,7 @@ function CustomMeshLibraryDialog({
             disabled={!canSave}
             onClick={() =>
               onSave({
-                name: name.trim() || customMeshLibraryName(homepageUrl, '自定义模型库'),
+                name: name.trim() || customMeshLibraryName(homepageUrl, locale === 'zh-CN' ? '自定义模型库' : 'Custom library'),
                 homepageUrl,
                 token,
               })
@@ -10835,7 +10853,7 @@ export function ThreeDGenerationSettingsPanel({
       supportsBaseUrl: true,
       endpointPlaceholder: draft.baseUrl,
       keyPlaceholder: 'sk-...',
-      note: '自定义 OpenAI-compatible Mesh 生成渠道。',
+      note: locale === 'zh-CN' ? '自定义 OpenAI-compatible Mesh 生成渠道。' : 'Custom OpenAI-compatible mesh channel.',
     };
     const next: ThreeDGenerationSettings = {
       ...settings,
@@ -10873,7 +10891,7 @@ export function ThreeDGenerationSettingsPanel({
   };
 
   const cloneProvider = (provider: ThreeDProviderDefinition) => {
-    const baseName = provider.label.trim() || '自定义渠道';
+    const baseName = provider.label.trim() || (locale === 'zh-CN' ? '自定义渠道' : 'Custom channel');
     const suffix = locale === 'zh-CN' ? ' 副本' : ' copy';
     const existing = new Set(providers.map((item) => item.label.trim()));
     let candidate = `${baseName}${suffix}`;
@@ -13121,25 +13139,26 @@ function newExpertDraft(
   };
 }
 
-function draftToExpert(draft: GameExpertEditorDraft): GameExpertDefinition | null {
+function draftToExpert(draft: GameExpertEditorDraft, locale: Locale = DEFAULT_LOCALE): GameExpertDefinition | null {
   const id = slugGameExpertId(draft.id);
   const name = draft.name.trim();
   if (!id || !name) return null;
+  const isZh = locale === 'zh-CN';
   return {
     id,
     name,
     group: draft.group.trim() || 'Custom',
     summary: draft.summary.trim() || name,
-    role: draft.role.trim() || `作为 ${name} 提供游戏开发建议。`,
+    role: draft.role.trim() || (isZh ? `作为 ${name} 提供游戏开发建议。` : `Provide game development advice as ${name}.`),
     triggers: splitExpertLines(draft.triggersText).length
       ? splitExpertLines(draft.triggersText)
       : [name.toLowerCase()],
     guidance: splitExpertLines(draft.guidanceText).length
       ? splitExpertLines(draft.guidanceText)
-      : ['给出可执行、可验证的建议'],
+      : [isZh ? '给出可执行、可验证的建议' : 'Provide actionable, verifiable advice'],
     boundaries: splitExpertLines(draft.boundariesText).length
       ? splitExpertLines(draft.boundariesText)
-      : ['避免脱离项目目标和实现约束'],
+      : [isZh ? '避免脱离项目目标和实现约束' : 'Stay grounded in project goals and implementation constraints'],
     engineAffinity: draft.engineAffinity.length
       ? [...draft.engineAffinity]
       : undefined,
@@ -13218,7 +13237,7 @@ export function GameExpertSettingsPanel({
 
   const saveDraft = () => {
     if (!draft) return;
-    const expert = draftToExpert(draft);
+    const expert = draftToExpert(draft, locale);
     if (!expert) {
       setFormError(t(locale, 'settings.gameExperts.editorInvalid'));
       return;

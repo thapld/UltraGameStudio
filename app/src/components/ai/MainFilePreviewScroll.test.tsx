@@ -33,14 +33,14 @@ it('切换工作区及会话后，文件与随手聊保留原有阅读位置', a
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root!.render(<MainFilePreview />));
   const scroll = host.querySelector<HTMLElement>('.ugs-main-file-preview-content .ai-markdown')!.closest<HTMLElement>('.overflow-auto')!;
-  const frame = host.querySelector<HTMLIFrameElement>('iframe[title^="文件随手聊"]')!;
+  const frame = host.querySelector<HTMLIFrameElement>('iframe[title^="File Quick Chat"]')!;
   scroll.scrollTop = 320;
   expect(frame).toBeTruthy();
 
   await act(async () => useStore.setState({ composer: { ...useStore.getState().composer, workspace: 'E:/Second' }, activeSessionId: 'second' }));
   expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) .ai-markdown')?.closest('.overflow-auto')).toBe(scroll);
   expect(scroll.scrollTop).toBe(320);
-  expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) iframe[title^="文件随手聊"]')).toBe(frame);
+  expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) iframe[title^="File Quick Chat"]')).toBe(frame);
 
   await act(async () => {
     useFilePreviewTabs.getState().open({ ref: { path: 'two.md', basename: 'two.md' }, cwd: 'E:/Second', previewFile, diffEnabled: false, canOpenExternally: false });
@@ -49,12 +49,12 @@ it('切换工作区及会话后，文件与随手聊保留原有阅读位置', a
   await act(async () => useFilePreviewTabs.getState().select(firstId));
   expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) .ai-markdown')?.closest('.overflow-auto')).toBe(scroll);
   expect(scroll.scrollTop).toBe(320);
-  expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) iframe[title^="文件随手聊"]')).toBe(frame);
+  expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) iframe[title^="File Quick Chat"]')).toBe(frame);
 
   await act(async () => useFilePreviewTabs.getState().select(null));
   await act(async () => useFilePreviewTabs.getState().select(firstId));
   expect(scroll.scrollTop).toBe(320);
-  expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) iframe[title^="文件随手聊"]')).toBe(frame);
+  expect(host.querySelector('.ugs-main-file-preview-content:not([hidden]) iframe[title^="File Quick Chat"]')).toBe(frame);
 });
 
 it('从会话重开同一 HTML 文件时，重读期间保留网页框架', async () => {

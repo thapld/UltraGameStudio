@@ -33,26 +33,26 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); us
 async function click(selector: string) { await act(async () => host.querySelector<HTMLButtonElement>(selector)!.click()); }
 
 it('uses diagonal arrows for the main preview action', () => {
-  const button = host.querySelector<HTMLButtonElement>('[aria-label="在主区域预览"]')!;
+  const button = host.querySelector<HTMLButtonElement>('[aria-label="Preview in main area"]')!;
   expect(button.querySelector('.lucide-maximize-2')).not.toBeNull();
   expect(button.querySelector('.lucide-app-window')).toBeNull();
 });
 
 it('promotes the right preview into a file tab and returns to chat without discarding reader state', async () => {
-  await click('[aria-label="在主区域预览"]');
-  expect(host.querySelectorAll('[aria-label="在主区域预览"]')).toHaveLength(0);
+  await click('[aria-label="Preview in main area"]');
+  expect(host.querySelectorAll('[aria-label="Preview in main area"]')).toHaveLength(0);
   const content = host.querySelector('.ugs-main-file-preview-content .ai-markdown')!;
   expect(content.textContent).toContain('one.md');
-  await click('[aria-label="会话信息流"]');
+  await click('[aria-label="Session messages"]');
   expect(host.querySelector('.ugs-main-file-preview')?.hasAttribute('hidden')).toBe(true);
   await click('[role="tab"][title="E:/Game/one.md"]');
   expect(host.querySelector('.ugs-main-file-preview-content .ai-markdown')).toBe(content);
 });
 
 it('keeps multiple files and closes only the active tab on Escape', async () => {
-  await click('[aria-label="在主区域预览"]');
+  await click('[aria-label="Preview in main area"]');
   await click('#second');
-  await click('[aria-label="在主区域预览"]');
+  await click('[aria-label="Preview in main area"]');
   expect(useFilePreviewTabs.getState().tabs).toHaveLength(2);
   await act(async () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })));
   expect(useFilePreviewTabs.getState().tabs).toHaveLength(2);
@@ -62,7 +62,7 @@ it('keeps multiple files and closes only the active tab on Escape', async () => 
 });
 
 it('跨工作区复用同一文件，但保留不同目录下的同名文件', async () => {
-  await click('[aria-label="在主区域预览"]');
+  await click('[aria-label="Preview in main area"]');
   const first = useFilePreviewTabs.getState().tabs[0];
   await act(async () => {
     useFilePreviewTabs.getState().open({ ...first, cwd: 'E:/Other', ref: { path: 'E:\\Game\\ONE.md', basename: 'ONE.md' } });
@@ -70,14 +70,14 @@ it('跨工作区复用同一文件，但保留不同目录下的同名文件', a
   });
   expect(useFilePreviewTabs.getState().tabs).toHaveLength(2);
   expect(host.querySelectorAll('.ugs-preview-file-tab')).toHaveLength(2);
-  await click('[aria-label="关闭预览：ONE.md"]');
+  await click('[aria-label="Close preview: ONE.md"]');
   expect(host.querySelector('[role="tab"][title="E:/Other/one.md"]')?.getAttribute('aria-selected')).toBe('true');
 });
 
 it('switches tabs with arrow keys', async () => {
-  await click('[aria-label="在主区域预览"]');
-  await click('[aria-label="会话信息流"]');
-  const chat = host.querySelector<HTMLElement>('[aria-label="会话信息流"]')!;
+  await click('[aria-label="Preview in main area"]');
+  await click('[aria-label="Session messages"]');
+  const chat = host.querySelector<HTMLElement>('[aria-label="Session messages"]')!;
   chat.focus();
   await act(async () => chat.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
   expect(host.querySelector('.ugs-preview-file-tab [role="tab"]')?.getAttribute('aria-selected')).toBe('true');

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { getBackgroundSkillWriteMode, normalizeSkillLearningConfig } from '@/lib/skillLearningConfig';
 import SkillLearningCard, { type SkillLearningCardProps } from '@/components/ai/SkillLearningCard';
 import type { SkillEntry, SkillLearningConfig, SkillMutationResult, SkillReviewState } from '@/runtime/skills/types';
@@ -61,7 +61,7 @@ const numericFields: Array<{ key: NumericConfigKey; label: [string, string]; min
 ];
 
 /** Controlled configuration surface; its owner chooses global or project persistence. */
-export default function SkillLearningSettings({ config, onChange, locale = 'zh-CN', capability, modelOptions = [], entries = [], lifecycleScopeKey, lifecycleForegroundBusy, lifecycleProtection, onPolicyChange, onArchive, onRestore, history = [], onApprove, onReject, onRollback, onRetry, onRetryState, onReviewAction }: SkillLearningSettingsProps) {
+export default function SkillLearningSettings({ config, onChange, locale = DEFAULT_LOCALE, capability, modelOptions = [], entries = [], lifecycleScopeKey, lifecycleForegroundBusy, lifecycleProtection, onPolicyChange, onArchive, onRestore, history = [], onApprove, onReject, onRollback, onRetry, onRetryState, onReviewAction }: SkillLearningSettingsProps) {
   const zh = locale === 'zh-CN';
   const latest = useRef({ entries, config, lifecycleForegroundBusy, lifecycleProtection });
   latest.current = { entries, config, lifecycleForegroundBusy, lifecycleProtection };

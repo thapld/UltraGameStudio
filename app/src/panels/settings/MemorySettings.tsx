@@ -126,6 +126,7 @@ function ImportanceBadge({
 }
 
 export default function MemorySettings({ locale, workspaceId }: MemorySettingsProps) {
+  const isZh = locale === 'zh-CN';
   const wsId = workspaceId ?? undefined;
   const [user, setUser] = useState<StoreView>(EMPTY_VIEW);
   const [memory, setMemory] = useState<StoreView>(EMPTY_VIEW);
@@ -160,7 +161,7 @@ export default function MemorySettings({ locale, workspaceId }: MemorySettingsPr
     setUndoBusy(true);
     try {
       const res = await undoMemoryTransaction(undoPreview.base.target, undoPreview.id, undoPreview.base.workspaceId, undoPreview.base.raw);
-      if (!res.success) setError(res.error ?? '撤销未确认');
+      if (!res.success) setError(res.error ?? (isZh ? '撤销未确认' : 'Undo not confirmed'));
       else setUndoPreview(null);
       await refresh();
       await readTransactions();
@@ -271,7 +272,7 @@ export default function MemorySettings({ locale, workspaceId }: MemorySettingsPr
           }
           return outcome.error;
         });
-        if (errors.length) setError(errors.join('；'));
+        if (errors.length) setError(errors.join(isZh ? '；' : '; '));
         if (res.resolvedIds.length) setPendingDone(fmt(locale, 'settings.memory.pendingDone', { count: res.resolvedIds.length }));
         await refresh();
         await readTransactions();
@@ -282,7 +283,7 @@ export default function MemorySettings({ locale, workspaceId }: MemorySettingsPr
         setPendingBusy(false);
       }
     },
-    [pendingBusy, locale, refresh, readTransactions],
+    [pendingBusy, locale, isZh, refresh, readTransactions],
   );
 
   const runRefresh = useCallback(
@@ -402,9 +403,11 @@ export default function MemorySettings({ locale, workspaceId }: MemorySettingsPr
               >
                 <div className="flex-1 space-y-0.5">
                   <p className="break-all text-[10px] text-status-warning">
-                    {p.target === 'user' ? '用户画像（全局）' : `原项目：${p.workspaceId ?? '全局笔记'}`}
-                    {p.reviewSource && ` · 原会话：${p.reviewSource.sessionId} · 来源消息：${p.reviewSource.sourceMessageId}`}
-                    {p.status !== 'awaiting_approval' && ' · 旧提案需明确确认来源与版本；未保存'}
+                    {p.target === 'user'
+                      ? (isZh ? '用户画像（全局）' : 'User profile (global)')
+                      : (isZh ? `原项目：${p.workspaceId ?? '全局笔记'}` : `Original project: ${p.workspaceId ?? 'Global notes'}`)}
+                    {p.reviewSource && (isZh ? ` · 原会话：${p.reviewSource.sessionId} · 来源消息：${p.reviewSource.sourceMessageId}` : ` · Original session: ${p.reviewSource.sessionId} · Source message: ${p.reviewSource.sourceMessageId}`)}
+                    {p.status !== 'awaiting_approval' && (isZh ? ' · 旧提案需明确确认来源与版本；未保存' : ' · Legacy proposal requires explicit source & revision confirmation; not saved')}
                   </p>
                   {p.operations.map((op, index) => (
                     <p key={index} className="whitespace-pre-wrap break-words text-xs leading-relaxed text-fg-dim">
@@ -412,8 +415,8 @@ export default function MemorySettings({ locale, workspaceId }: MemorySettingsPr
                         ? `− ${op.oldText ?? ''}\n+ ${op.content ?? ''}` : `+ ${op.content ?? ''}`}
                     </p>
                   ))}
-                  {p.status !== 'awaiting_approval' && <MemoryLegacyConfirmation id={p.id} onConfirmed={async () => { setPending(await listPendingMemoryWrites()); }} />}
-                  {p.sourceConfirmation && <p className="break-all text-[10px] text-status-warning">用户显式重绑定（旧来源未验证）：{p.sourceConfirmation.workspaceId} · {p.sourceConfirmation.sessionId} · {p.sourceConfirmation.sourceMessageId}</p>}
+                  {p.status !== 'awaiting_approval' && <MemoryLegacyConfirmation id={p.id} locale={locale} onConfirmed={async () => { setPending(await listPendingMemoryWrites()); }} />}
+                  {p.sourceConfirmation && <p className="break-all text-[10px] text-status-warning">{isZh ? '用户显式重绑定（旧来源未验证）' : 'Explicitly rebound by user (legacy source unverified)'}: {p.sourceConfirmation.workspaceId} · {p.sourceConfirmation.sessionId} · {p.sourceConfirmation.sourceMessageId}</p>}
                   <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-fg-faint">
                     <ImportanceBadge
                       locale={locale}
@@ -461,20 +464,20 @@ export default function MemorySettings({ locale, workspaceId }: MemorySettingsPr
         </div>
       )}
 
-      <section aria-label="记忆事务与撤销" className="min-w-0 space-y-2 rounded-lg border border-border p-3 text-xs">
-        <h4 className="font-semibold text-fg">真实目标回执与 CAS 撤销</h4>
-        <p className="text-fg-faint">仅撤销未被后续编辑改变的单库提交；用户与项目不是全局原子事务。旧回执不伪造 before。</p>
-        <button type="button" onClick={() => void readTransactions().catch((error) => setError(String(error)))} className="min-h-11 rounded border border-border px-3 text-fg-dim focus-visible:outline focus-visible:outline-accent">刷新目标回执（只读）</button>
+      <section aria-label={isZh ? '记忆事务与撤销' : 'Memory transactions & undo'} className="min-w-0 space-y-2 rounded-lg border border-border p-3 text-xs">
+        <h4 className="font-semibold text-fg">{isZh ? '真实目标回执与 CAS 撤销' : 'Target receipts & CAS undo'}</h4>
+        <p className="text-fg-faint">{isZh ? '仅撤销未被后续编辑改变的单库提交；用户与项目不是全局原子事务。旧回执不伪造 before。' : 'Only reverts single-store commits unchanged by subsequent edits; user and project stores are not a global atomic transaction. Legacy receipts never fabricate prior state.'}</p>
+        <button type="button" onClick={() => void readTransactions().catch((error) => setError(String(error)))} className="min-h-11 rounded border border-border px-3 text-fg-dim focus-visible:outline focus-visible:outline-accent">{isZh ? '刷新目标回执（只读）' : 'Refresh target receipts (read-only)'}</button>
         {transactions.map((transaction) => <div key={`${transaction.base.target}/${transaction.base.workspaceId}/${transaction.id}`} className="min-w-0 space-y-1 border-t border-border pt-2">
-          <p className="break-all text-fg-dim">{transaction.base.target === 'user' ? '用户画像（全局）' : `原项目：${transaction.base.workspaceId ?? '全局笔记'}`} · {transaction.id} · {transaction.undoReason ?? '目标读回已确认'}</p>
-          <details className="text-fg-faint"><summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-accent">事务来源与审计</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify({ reviewSource: transaction.reviewSource ?? '未知；不推断来源', sourceConfirmation: transaction.sourceConfirmation, undoes: transaction.undoes }, null, 2)}</pre></details>
-          <button type="button" disabled={!transaction.canUndo || undoBusy} onClick={() => setUndoPreview(transaction)} className="min-h-11 rounded border border-border px-3 text-fg-dim hover:border-accent focus-visible:outline focus-visible:outline-accent disabled:opacity-40">预览撤销</button>
+          <p className="break-all text-fg-dim">{transaction.base.target === 'user' ? (isZh ? '用户画像（全局）' : 'User profile (global)') : (isZh ? `原项目：${transaction.base.workspaceId ?? '全局笔记'}` : `Original project: ${transaction.base.workspaceId ?? 'Global notes'}`)} · {transaction.id} · {transaction.undoReason ?? (isZh ? '目标读回已确认' : 'Target readback verified')}</p>
+          <details className="text-fg-faint"><summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-accent">{isZh ? '事务来源与审计' : 'Transaction source & audit'}</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify({ reviewSource: transaction.reviewSource ?? (isZh ? '未知；不推断来源' : 'Unknown; source not inferred'), sourceConfirmation: transaction.sourceConfirmation, undoes: transaction.undoes }, null, 2)}</pre></details>
+          <button type="button" disabled={!transaction.canUndo || undoBusy} onClick={() => setUndoPreview(transaction)} className="min-h-11 rounded border border-border px-3 text-fg-dim hover:border-accent focus-visible:outline focus-visible:outline-accent disabled:opacity-40">{isZh ? '预览撤销' : 'Preview undo'}</button>
         </div>)}
-        {undoPreview && <div role="group" aria-label="撤销完整预览" className="min-w-0 space-y-2 border-t border-border pt-2">
-          <p className="break-all text-fg">{undoPreview.base.target} · 原作用域：{undoPreview.base.workspaceId ?? '全局'} · {undoPreview.id}</p>
+        {undoPreview && <div role="group" aria-label={isZh ? '撤销完整预览' : 'Full undo preview'} className="min-w-0 space-y-2 border-t border-border pt-2">
+          <p className="break-all text-fg">{undoPreview.base.target} · {isZh ? `原作用域：${undoPreview.base.workspaceId ?? '全局'}` : `Original scope: ${undoPreview.base.workspaceId ?? 'Global'}`} · {undoPreview.id}</p>
           <pre className="whitespace-pre-wrap break-all text-fg-dim">{undoPreview.after?.map((entry) => `− ${entry.text}`).join('\n')}{'\n'}{undoPreview.before?.map((entry) => `+ ${entry.text}`).join('\n')}</pre>
-          <p className="text-fg-faint">确认撤销整个批次，并保留原提交与撤销来源审计；目标变动时 CAS 拒绝，不覆盖后续手改。</p>
-          <div className="flex flex-wrap gap-2"><button type="button" disabled={undoBusy} onClick={() => void undo()} className="min-h-11 rounded border border-status-warning px-3 text-status-warning focus-visible:outline focus-visible:outline-accent">确认 CAS 撤销</button><button type="button" disabled={undoBusy} onClick={() => setUndoPreview(null)} className="min-h-11 rounded border border-border px-3 text-fg-dim focus-visible:outline focus-visible:outline-accent">取消撤销</button></div>
+          <p className="text-fg-faint">{isZh ? '确认撤销整个批次，并保留原提交与撤销来源审计；目标变动时 CAS 拒绝，不覆盖后续手改。' : 'Confirm reverting the entire batch while keeping the original commit and undo audit trail; CAS rejects if the target changed so manual edits are never overwritten.'}</p>
+          <div className="flex flex-wrap gap-2"><button type="button" disabled={undoBusy} onClick={() => void undo()} className="min-h-11 rounded border border-status-warning px-3 text-status-warning focus-visible:outline focus-visible:outline-accent">{isZh ? '确认 CAS 撤销' : 'Confirm CAS undo'}</button><button type="button" disabled={undoBusy} onClick={() => setUndoPreview(null)} className="min-h-11 rounded border border-border px-3 text-fg-dim focus-visible:outline focus-visible:outline-accent">{isZh ? '取消撤销' : 'Cancel undo'}</button></div>
         </div>}
       </section>
 

@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, type Locale } from './i18n';
 import { isOutputAsset, type AssetEntry } from './downloadRegistry';
 import {
   buildCompareMetaPatch,
@@ -20,13 +21,27 @@ export function hasAssetCompareSource(entry: Pick<AssetEntry, 'kind' | 'meta'>):
 export type AssetCategory = 'all' | 'link' | 'image' | 'video' | 'audio' | 'mesh' | 'file' | 'input' | 'installed';
 export type AssetScope = 'workspace' | 'session' | 'all';
 export const ASSET_CATEGORIES: Array<{ id: AssetCategory; label: string }> = [
+  { id: 'all', label: 'All Assets' }, { id: 'image', label: 'Images' }, { id: 'file', label: 'Files' },
+  { id: 'link', label: 'Links' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }, { id: 'mesh', label: '3D Models' },
+  { id: 'input', label: 'Input Assets' }, { id: 'installed', label: 'Installed' },
+];
+const ASSET_CATEGORIES_ZH: Array<{ id: AssetCategory; label: string }> = [
   { id: 'all', label: '全部产物' }, { id: 'image', label: '图片' }, { id: 'file', label: '文件' },
   { id: 'link', label: '链接' }, { id: 'video', label: '视频' }, { id: 'audio', label: '音频' }, { id: 'mesh', label: '模型' },
   { id: 'input', label: '输入素材' }, { id: 'installed', label: '已安装能力' },
 ];
+export function getAssetCategories(locale: Locale = DEFAULT_LOCALE): Array<{ id: AssetCategory; label: string }> {
+  return locale === 'zh-CN' ? ASSET_CATEGORIES_ZH : ASSET_CATEGORIES;
+}
 export const ASSET_SOURCE_LABELS: Record<AssetEntry['source'], string> = {
+  generated: 'Generated', downloaded: 'Downloaded', modified: 'Modified', searched: 'Saved from search', input: 'Input asset', installed: 'Installed',
+};
+const ASSET_SOURCE_LABELS_ZH: Record<AssetEntry['source'], string> = {
   generated: '生成', downloaded: '下载', modified: '修改', searched: '搜索保存', input: '输入素材', installed: '安装',
 };
+export function getAssetSourceLabels(locale: Locale = DEFAULT_LOCALE): Record<AssetEntry['source'], string> {
+  return locale === 'zh-CN' ? ASSET_SOURCE_LABELS_ZH : ASSET_SOURCE_LABELS;
+}
 export function assetCategory(entry: AssetEntry): AssetCategory {
   if (entry.source === 'input' || entry.source === 'installed') return entry.source;
   if (!entry.localPath && entry.remoteUrl && entry.kind === 'file') return 'link';

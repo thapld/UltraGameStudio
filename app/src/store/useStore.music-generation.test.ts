@@ -91,7 +91,7 @@ describe('music generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('音乐生成完成');
+      return !!assistant && assistant.text.includes('Music generation complete');
     }, 'music generation to finish');
 
     const messages = useStore.getState().messages;
@@ -102,7 +102,7 @@ describe('music generation chat flow', () => {
     expect(assistant?.text).toContain('ElevenLabs Music');
     expect(assistant?.text).toContain('一段赛博朋克配乐');
     expect(assistant?.text).toContain(
-      '[播放音频 1](https://example.com/generated.mp3)',
+      '[Play Audio 1](https://example.com/generated.mp3)',
     );
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.elevenlabs.io/v1/music',
@@ -146,7 +146,7 @@ describe('music generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('音乐生成完成');
+      return !!assistant && assistant.text.includes('Music generation complete');
     }, 'sticky music generation to finish');
 
     const body = JSON.parse(
@@ -175,12 +175,12 @@ describe('music generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('音乐生成失败');
+      return !!assistant && assistant.text.includes('Music generation failed');
     }, 'music generation failure message');
 
     const assistant = useStore
       .getState()
       .messages.find((message) => message.role === 'assistant');
-    expect(assistant?.text).toContain('请在设置 > 音乐渠道中配置可用的商用或免费 Provider');
+    expect(assistant?.text).toContain('Configure a commercial or free provider in Settings > Music Providers');
   });
 });

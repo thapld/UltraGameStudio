@@ -1,6 +1,6 @@
 import { SIMPLE_CHAT_SYSTEM, REMOTE_BACKGROUND_JOB_INSTRUCTION, buildAssetCapabilityBlock } from '@/lib/anthropic';
 import { WORKSPACE_LAYOUT_DIRECTIVE } from '@/runtime';
-import { isLocale, languageAdaptationPrompt, languageDirectiveReminder } from '@/lib/i18n';
+import { DEFAULT_LOCALE, isLocale, languageAdaptationPrompt, languageDirectiveReminder } from '@/lib/i18n';
 import {
   preferredReadyImageProviderId,
 } from '@/lib/imageGeneration';
@@ -586,7 +586,7 @@ async function buildRemotePrompt(options: StartRemoteChatTurnOptions): Promise<s
     // 用 remote 专用版本：去掉本地 ugs-job 包装器说明（远端没有这个 CLI），
     // 只保留"后台任务不到终态不准结束回合"这条核心约束。
     REMOTE_BACKGROUND_JOB_INSTRUCTION,
-    languageAdaptationPrompt(isLocale(options.locale) ? options.locale : 'zh-CN'),
+    languageAdaptationPrompt(isLocale(options.locale) ? options.locale : DEFAULT_LOCALE),
     options.personalBlock,
     options.gameExpertBlock,
     assetCapabilityBlock,
@@ -596,7 +596,7 @@ async function buildRemotePrompt(options: StartRemoteChatTurnOptions): Promise<s
     // 与本地直聊对齐：云端工作区同样禁止把副产物散落在项目根目录。
     WORKSPACE_LAYOUT_DIRECTIVE,
   ].join('');
-  const locale = isLocale(options.locale) ? options.locale : 'zh-CN';
+  const locale = isLocale(options.locale) ? options.locale : DEFAULT_LOCALE;
   // Recency reminder: a long agentic remote run accumulates lots of English
   // tool output between the front-loaded system block and the actual
   // question, which dilutes it. Repeating a compact directive right after

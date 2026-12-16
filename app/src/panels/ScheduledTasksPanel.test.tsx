@@ -21,19 +21,19 @@ afterEach(async () => {
   root = undefined; container?.remove(); vi.restoreAllMocks(); window.localStorage.clear();
   useStore.setState({ runScheduledTaskSession: originalRunTask, sessions: [], sessionTree: {}, composerBySession: {}, workspaces: [], activeWorkspaceId: null, activeSessionId: null });
 });
-async function render(messages?: Message[], executionPath?: string) {
+async function render(messages?: Message[], executionPath?: string, locale: 'zh-CN' | 'en-US' = 'zh-CN') {
   const entries = [];
   for (const [id, name] of [['weekly', '周报汇总'], ['morning', '每日简报']]) {
     entries.push(sessionFromRecord(await historyStore.createSession({
       workspaceId: SCHEDULED_TASK_SCOPE, id, title: name, isWorkflow: false,
-      meta: { scheduledTask: { ...taskFromTemplate(SCHEDULED_TASK_TEMPLATES[0], 'zh-CN'), name, reminderText: `${name}完整提示词\n第二行必须显示` }, scheduledTaskExecutionPath: executionPath },
+      meta: { scheduledTask: { ...taskFromTemplate(SCHEDULED_TASK_TEMPLATES[0], locale), name, reminderText: `${name}完整提示词\n第二行必须显示` }, scheduledTaskExecutionPath: executionPath },
       messages: id === 'weekly' && messages ? messages : [{ id: `${id}-answer`, role: 'assistant', text: `${name}真实历史结果`, createdAt: 1 }],
     })));
   }
   useStore.setState({ historyReady: true, sessions: [], sessionTree: { [SCHEDULED_TASK_SCOPE]: entries }, activeWorkspaceId: 'project', activeSessionId: 'current', composerBySession: {} });
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   const close = vi.fn();
-  await act(async () => root!.render(<ScheduledTasksPanel locale="zh-CN" onClose={close} />));
+  await act(async () => root!.render(<ScheduledTasksPanel locale={locale} onClose={close} />));
   return close;
 }
 async function click(text: string) {
@@ -114,5 +114,13 @@ describe('定时任务页面', () => {
     expect(useStore.getState().activeWorkspaceId).toBe('project');
     expect(close).not.toHaveBeenCalled();
     expect((await historyStore.getSession(SCHEDULED_TASK_SCOPE, 'weekly'))?.meta?.scheduledTask?.lastRunAt).toBeGreaterThan(0);
+  });
+
+  it('renders English artifact actions when locale is en-US', async () => {
+    await render([
+      { id: 'answer', role: 'assistant', text: '✅ [Download report](reports/report.docx)', createdAt: 2 },
+    ], 'E:/TaskWorkspace', 'en-US');
+    expect(container.querySelector('button[aria-label="Open artifact: report.docx"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Show in folder: report.docx"]')).not.toBeNull();
   });
 });

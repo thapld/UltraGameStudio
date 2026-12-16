@@ -333,7 +333,7 @@ describe('会话交接', () => {
       const pending = useStore.getState().continueSessionWithHandoff();
       useStore.setState({ activeSessionId: 'other' });
       finish({ snapshotPath: 'E:/project/old.json', summaryPath: 'E:/project/handoff.md' });
-      await expect(pending).rejects.toThrow('会话已切换或发生变化');
+      await expect(pending).rejects.toThrow('The session changed or switched; please start the handoff again.');
       expect(useStore.getState().activeSessionId).toBe('other');
       expect(send).not.toHaveBeenCalled();
     } finally {
@@ -481,7 +481,7 @@ describe('会话交接', () => {
     tauriMocks.saveSessionHandoffSnapshot.mockResolvedValue({ snapshotPath: 'E:/project/old.json', summaryPath: 'E:/project/handoff.md' });
     tauriMocks.previewLocalFile.mockResolvedValue({ kind: 'text', text: '  ' });
     try {
-      await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('交接文档不存在或为空');
+      await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('Handoff document is missing or empty');
       expect(useStore.getState().activeSessionId).toBe('source');
       expect(send).toHaveBeenCalledOnce();
     } finally {
@@ -497,12 +497,12 @@ describe('会话交接', () => {
       composer: { ...defaultComposer, workspace: 'E:/project', permission: 'readonly' } });
     useStore.getState().setSessionRunSelection(systemDefaultGatewaySelection('codex'));
     tauriMocks.isTauri.mockReturnValue(true);
-    await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('只读权限');
+    await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('read-only');
     useStore.setState({ composer: { ...defaultComposer, workspace: 'E:/project' },
       jobSessions: [{ workspaceId: workspace.id, sessionId: 'source' }] });
-    await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('后台任务仍在运行');
+    await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('background task is still running');
     useStore.setState({ jobSessions: [], waitingInputSessions: [{ workspaceId: workspace.id, sessionId: 'source' }] });
-    await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('待回答的问题');
+    await expect(useStore.getState().continueSessionWithHandoff()).rejects.toThrow('pending questions');
     expect(tauriMocks.saveSessionHandoffSnapshot).not.toHaveBeenCalled();
   });
 
@@ -6812,7 +6812,8 @@ describe('simple-workflow chat mode', () => {
     };
 
     expect(gatewayRouteHeader(route)).toBe('Acme · claude-opus-4.8');
-    expect(gatewayRouteLine(route)).toBe('⚙ 路由：Acme · 模型：claude-opus-4.8');
+    expect(gatewayRouteLine(route)).toBe('⚙ Route: Acme · Model: claude-opus-4.8');
+    expect(gatewayRouteLine(route, 'zh-CN')).toBe('⚙ 路由：Acme · 模型：claude-opus-4.8');
   });
 
   it('surfaces free proxy startup failures before invoking the CLI', async () => {

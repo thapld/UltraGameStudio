@@ -10,7 +10,7 @@ import {
   type PersonalInstructionsByModel,
 } from '@/core/personalInstructions';
 import type { GatewaySelection } from '@/core/ir';
-import { isLocale, systemLocale, type Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n';
 import { uniqueWorkspaceHistory } from '@/lib/workspaceHistory';
 import {
   DEFAULT_GAME_EXPERT_SETTINGS,
@@ -28,7 +28,7 @@ import { tauriAvailable } from '@/lib/tauri';
 const COMPOSER_KEY = 'ultragamestudio.composer.v1';
 const DOCK_HEIGHT_KEY = 'ultragamestudio.dockHeight.v1';
 const PROMPT_GROUPS_KEY = 'ultragamestudio.promptGroups.v1';
-const LOCALE_KEY = 'ultragamestudio.locale.v1';
+const LOCALE_KEY = 'ultragamestudio.locale.v2';
 const PROMPT_AUTO_TRANSLATE_KEY = 'ultragamestudio.promptAutoTranslate.v1';
 const COMPOSER_TOOL_BUTTONS_VISIBLE_KEY =
   'ultragamestudio.composerToolButtonsVisible.v1';
@@ -116,12 +116,12 @@ export function saveDockHeight(height: number): void {
 }
 
 export function loadLocale(): Locale {
-  if (!hasStorage()) return systemLocale();
+  if (!hasStorage()) return DEFAULT_LOCALE;
   try {
     const raw = window.localStorage.getItem(LOCALE_KEY);
-    return isLocale(raw) ? raw : systemLocale();
+    return isLocale(raw) ? raw : DEFAULT_LOCALE;
   } catch {
-    return systemLocale();
+    return DEFAULT_LOCALE;
   }
 }
 

@@ -20,7 +20,7 @@ import type {
   SelectOption,
   Session,
 } from './types';
-import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
+import type { Locale } from '@/lib/i18n';
 import { PROMPT_TRANSLATIONS } from './promptTranslations';
 
 /**
@@ -466,6 +466,7 @@ const basePromptGroups: PromptGroup[] = [
 ];
 
 const EN_LOCALE: Locale = 'en-US';
+const ZH_LOCALE: Locale = 'zh-CN';
 
 type EnglishPromptGroup = {
   label: string;
@@ -749,7 +750,7 @@ function withDefaultTranslations(groups: PromptGroup[]): PromptGroup[] {
     const english = englishPromptTranslations[group.id];
     // Aggregate group labels from ALL locale translation maps
     const groupTranslations: Partial<Record<Locale, { label: string }>> = {
-      [DEFAULT_LOCALE]: { label: group.label },
+      [ZH_LOCALE]: { label: group.label },
       ...(english ? { [EN_LOCALE]: { label: english.label } } : {}),
     };
     for (const [locale, map] of Object.entries(PROMPT_TRANSLATIONS)) {
@@ -766,7 +767,7 @@ function withDefaultTranslations(groups: PromptGroup[]): PromptGroup[] {
         const itemTranslations: Partial<
           Record<Locale, { label: string; text: string }>
         > = {
-          [DEFAULT_LOCALE]: { label: item.label, text: item.text },
+          [ZH_LOCALE]: { label: item.label, text: item.text },
           ...(itemEnglish ? { [EN_LOCALE]: itemEnglish } : {}),
         };
         for (const [locale, map] of Object.entries(PROMPT_TRANSLATIONS)) {

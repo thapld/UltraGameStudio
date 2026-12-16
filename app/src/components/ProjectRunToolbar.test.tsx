@@ -41,8 +41,13 @@ describe('项目运行与调试快捷键', () => {
     vi.resetAllMocks();
   });
 
-  async function render(path = workspace, project = projectInfo, status = idleStatus) {
-    vi.mocked(useStore).mockReturnValue(path);
+  async function render(path = workspace, project = projectInfo, status = idleStatus, locale?: 'en-US' | 'zh-CN') {
+    vi.mocked(useStore).mockImplementation(((selector: (s: unknown) => unknown) =>
+      selector({
+        workspaces: path ? [{ id: 'w', path }] : [],
+        activeWorkspaceId: path ? 'w' : null,
+        ...(locale ? { locale } : {}),
+      })) as typeof useStore);
     vi.mocked(invoke).mockImplementation(async (command, args) => {
       if (command === 'project_run_info') return project;
       if (command === 'project_run_save_profile') return { ...project, profile: (args as { profile: string }).profile };
@@ -72,7 +77,7 @@ describe('项目运行与调试快捷键', () => {
 
   it('使用选中的调试配置，暂停时继续', async () => {
     await render();
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Run configuration"]')!.click());
     const select = host.querySelector('select')!;
     await act(async () => {
       select.value = 'debugGame';
@@ -86,41 +91,41 @@ describe('项目运行与调试快捷键', () => {
 
   it('配置面板保留编译、PIE 和附加入口，移除说明、断点和日志', async () => {
     await render(workspace, { ...projectInfo, attach: false });
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
-    const panel = host.querySelector('section[aria-label="运行配置"]')!;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Run configuration"]')!.click());
+    const panel = host.querySelector('section[aria-label="Run configuration"]')!;
     expect(Array.from(panel.querySelectorAll('button')).map((button) => button.textContent?.trim()))
-      .toEqual(['编译', '开始 PIE', '附加调试']);
+      .toEqual(['Build', 'Start PIE', 'Attach debugger']);
     expect(panel.querySelector('details, pre')).toBeNull();
     expect(panel.textContent).not.toMatch(/LLVM|断点|运行日志/);
   });
 
   it('编辑器退出失败时提供自动配置入口', async () => {
     await render(workspace, projectInfo, { ...idleStatus, error: '编辑器退出，退出码 3' });
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
-    const panel = host.querySelector('section[aria-label="运行配置"]')!;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Run configuration"]')!.click());
+    const panel = host.querySelector('section[aria-label="Run configuration"]')!;
     expect(panel.textContent).toContain('编辑器退出，退出码 3');
-    expect(panel.textContent).not.toContain('就绪');
-    expect(panel.textContent).toContain('自动配置');
+    expect(panel.textContent).not.toContain('Ready');
+    expect(panel.textContent).toContain('Auto configure');
   });
 
   it('未配置编程 AI 时提示用户，避免提交配置', async () => {
     vi.mocked(resolveCliGatewayRoute).mockRejectedValue(new Error('missing'));
     await render(workspace, { ...projectInfo, debugger: false, attach: false });
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === '自动配置')!;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Run configuration"]')!.click());
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === 'Auto configure')!;
     await act(async () => button.click());
-    expect(host.textContent).toContain('请先在设置中配置可用的编程 AI');
+    expect(host.textContent).toContain('Configure a coding AI in Settings first.');
     expect(vi.mocked(invoke).mock.calls.some(([name]) => name === 'project_run_apply_setup')).toBe(false);
   });
 
   it('Unity 编辑器已安装时先验证 C# 调试连接', async () => {
     const unity = { ...projectInfo, engine: 'unity', editor: 'C:/Unity/Unity.exe' };
     await render(workspace, unity);
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
-    const panel = host.querySelector('section[aria-label="运行配置"]')!;
-    expect(panel.textContent).toContain('按 F5 验证 Unity C# 调试连接。');
-    expect(panel.textContent).toContain('自动配置');
-    expect(panel.textContent).not.toContain('就绪');
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Run configuration"]')!.click());
+    const panel = host.querySelector('section[aria-label="Run configuration"]')!;
+    expect(panel.textContent).toContain('Press F5 to verify Unity C# debug connection.');
+    expect(panel.textContent).toContain('Auto configure');
+    expect(panel.textContent).not.toContain('Ready');
     await pressF5();
     expect(actions()).toEqual([{ workspace, action: 'debugEditor' }]);
   });
@@ -136,20 +141,27 @@ describe('项目运行与调试快捷键', () => {
     vi.mocked(resolveCliGatewayRoute).mockResolvedValue(route);
     vi.mocked(completeGatewayText).mockResolvedValue(JSON.stringify(selection));
     await render(workspace, godot);
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Run configuration"]')!.click());
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === 'project_run_setup') return setup;
       if (command === 'project_run_apply_setup') return ready;
       return idleStatus;
     });
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === '自动配置')!;
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === 'Auto configure')!;
     await act(async () => button.click());
     expect(completeGatewayText).toHaveBeenCalledWith(expect.objectContaining({ route, cwd: workspace }));
     expect(invoke).toHaveBeenCalledWith('project_run_apply_setup', { workspace, selection });
-    expect(host.textContent).toContain('就绪');
-    expect(host.textContent).not.toContain('自动配置');
+    expect(host.textContent).toContain('Ready');
+    expect(host.textContent).not.toContain('Auto configure');
     await pressF5();
     expect(actions()).toEqual([{ workspace, action: 'debugGame' }]);
+  });
+
+  it('preserves Chinese toolbar labels when locale is zh-CN', async () => {
+    await render(workspace, projectInfo, idleStatus, 'zh-CN');
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="运行配置"]')!.click());
+    const panel = host.querySelector('section[aria-label="运行配置"]')!;
+    expect(panel.textContent).toContain('就绪');
   });
 
   it.each([

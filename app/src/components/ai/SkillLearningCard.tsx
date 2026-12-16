@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { SkillMutationResult, SkillOrigin, SkillReviewState } from '@/runtime/skills/types';
 import { localizeSkillReviewText } from './lib/skillReviewText';
 import { isSkillReviewVisible } from './lib/skillReviewVisibility';
@@ -35,7 +35,7 @@ export default function SkillLearningCard(props: SkillLearningCardProps) {
   return <SkillLearningCardContent key={identity} {...props} />;
 }
 
-function SkillLearningCardContent({ state, surface = 'chat', locale = 'zh-CN', onApprove, onReject, onRollback, onRetry, onRetryState }: SkillLearningCardProps) {
+function SkillLearningCardContent({ state, surface = 'chat', locale = DEFAULT_LOCALE, onApprove, onReject, onRollback, onRetry, onRetryState }: SkillLearningCardProps) {
   const zh = locale === 'zh-CN';
   const [resolved, setResolved] = useState<SkillMutationResult>();
   const [busy, setBusy] = useState<'approve' | 'reject' | 'rollback' | 'retry' | null>(null);

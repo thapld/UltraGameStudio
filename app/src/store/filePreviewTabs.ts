@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { displayFileRefPath, type FileRef } from '@/components/ai/lib/filePath';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { LocalFilePreview } from '@/lib/tauri';
 
 export interface FilePreviewTab {
@@ -24,12 +25,12 @@ export interface BrowserPreviewTab {
   file?: FileRef;
 }
 
-export function browserTabLabel(tab: BrowserPreviewTab): string {
+export function browserTabLabel(tab: BrowserPreviewTab, locale: Locale = DEFAULT_LOCALE): string {
   if (tab.file) return tab.file.basename;
   const title = tab.title?.trim();
   if (title) return title;
   const address = tab.url?.trim();
-  if (!address) return '浏览器';
+  if (!address) return locale === 'zh-CN' ? '浏览器' : 'Browser';
   try {
     const url = new URL(address);
     if (url.protocol !== 'file:') return url.host || address;

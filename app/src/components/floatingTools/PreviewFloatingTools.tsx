@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { MessageCircleMore } from 'lucide-react';
 import { requestTemporaryChat } from '@/components/temporaryChat/TemporaryChatWindows';
 import type { ContextSource } from '@/components/temporaryChat/context';
+import { useLocale } from '@/lib/useLocale';
 import './floatingTools.css';
 
 type Position = { x: number; y: number };
@@ -50,6 +51,8 @@ function localPosition(element: HTMLElement, position: Position): { local: Posit
 export default function PreviewFloatingTools({ label, source, disabled = false, className, onOpen, positionKey = POSITION_KEY, style }: {
   label: string; source: () => ContextSource; disabled?: boolean; className?: string; onOpen?: () => void; positionKey?: string; style?: CSSProperties;
 }) {
+  const locale = useLocale();
+  const isZh = locale === 'zh-CN';
   const rail = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
@@ -132,9 +135,9 @@ export default function PreviewFloatingTools({ label, source, disabled = false, 
   };
 
   return <div ref={rail} className={`ugs-floating-tools ugs-preview-floating-tools${className ? ` ${className}` : ''}`}
-    role="toolbar" aria-label="预览快捷工具" data-file-preview-ignore-outside-pointer="true"
+    role="toolbar" aria-label={isZh ? '预览快捷工具' : 'Preview quick tools'} data-file-preview-ignore-outside-pointer="true"
     style={local ? { ...style, left: local.x, top: local.y, right: 'auto' } : style}>
-    <button type="button" title={`${label}（可拖动调整位置）`} aria-label={label} disabled={disabled}
+    <button type="button" title={isZh ? `${label}（可拖动调整位置）` : `${label} (drag to reposition)`} aria-label={label} disabled={disabled}
       onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
       onKeyDown={moveWithKeys} onClick={(event) => {
         if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }

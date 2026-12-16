@@ -6,10 +6,10 @@ import PreviewFloatingTools from '@/components/floatingTools/PreviewFloatingTool
 import TemporaryChatWindows, { requestTemporaryChat } from './TemporaryChatWindows';
 
 const native = vi.hoisted(() => ({
-  invoke: vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => undefined),
-  listen: vi.fn(async (_name: string, _handler: (event: { payload: never }) => void) => vi.fn()),
-  emitTo: vi.fn(async (_target: string, _event: string, _payload: unknown) => undefined),
-  observe: vi.fn((_callback: (source: unknown) => void) => () => {}),
+  invoke: vi.fn<(command: string, args?: unknown) => Promise<unknown>>(async () => undefined),
+  listen: vi.fn<(name: string, handler: (event: { payload: never }) => void) => Promise<() => void>>(async () => vi.fn<() => void>()),
+  emitTo: vi.fn<(target: string, event: string, payload: unknown) => Promise<void>>(async () => undefined),
+  observe: vi.fn<(callback: (source: unknown) => void) => () => void>(() => () => {}),
 }));
 vi.mock('@/lib/tauri', () => ({ tauriAvailable: () => true }));
 vi.mock('@/store/useStore', () => ({ useStore: (selector: (state: { composer: { workspace: string } }) => unknown) => selector({ composer: { workspace: 'E:/Game' } }) }));
@@ -40,7 +40,7 @@ it('从预览悬浮按钮创建独立系统聊天窗口，底部不再显示重�
 
 it('不同窗口的消息各自转发，关闭后不再转发', async () => {
   const handlers = new Map<string, (event: { payload: unknown }) => void>();
-  native.listen.mockImplementation(async (name, handler) => { handlers.set(name, handler as (event: { payload: unknown }) => void); return vi.fn(); });
+  native.listen.mockImplementation(async (name, handler) => { handlers.set(name, handler as (event: { payload: unknown }) => void); return vi.fn<() => void>(); });
   native.invoke.mockImplementation(async command => command === 'temporary_chat_models'
     ? [{ providerId: 'p', model: 'm', label: '测试' }] : undefined);
   await act(async () => root.render(<TemporaryChatWindows />));
@@ -60,11 +60,14 @@ it('不同窗口的消息各自转发，关闭后不再转发', async () => {
 
 it('原生窗口随来源切换会话列表并恢复原来源', async () => {
   const handlers = new Map<string, (event: { payload: unknown }) => void>();
-  native.listen.mockImplementation(async (name, handler) => { handlers.set(name, handler as (event: { payload: unknown }) => void); return vi.fn(); });
+  native.listen.mockImplementation(async (name, handler) => { handlers.set(name, handler as (event: { payload: unknown }) => void); return vi.fn<() => void>(); });
   const sourceA = { key: 'native-source-a', label: '文件 A', load: async () => ({ label: '文件 A', text: 'A' }) };
   const sourceB = { key: 'native-source-b', label: '文件 B', load: async () => ({ label: '文件 B', text: 'B' }) };
   await act(async () => root.render(<TemporaryChatWindows />));
   await act(async () => requestTemporaryChat(sourceA));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const call = native.invoke.mock.calls.find(item => item[0] === 'temporary_chat_window_open')!;
   const id = (call[1] as { id: string }).id;
   await act(async () => handlers.get('ugs:temporary-chat-action')!({ payload: { id, action: { scope: 'ugs-temporary-chat', type: 'new-session' } } }));

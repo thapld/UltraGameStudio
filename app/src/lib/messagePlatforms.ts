@@ -24,10 +24,10 @@ export interface PlatformMessage {
   contextToken?: string;
 }
 export const MESSAGE_PLATFORMS = [
-  { id: 'feishu', name: '飞书', short: '飞', color: '#4c8dff', mode: '双向对话', description: '通过应用机器人，在飞书私信或群聊中使用 UGS。', guide: 'https://open.feishu.cn/document/server-docs/im-v1/message/events/receive' },
-  { id: 'wechat', name: '微信', short: '微', color: '#32c96a', mode: '双向对话', description: '手机微信扫码连接 iLink 机器人，私信即可使用 UGS。', guide: 'https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/messaging/weixin.md' },
-  { id: 'wecom', name: '企业微信', short: '企', color: '#49a5ff', mode: '群通知', description: '通过企业微信群机器人，将通知发送到指定群聊。', guide: 'https://developer.work.weixin.qq.com/document/path/91770' },
-  { id: 'dingtalk', name: '钉钉', short: '钉', color: '#3a97ff', mode: '群通知', description: '通过钉钉自定义机器人，将通知发送到指定群聊。', guide: 'https://open.dingtalk.com/document/robots/custom-robot-access' },
+  { id: 'feishu', name: 'Feishu / Lark', zhName: '飞书', short: 'L', zhShort: '飞', color: '#4c8dff', mode: 'Two-way chat', zhMode: '双向对话', description: 'Use UGS in Feishu DMs or group chats via an app bot.', zhDescription: '通过应用机器人，在飞书私信或群聊中使用 UGS。', guide: 'https://open.feishu.cn/document/server-docs/im-v1/message/events/receive' },
+  { id: 'wechat', name: 'WeChat', zhName: '微信', short: 'W', zhShort: '微', color: '#32c96a', mode: 'Two-way chat', zhMode: '双向对话', description: 'Scan a QR code with mobile WeChat to connect an iLink bot and chat via DMs.', zhDescription: '手机微信扫码连接 iLink 机器人，私信即可使用 UGS。', guide: 'https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/messaging/weixin.md' },
+  { id: 'wecom', name: 'WeCom', zhName: '企业微信', short: 'WC', zhShort: '企', color: '#49a5ff', mode: 'Group alerts', zhMode: '群通知', description: 'Send notifications to a target group chat via a WeCom group bot.', zhDescription: '通过企业微信群机器人，将通知发送到指定群聊。', guide: 'https://developer.work.weixin.qq.com/document/path/91770' },
+  { id: 'dingtalk', name: 'DingTalk', zhName: '钉钉', short: 'DT', zhShort: '钉', color: '#3a97ff', mode: 'Group alerts', zhMode: '群通知', description: 'Send notifications to a target group chat via a DingTalk custom bot.', zhDescription: '通过钉钉自定义机器人，将通知发送到指定群聊。', guide: 'https://open.dingtalk.com/document/robots/custom-robot-access' },
 ] as const;
 export const defaultPlatformConfig = (id: MessagePlatformId): MessagePlatformConfig => ({
   id, enabled: false, appId: '', accountId: '', baseUrl: 'https://ilinkai.weixin.qq.com',
@@ -41,7 +41,7 @@ export const getMessagePlatformSnapshot = () => snapshot;
 export const subscribeMessagePlatforms = (fn: () => void) => { subscribers.add(fn); return () => { subscribers.delete(fn); }; };
 function update(patch: Partial<Snapshot>) { snapshot = { ...snapshot, ...patch }; subscribers.forEach((fn) => fn()); }
 export async function platformInvoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (!tauriAvailable()) throw new Error('消息连接需要 UGS 桌面版。');
+  if (!tauriAvailable()) throw new Error('Messaging connections require UGS Desktop.');
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<T>(command, args);
 }

@@ -44,14 +44,14 @@ describe('ImageComparePane', () => {
     // Checkerboard background and exact dimension match badge
     expect(container.querySelector('[data-checkerboard="true"]')).not.toBeNull();
     const dimBadge = container.querySelector('[data-dimension-status="match"]');
-    expect(dimBadge?.textContent).toContain('Gốc 512×512 vs Mới 512×512');
+    expect(dimBadge?.textContent).toContain('Original 512×512 vs New 512×512');
     expect(container.querySelector('[data-dimension-warning="true"]')).toBeNull();
 
     // Default mode: slider
     const sliderTab = container.querySelector<HTMLButtonElement>('[role="tab"][data-compare-mode="slider"]');
     expect(sliderTab?.getAttribute('aria-selected')).toBe('true');
 
-    const sliderRange = container.querySelector<HTMLInputElement>('input[type="range"][aria-label="Tỷ lệ Trước/Sau"]');
+    const sliderRange = container.querySelector<HTMLInputElement>('input[type="range"][aria-label="Before/After split"]');
     expect(sliderRange).not.toBeNull();
     await act(async () => {
       setInputValue(sliderRange!, '25');
@@ -84,7 +84,7 @@ describe('ImageComparePane', () => {
     expect(afterOnion?.style.opacity).toBe('1');
 
     // Opacity slider
-    const opacityRange = container.querySelector<HTMLInputElement>('input[type="range"][aria-label="Độ mờ Onion-Skin"]');
+    const opacityRange = container.querySelector<HTMLInputElement>('input[type="range"][aria-label="Onion-Skin opacity"]');
     await act(async () => {
       setInputValue(opacityRange!, '35');
     });
@@ -119,7 +119,7 @@ describe('ImageComparePane', () => {
     await act(async () => {
       zoom400Btn?.click();
     });
-    expect(container.querySelector('output[aria-label="Tỷ lệ thu phóng"]')?.textContent).toBe('400%');
+    expect(container.querySelector('output[aria-label="Zoom level"]')?.textContent).toBe('400%');
     expect(container.querySelector('[data-pixel-grid="true"]')).not.toBeNull();
 
     // Switch to Side-by-Side and pan one pane -> both images transform identically
@@ -168,9 +168,9 @@ describe('ImageComparePane', () => {
     });
 
     const badge = container.querySelector('[data-dimension-status="mismatch"]');
-    expect(badge?.textContent).toContain('Gốc 512×512 vs Mới 500×512');
+    expect(badge?.textContent).toContain('Original 512×512 vs New 500×512');
     const warning = container.querySelector('[data-dimension-warning="true"]');
-    expect(warning?.textContent).toContain('Cảnh báo lệch kích thước pixel');
+    expect(warning?.textContent).toContain('Pixel dimension mismatch warning');
     expect(warning?.textContent).toContain('-12×+0 px');
   });
 });

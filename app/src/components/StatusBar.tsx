@@ -63,8 +63,8 @@ function hasSnapshotUsage(snapshot: UsageMeterSnapshot): boolean {
 
 function messageTextForUsageEstimate(message: Message): string {
   return message.text
-    .replace(/^⏱ [^\n]*(?:\n|$)/, '')
-    .replace(/^⚙ (?:(?:路由|模型)：)[^\n]*(?:\n|$)/, '')
+    .replace(/^⏱[^\n]*(?:\n|$)/, '')
+    .replace(/^⚙ (?:(?:路由|模型)：|(?:Route|Model):)[^\n]*(?:\n|$)/, '')
     .replace(/<<UGS_TOOL>>[^\n]*(?:\n|$)/g, '')
     .trim();
 }

@@ -11,6 +11,8 @@ import { createPortal } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import { ExternalLink, FileText, Globe2, X } from 'lucide-react';
 import { displayFileRefPath } from './lib/filePath';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 import {
   browserTabLabel,
   previewTabStripIds,
@@ -70,7 +72,9 @@ interface ActiveTabDrag {
   captureElement: HTMLElement | null;
 }
 
-export function FilePreviewTabs({ children }: { children: ReactNode }) {
+export function FilePreviewTabs({ children, locale: localeProp }: { children: ReactNode; locale?: Locale }) {
+  const locale = useLocale(localeProp);
+  const isZh = locale === 'zh-CN';
   const tabs = useFilePreviewTabs((state) => state.tabs);
   const activeId = useFilePreviewTabs((state) => state.activeId);
   const select = useFilePreviewTabs((state) => state.select);
@@ -352,7 +356,7 @@ export function FilePreviewTabs({ children }: { children: ReactNode }) {
   };
 
   return <>
-    <div ref={listRef} className="ugs-preview-tabs" role="tablist" aria-label="会话与文件预览"
+    <div ref={listRef} className="ugs-preview-tabs" role="tablist" aria-label={isZh ? '会话与文件预览' : 'Session and file previews'}
       data-tauri-drag-region="false"
       data-file-preview-ignore-outside-pointer="true"
       onDoubleClick={(event) => event.stopPropagation()}
@@ -366,7 +370,7 @@ export function FilePreviewTabs({ children }: { children: ReactNode }) {
         items[index]?.focus();
         items[index]?.click();
       }}>
-      <div className="ugs-preview-chat-tab" role="tab" aria-label="会话信息流" aria-selected={!activeId}
+      <div className="ugs-preview-chat-tab" role="tab" aria-label={isZh ? '会话信息流' : 'Session messages'} aria-selected={!activeId}
         tabIndex={activeId ? -1 : 0}
         onClickCapture={(event) => {
           if (activeId) { event.stopPropagation(); select(null); }
@@ -407,16 +411,16 @@ export function FilePreviewTabs({ children }: { children: ReactNode }) {
               <FileText size={13} aria-hidden="true" /><span>{fileTab.ref.basename}</span>
             </button>
             {desktop && (
-              <button type="button" className="ugs-preview-tab-detach" aria-label={`在独立窗口打开：${fileTab.ref.basename}`}
-                title="在独立窗口打开" onClick={() => { void detachFileTab(fileTab, false); }}>
+              <button type="button" className="ugs-preview-tab-detach" aria-label={isZh ? `在独立窗口打开：${fileTab.ref.basename}` : `Open in separate window: ${fileTab.ref.basename}`}
+                title={isZh ? '在独立窗口打开' : 'Open in separate window'} onClick={() => { void detachFileTab(fileTab, false); }}>
                 <ExternalLink size={11} />
               </button>
             )}
-            <button type="button" className="ugs-preview-tab-close" aria-label={`关闭预览：${fileTab.ref.basename}`}
-              title="关闭预览" onClick={() => close(fileTab.id)}><X size={12} /></button>
+            <button type="button" className="ugs-preview-tab-close" aria-label={isZh ? `关闭预览：${fileTab.ref.basename}` : `Close preview: ${fileTab.ref.basename}`}
+              title={isZh ? '关闭预览' : 'Close preview'} onClick={() => close(fileTab.id)}><X size={12} /></button>
           </div>;
         }
-        const label = browserTabLabel(browserTab!);
+        const label = browserTabLabel(browserTab!, locale);
         return <div key={browserTab!.id} className="ugs-preview-file-tab" data-active={activeId === browserTab!.id}
           data-dragging={dragging || undefined} data-drop-target={dropTarget || undefined}>
           <button type="button" role="tab" aria-label={label} aria-selected={activeId === browserTab!.id}
@@ -433,13 +437,13 @@ export function FilePreviewTabs({ children }: { children: ReactNode }) {
             <Globe2 size={13} aria-hidden="true" /><span>{label}</span>
           </button>
           {desktop && (
-            <button type="button" className="ugs-preview-tab-detach" aria-label={`在独立窗口打开：${label}`}
-              title="在独立窗口打开" onClick={() => { void detachBrowserTab(browserTab!, false); }}>
+            <button type="button" className="ugs-preview-tab-detach" aria-label={isZh ? `在独立窗口打开：${label}` : `Open in separate window: ${label}`}
+              title={isZh ? '在独立窗口打开' : 'Open in separate window'} onClick={() => { void detachBrowserTab(browserTab!, false); }}>
               <ExternalLink size={11} />
             </button>
           )}
-          <button type="button" className="ugs-preview-tab-close" aria-label={`关闭预览：${label}`}
-            title="关闭预览" onClick={() => closeBrowser(browserTab!.id)}><X size={12} /></button>
+          <button type="button" className="ugs-preview-tab-close" aria-label={isZh ? `关闭预览：${label}` : `Close preview: ${label}`}
+            title={isZh ? '关闭预览' : 'Close preview'} onClick={() => closeBrowser(browserTab!.id)}><X size={12} /></button>
         </div>;
       })}
     </div>
@@ -454,12 +458,12 @@ export function FilePreviewTabs({ children }: { children: ReactNode }) {
         <span className="ugs-preview-tab-drag-label">{dragVisual.label}</span>
         <span className="ugs-preview-tab-drag-hint">
           {dragVisual.dockingTarget
-            ? '松开以停靠到目标窗口'
+            ? (isZh ? '松开以停靠到目标窗口' : 'Release to dock into target window')
             : dragVisual.willDetach
-              ? '松开以在独立窗口打开'
+              ? (isZh ? '松开以在独立窗口打开' : 'Release to open in separate window')
               : desktop
-                ? '左右拖动排序，向下或向窗口外拖动弹出'
-                : '松开以调整顺序'}
+                ? (isZh ? '左右拖动排序，向下或向窗口外拖动弹出' : 'Drag horizontally to reorder, or drag out to detach')
+                : (isZh ? '松开以调整顺序' : 'Release to reorder')}
         </span>
       </div>,
       document.body,
@@ -467,7 +471,8 @@ export function FilePreviewTabs({ children }: { children: ReactNode }) {
   </>;
 }
 
-export function MainFilePreview() {
+export function MainFilePreview({ locale: localeProp }: { locale?: Locale } = {}) {
+  const isZh = useLocale(localeProp) === 'zh-CN';
   const tabs = useFilePreviewTabs((state) => state.tabs);
   const activeId = useFilePreviewTabs((state) => state.activeId);
   const close = useFilePreviewTabs((state) => state.close);
@@ -476,17 +481,17 @@ export function MainFilePreview() {
   const { width: chatWidth, resize: setChatWidth } = usePreviewChatWidth();
   const active = tabs.find((tab) => tab.id === activeId);
   if (!tabs.length) return null;
-  return <div className="ugs-main-file-preview" hidden={!active} role="tabpanel" aria-label={`文件预览：${active?.ref.basename ?? ''}`}>
+  return <div className="ugs-main-file-preview" hidden={!active} role="tabpanel" aria-label={isZh ? `文件预览：${active?.ref.basename ?? ''}` : `File preview: ${active?.ref.basename ?? ''}`}>
     {tabs.map((tab) => <MainFilePreviewContent key={tab.id}
       tab={tab} active={tab.id === activeId} chatOpen={chatOpen} chatWidth={chatWidth} onResizeChat={setChatWidth}
-      onOpenChat={() => setChatOpen(true)} onCloseChat={() => setChatOpen(false)} onClose={() => close(tab.id)} />)}
+      onOpenChat={() => setChatOpen(true)} onCloseChat={() => setChatOpen(false)} onClose={() => close(tab.id)} isZh={isZh} />)}
   </div>;
 }
 
-function MainFilePreviewContent({ tab, active, chatOpen, chatWidth, onResizeChat, onOpenChat, onCloseChat, onClose }: {
+function MainFilePreviewContent({ tab, active, chatOpen, chatWidth, onResizeChat, onOpenChat, onCloseChat, onClose, isZh }: {
   tab: FilePreviewTab; active: boolean; chatOpen: boolean;
   chatWidth: number | null; onResizeChat: (width: number) => void;
-  onOpenChat: () => void; onCloseChat: () => void; onClose: () => void;
+  onOpenChat: () => void; onCloseChat: () => void; onClose: () => void; isZh: boolean;
 }) {
   const [chatStarted, setChatStarted] = useState(false);
   useEffect(() => {
@@ -499,13 +504,13 @@ function MainFilePreviewContent({ tab, active, chatOpen, chatWidth, onResizeChat
     {(chatStarted || (active && chatOpen)) && <section className="ugs-preview-chat" hidden={!chatOpen}
       data-resized={chatWidth !== null}
       style={chatWidth === null ? undefined : { '--ugs-preview-chat-width': `${Math.max(0, chatWidth)}px` } as CSSProperties}
-      aria-label={`文件随手聊：${tab.ref.basename}`}>
+      aria-label={isZh ? `文件随手聊：${tab.ref.basename}` : `File Quick Chat: ${tab.ref.basename}`}>
       <PreviewChatResizeHandle onResize={onResizeChat} />
       <div className="ugs-preview-chat-heading">
-        <span className="ugs-preview-chat-mark" aria-hidden="true">✦</span><span>随手聊</span>
-        <button type="button" aria-label="关闭文件随手聊" title="关闭随手聊" onClick={onCloseChat}><X size={15} /></button>
+        <span className="ugs-preview-chat-mark" aria-hidden="true">✦</span><span>{isZh ? '随手聊' : 'Quick Chat'}</span>
+        <button type="button" aria-label={isZh ? '关闭文件随手聊' : 'Close file Quick Chat'} title={isZh ? '关闭随手聊' : 'Close Quick Chat'} onClick={onCloseChat}><X size={15} /></button>
       </div>
-      <TemporaryChatFrame source={fileSource(tab.ref, tab.cwd)} title={`文件随手聊：${tab.ref.basename}`} fileTab />
+      <TemporaryChatFrame source={fileSource(tab.ref, tab.cwd)} title={isZh ? `文件随手聊：${tab.ref.basename}` : `File Quick Chat: ${tab.ref.basename}`} fileTab />
     </section>}
   </div>;
 }

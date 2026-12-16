@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { loadSkillLearningConfig, normalizeSkillLearningConfig, onSkillLearningConfigChanged, saveSkillLearningConfig } from '@/lib/skillLearningConfig';
 import { createSkillHost, readPersistedSkillSourceSession, type SkillControlHost } from '@/lib/skills';
 import { tauriAvailable } from '@/lib/tauri';
@@ -89,7 +89,7 @@ export default function SkillLearningPanel(props: SkillLearningPanelProps) {
 
 interface RemoteBinding { readonly client: RunnerClient; readonly projectId: string; readonly serverUrl: string }
 
-function RemoteSkillLearningPanel({ scope, locale = 'zh-CN', workspaceId, workspacePath }: SkillLearningPanelProps) {
+function RemoteSkillLearningPanel({ scope, locale = DEFAULT_LOCALE, workspaceId, workspacePath }: SkillLearningPanelProps) {
   const zh = locale === 'zh-CN';
   const [binding, setBinding] = useState<RemoteBinding>();
   const bindingRef = useRef(binding);
@@ -293,7 +293,7 @@ function RemoteSkillSourceControls({ workspaceId, binding, config, locale, savin
   </div>;
 }
 
-function LocalSkillLearningPanel({ scope, locale = 'zh-CN', workspaceId, initialWorkspaceLearning, onWorkspaceLearningChange }: SkillLearningPanelProps) {
+function LocalSkillLearningPanel({ scope, locale = DEFAULT_LOCALE, workspaceId, initialWorkspaceLearning, onWorkspaceLearningChange }: SkillLearningPanelProps) {
   const zh = locale === 'zh-CN';
   const id = scope === 'workspace' ? workspaceId : undefined;
   const activeWorkspaceId = useStore((s) => s.activeWorkspaceId);

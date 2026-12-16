@@ -1,4 +1,4 @@
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import type { MemoryReviewChatState } from '@/lib/memoryReviewEvents';
 import ReviewStrip from './ReviewStrip';
 import './SkillLearningCard.css';
@@ -29,7 +29,7 @@ const gateDetails: Record<string, [string, string]> = {
   foreground_cancelled: ['前台任务已取消；未启动后台复盘。', 'Foreground cancelled; background review not started.'],
   foreground_failed: ['前台任务未成功完成；未启动后台复盘。', 'Foreground did not complete successfully; background review not started.'],
 };
-export default function MemoryReviewCard({ state, locale = 'zh-CN', onOpenSettings }: MemoryReviewCardProps) {
+export default function MemoryReviewCard({ state, locale = DEFAULT_LOCALE, onOpenSettings }: MemoryReviewCardProps) {
   // Only confirmed saves belong in chat; pending/failed jobs stay in settings diagnostics.
   if (state.phase !== 'applied' || state.appliedOps <= 0 || state.error || state.recordingError) return null;
   const zh = locale === 'zh-CN';

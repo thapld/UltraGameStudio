@@ -6,6 +6,8 @@ import {
   openLocalPath,
   readModelAssetDataUrl,
 } from '@/lib/tauri';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 import { canPreviewModelUrl, modelExtension } from './lib/modelLink';
 
 type ThreeModule = typeof import('three');
@@ -31,12 +33,15 @@ export default function ModelViewer({
   label,
   cwd,
   defaultAnimations,
+  locale: localeProp,
 }: {
   src: string;
   label?: string;
   cwd?: string;
   defaultAnimations?: string[];
+  locale?: Locale;
 }) {
+  const isZh = useLocale(localeProp) === 'zh-CN';
   const viewportRef = useRef<HTMLSpanElement | null>(null);
   const resetViewRef = useRef<() => void>(() => {});
   const animationMixerRef = useRef<AnimationMixer | null>(null);
@@ -65,7 +70,7 @@ export default function ModelViewer({
   );
   const [canPlayAnimations, setCanPlayAnimations] = useState(false);
   const [animationMessage, setAnimationMessage] = useState('');
-  const title = label?.trim() || '3D 模型';
+  const title = label?.trim() || (isZh ? '3D 模型' : '3D Model');
 
   useEffect(() => {
     setStatus(previewable ? 'loading' : 'unsupported');
@@ -193,10 +198,11 @@ export default function ModelViewer({
           },
           previewSrc,
           src,
+          isZh,
         );
         if (disposed || !scene || !controls) return;
         scene.add(object.object);
-        const clipAnimationOptions = object.animations.map(animationOption);
+        const clipAnimationOptions = object.animations.map((clip, index) => animationOption(clip, index, isZh));
         const hasSkeleton = hasSkinnedMesh(object.object);
         const playableAnimations = hasSkeleton && clipAnimationOptions.length > 0;
         const animationOptions = playableAnimations
@@ -216,6 +222,7 @@ export default function ModelViewer({
             hasAnimations: object.animations.length > 0,
             expectsAnimation: defaultAnimationOptions.length > 0 ||
               clipAnimationOptions.length > 0,
+            isZh,
           }),
         );
         if (playableAnimations) {
@@ -249,7 +256,7 @@ export default function ModelViewer({
       } catch (err) {
         if (disposed) return;
         setStatus('error');
-        setError(modelPreviewErrorMessage(err));
+        setError(modelPreviewErrorMessage(err, isZh));
       }
     };
 
@@ -273,7 +280,7 @@ export default function ModelViewer({
       if (scene) disposeObject(scene);
       resetViewRef.current = () => {};
     };
-  }, [cwd, defaultAnimationOptions, previewable, src]);
+  }, [cwd, defaultAnimationOptions, isZh, previewable, src]);
 
   const openAsset = (event: MouseEvent<HTMLAnchorElement>) => {
     if (/^data:/i.test(src)) return;
@@ -296,11 +303,11 @@ export default function ModelViewer({
 
   const statusText =
     status === 'loading'
-      ? '正在加载模型…'
+      ? (isZh ? '正在加载模型…' : 'Loading model…')
       : status === 'unsupported'
-        ? '当前格式暂不支持内嵌预览，可打开或下载模型。'
+        ? (isZh ? '当前格式暂不支持内嵌预览，可打开或下载模型。' : 'Inline preview is not supported for this format. Open or download the model instead.')
         : status === 'error'
-          ? `模型预览失败：${error || '无法加载模型'}`
+          ? (isZh ? `模型预览失败：${error || '无法加载模型'}` : `Model preview failed: ${error || 'Unable to load model'}`)
           : '';
 
   return (
@@ -315,8 +322,8 @@ export default function ModelViewer({
             type="button"
             onClick={() => resetViewRef.current()}
             disabled={status !== 'ready'}
-            title="重置视角"
-            aria-label="重置视角"
+            title={isZh ? '重置视角' : 'Reset view'}
+            aria-label={isZh ? '重置视角' : 'Reset view'}
             className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-panel-2 text-fg-dim transition-colors hover:border-accent hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw size={13} />
@@ -324,7 +331,7 @@ export default function ModelViewer({
           {animations.length > 0 ? (
             <span
               className="flex max-w-56 min-w-0 items-center gap-1 overflow-x-auto"
-              aria-label="模型动画"
+              aria-label={isZh ? '模型动画' : 'Model animations'}
             >
               {animations.map((animation) => {
                 const selected = selectedAnimationId === animation.id;
@@ -336,10 +343,10 @@ export default function ModelViewer({
                     disabled={status !== 'ready' || !canPlayAnimations}
                     title={
                       canPlayAnimations
-                        ? `播放动画 ${animation.label}`
-                        : '模型未包含可播放的骨骼动画'
+                        ? (isZh ? `播放动画 ${animation.label}` : `Play animation ${animation.label}`)
+                        : (isZh ? '模型未包含可播放的骨骼动画' : 'Model has no playable skeletal animations')
                     }
-                    aria-label={`播放动画 ${animation.label}`}
+                    aria-label={isZh ? `播放动画 ${animation.label}` : `Play animation ${animation.label}`}
                     aria-pressed={selected}
                     className={
                       'flex h-7 min-w-0 shrink-0 items-center gap-1 rounded-md border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-45 ' +
@@ -359,8 +366,8 @@ export default function ModelViewer({
             href={src}
             download={!/^https?:/i.test(src) ? 'model.glb' : undefined}
             onClick={openAsset}
-            title="打开或下载"
-            aria-label="打开或下载"
+            title={isZh ? '打开或下载' : 'Open or download'}
+            aria-label={isZh ? '打开或下载' : 'Open or download'}
             className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-panel-2 text-fg-dim transition-colors hover:border-accent hover:text-fg"
           >
             <ExternalLink size={13} />
@@ -371,7 +378,7 @@ export default function ModelViewer({
         <span
           ref={viewportRef}
           role="img"
-          aria-label="3D 模型视口"
+          aria-label={isZh ? '3D 模型视口' : '3D model viewport'}
           className="ai-model-viewer__viewport"
         />
         {statusText ? (
@@ -400,10 +407,12 @@ async function resolveModelPreviewSrc(src: string, cwd?: string): Promise<string
   }
 }
 
-function modelPreviewErrorMessage(err: unknown): string {
+function modelPreviewErrorMessage(err: unknown, isZh = false): string {
   const message = err instanceof Error ? err.message : String(err);
   if (message === 'Failed to fetch') {
-    return '远程模型资源被浏览器/WebView 拦截，或链接已过期。可点右上角打开或下载。';
+    return isZh
+      ? '远程模型资源被浏览器/WebView 拦截，或链接已过期。可点右上角打开或下载。'
+      : 'Remote model resource was blocked by browser/WebView or the link expired. Use Open or Download in the top right.';
   }
   return message;
 }
@@ -420,27 +429,28 @@ async function loadModel(
   },
   src: string,
   extensionSrc = src,
+  isZh = false,
 ): Promise<LoadedModel> {
   const previewExt = modelExtension(src);
   const ext = previewExt === 'zip' || previewExt === 'usdz'
     ? previewExt
     : modelExtension(extensionSrc);
   if (ext === 'glb' || ext === 'gltf') {
-    const gltf = await loadFromLoader<GLTF>(new modules.gltf.GLTFLoader(), src);
+    const gltf = await loadFromLoader<GLTF>(new modules.gltf.GLTFLoader(), src, isZh);
     return { object: gltf.scene, animations: gltf.animations ?? [] };
   }
   if (ext === 'obj') {
     return {
-      object: await loadFromLoader<Object3D>(new modules.obj.OBJLoader(), src),
+      object: await loadFromLoader<Object3D>(new modules.obj.OBJLoader(), src, isZh),
       animations: [],
     };
   }
   if (ext === 'fbx') {
-    const object = await loadFromLoader<Object3D>(new modules.fbx.FBXLoader(), src);
+    const object = await loadFromLoader<Object3D>(new modules.fbx.FBXLoader(), src, isZh);
     return { object, animations: object.animations ?? [] };
   }
   if (ext === 'bvh') {
-    const result = await loadFromLoader<BVHLoadResult>(new modules.bvh.BVHLoader(), src);
+    const result = await loadFromLoader<BVHLoadResult>(new modules.bvh.BVHLoader(), src, isZh);
     const rootBone = result.skeleton.bones[0];
     const container = new THREE.Group();
     if (rootBone) container.add(rootBone);
@@ -454,6 +464,7 @@ async function loadModel(
     const geometry = await loadFromLoader<BufferGeometry>(
       new modules.stl.STLLoader(),
       src,
+      isZh,
     );
     return {
       object: new THREE.Mesh(
@@ -471,6 +482,7 @@ async function loadModel(
     const geometry = await loadFromLoader<BufferGeometry>(
       new modules.ply.PLYLoader(),
       src,
+      isZh,
     );
     geometry.computeVertexNormals();
     return {
@@ -485,15 +497,15 @@ async function loadModel(
       animations: [],
     };
   }
-  throw new Error(`${ext.toUpperCase()} 暂不支持内嵌预览`);
+  throw new Error(isZh ? `${ext.toUpperCase()} 暂不支持内嵌预览` : `${ext.toUpperCase()} inline preview is not supported`);
 }
 
 function animationClipId(index: number): string {
   return `clip:${index}`;
 }
 
-function animationOption(clip: AnimationClip, index: number): AnimationOption {
-  const label = clip.name?.trim() || `动画 ${index + 1}`;
+function animationOption(clip: AnimationClip, index: number, isZh = false): AnimationOption {
+  const label = clip.name?.trim() || (isZh ? `动画 ${index + 1}` : `Animation ${index + 1}`);
   return { id: animationClipId(index), label, source: 'clip' };
 }
 
@@ -528,10 +540,11 @@ function loadFromLoader<T>(
     ) => void;
   },
   url: string,
+  isZh = false,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     loader.load(url, resolve, undefined, (event) => {
-      reject(event instanceof Error ? event : new Error('模型资源加载失败'));
+      reject(event instanceof Error ? event : new Error(isZh ? '模型资源加载失败' : 'Failed to load model asset'));
     });
   });
 }
@@ -552,18 +565,28 @@ function animationReadinessMessage({
   hasSkeleton,
   hasAnimations,
   expectsAnimation,
+  isZh = false,
 }: {
   hasSkeleton: boolean;
   hasAnimations: boolean;
   expectsAnimation: boolean;
+  isZh?: boolean;
 }): string {
   if (hasSkeleton && hasAnimations) return '';
   if (!expectsAnimation) return '';
   if (!hasSkeleton && !hasAnimations) {
-    return '模型未包含真实骨骼/动画，需要先生成动画版模型。';
+    return isZh
+      ? '模型未包含真实骨骼/动画，需要先生成动画版模型。'
+      : 'Model has no skeleton or animations; generate a rigged/animated model first.';
   }
-  if (!hasSkeleton) return '模型有动画片段，但未检测到骨骼蒙皮，暂不播放。';
-  return '模型已绑定骨骼，但缺少可播放动画片段。';
+  if (!hasSkeleton) {
+    return isZh
+      ? '模型有动画片段，但未检测到骨骼蒙皮，暂不播放。'
+      : 'Model contains animation clips without skeletal skinning; playback disabled.';
+  }
+  return isZh
+    ? '模型已绑定骨骼，但缺少可播放动画片段。'
+    : 'Model has a skeleton, but no playable animation clips were found.';
 }
 
 function frameObject(

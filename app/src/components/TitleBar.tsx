@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Layers, Minus, Square, Copy, X } from 'lucide-react';
 import { tauriAvailable } from '@/lib/tauri';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import SidebarToggleButton from './SidebarToggleButton';
 import ModelRankings from './ModelRankings';
 import AgentUsage from './AgentUsage';
@@ -16,7 +16,7 @@ const TitleBarEndTarget = createContext<HTMLElement | null>(null);
 const TitleBarActionsTarget = createContext<((target: HTMLDivElement | null) => void) | null>(null);
 
 /** Keep the existing chat header and its interactions in one window chrome row. */
-export function TitleBarLayout({ children, sidebarOpen, onToggleSidebar, locale, projectRun }: {
+export function TitleBarLayout({ children, sidebarOpen, onToggleSidebar, locale = DEFAULT_LOCALE, projectRun }: {
   children: ReactNode;
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
@@ -31,6 +31,7 @@ export function TitleBarLayout({ children, sidebarOpen, onToggleSidebar, locale,
   const [focused, setFocused] = useState(true);
   const [error, setError] = useState('');
   const barRef = useRef<HTMLDivElement>(null);
+  const isZh = locale === 'zh-CN';
   const desktop = tauriAvailable();
   const nativeMac = desktop && /Mac/i.test(navigator.platform);
 
@@ -38,9 +39,9 @@ export function TitleBarLayout({ children, sidebarOpen, onToggleSidebar, locale,
     setError('');
     void action().catch((reason: unknown) => {
       console.error('Window action failed', reason);
-      setError('窗口操作失败，请重试');
+      setError(isZh ? '窗口操作失败，请重试' : 'Window action failed, please try again');
     });
-  }, []);
+  }, [isZh]);
 
   useEffect(() => {
     if (!desktop || nativeMac) return;
@@ -109,14 +110,14 @@ export function TitleBarLayout({ children, sidebarOpen, onToggleSidebar, locale,
             ? createPortal(<><ProviderUsage locale={locale} /><AgentUsage locale={locale} /><ModelRankings locale={locale} /></>, actionsTarget)
             : <><ProviderUsage locale={locale} /><AgentUsage locale={locale} /><ModelRankings locale={locale} /></>}
           {desktop && !nativeMac && (
-            <div className="ugs-titlebar-controls" aria-label="窗口控制">
-              <button type="button" aria-label="最小化" title="最小化" onClick={() => run(() => getCurrentWindow().minimize())}>
+            <div className="ugs-titlebar-controls" aria-label={isZh ? '窗口控制' : 'Window controls'}>
+              <button type="button" aria-label={isZh ? '最小化' : 'Minimize'} title={isZh ? '最小化' : 'Minimize'} onClick={() => run(() => getCurrentWindow().minimize())}>
                 <Minus size={14} strokeWidth={1.5} />
               </button>
-              <button type="button" aria-label={maximized ? '还原窗口' : '最大化'} title={maximized ? '还原窗口' : '最大化'} onClick={() => run(() => getCurrentWindow().toggleMaximize())}>
+              <button type="button" aria-label={maximized ? (isZh ? '还原窗口' : 'Restore window') : (isZh ? '最大化' : 'Maximize')} title={maximized ? (isZh ? '还原窗口' : 'Restore window') : (isZh ? '最大化' : 'Maximize')} onClick={() => run(() => getCurrentWindow().toggleMaximize())}>
                 {maximized ? <Copy size={12} strokeWidth={1.5} /> : <Square size={12} strokeWidth={1.5} />}
               </button>
-              <button type="button" className="ugs-titlebar-close" aria-label="关闭窗口" title="关闭窗口" onClick={() => run(() => getCurrentWindow().close())}>
+              <button type="button" className="ugs-titlebar-close" aria-label={isZh ? '关闭窗口' : 'Close window'} title={isZh ? '关闭窗口' : 'Close window'} onClick={() => run(() => getCurrentWindow().close())}>
                 <X size={16} strokeWidth={1.5} />
               </button>
             </div>

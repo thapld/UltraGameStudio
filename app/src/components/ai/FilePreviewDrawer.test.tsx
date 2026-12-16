@@ -104,9 +104,9 @@ describe('FilePreviewDrawer', () => {
     const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
     await act(async () => image.dispatchEvent(wheel));
     expect(wheel.defaultPrevented).toBe(true);
-    expect(container.querySelector('output[aria-label="预览缩放比例"]')?.textContent).toBe('122%');
+    expect(container.querySelector('output[aria-label="Preview zoom level"]')?.textContent).toBe('122%');
     await act(async () => image.click());
-    expect(container.querySelector('[role="dialog"][aria-label="图片查看"]')).not.toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="Image viewer"]')).not.toBeNull();
     expect(vi.mocked(previewLocalFile)).toHaveBeenCalledTimes(1);
     const viewport = container.querySelector<HTMLDivElement>('.ai-image-preview-viewport')!;
     viewport.setPointerCapture = vi.fn();
@@ -117,11 +117,11 @@ describe('FilePreviewDrawer', () => {
       Object.defineProperty(event, 'pointerId', { value: 1 });
       await act(async () => viewport.dispatchEvent(event));
     }
-    expect(container.querySelector('[role="dialog"][aria-label="图片查看"]')).toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="Image viewer"]')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => image.click());
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    expect(container.querySelector('[role="dialog"][aria-label="图片查看"]')).toBeNull();
+    expect(container.querySelector('[role="dialog"][aria-label="Image viewer"]')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -140,7 +140,7 @@ describe('FilePreviewDrawer', () => {
     const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
     await act(async () => scroll.dispatchEvent(wheel));
     expect(wheel.defaultPrevented).toBe(true);
-    expect(container.querySelector('output[aria-label="预览缩放比例"]')?.textContent).toBe('122%');
+    expect(container.querySelector('output[aria-label="Preview zoom level"]')?.textContent).toBe('122%');
   });
 
   it('keeps system open and reveal available when an RDC preview fails', async () => {
@@ -152,9 +152,9 @@ describe('FilePreviewDrawer', () => {
         cwd: 'E:\\Game', onClose: vi.fn(),
       }));
     });
-    expect(container.textContent).toContain('无法预览');
-    const open = container.querySelector<HTMLButtonElement>('[aria-label="用系统默认程序打开"]');
-    const reveal = container.querySelector<HTMLButtonElement>('[aria-label="在文件夹中显示"]');
+    expect(container.textContent).toContain('Unable to preview');
+    const open = container.querySelector<HTMLButtonElement>('[aria-label="Open with default app"]');
+    const reveal = container.querySelector<HTMLButtonElement>('[aria-label="Reveal in folder"]');
     expect(open).not.toBeNull();
     expect(reveal).not.toBeNull();
     await act(async () => { open!.click(); reveal!.click(); });
@@ -169,7 +169,7 @@ describe('FilePreviewDrawer', () => {
         onClose: vi.fn(),
       }));
     });
-    expect(container.querySelector('[aria-label="用系统默认程序打开"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Open with default app"]')).toBeNull();
     vi.mocked(previewLocalFile).mockRejectedValue(new Error('无法读取'));
     await act(async () => {
       root.render(createElement(FilePreviewDrawer, {
@@ -177,7 +177,7 @@ describe('FilePreviewDrawer', () => {
         canOpenExternally: false, onClose: vi.fn(),
       }));
     });
-    expect(container.querySelector('[aria-label="用系统默认程序打开"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Open with default app"]')).toBeNull();
   });
 
   it('does not mount a full-screen backdrop that blocks the rest of the app', async () => {
@@ -217,11 +217,11 @@ describe('FilePreviewDrawer', () => {
     expect(overlay?.classList.contains('fixed')).toBe(false);
     expect(aside?.style.width).not.toBe('');
     expect(aside?.style.maxWidth).toBe('100%');
-    expect(scope.querySelector('button[aria-label="在主区域预览"]')).toBeNull();
-    expect(scope.querySelectorAll('button[aria-label="占满区域"]')).toHaveLength(1);
+    expect(scope.querySelector('button[aria-label="Preview in main area"]')).toBeNull();
+    expect(scope.querySelectorAll('button[aria-label="Fill pane"]')).toHaveLength(1);
 
     await act(async () => {
-      scope.querySelector<HTMLButtonElement>('button[aria-label="占满区域"]')?.click();
+      scope.querySelector<HTMLButtonElement>('button[aria-label="Fill pane"]')?.click();
     });
     expect(aside?.classList.contains('left-0')).toBe(true);
     expect(aside?.style.width).toBe('');
@@ -229,7 +229,7 @@ describe('FilePreviewDrawer', () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
-    expect(scope.querySelector('button[aria-label="占满区域"]')).not.toBeNull();
+    expect(scope.querySelector('button[aria-label="Fill pane"]')).not.toBeNull();
     expect(aside?.style.width).not.toBe('');
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -262,9 +262,9 @@ describe('FilePreviewDrawer', () => {
         container.querySelector<HTMLButtonElement>('button')?.click();
       });
       expect(container.querySelector('[data-surface]')?.getAttribute('data-surface')).toBe('scheduled-tasks');
-      expect(scope.querySelector('button[aria-label="占满区域"]')).toBeNull();
+      expect(scope.querySelector('button[aria-label="Fill pane"]')).toBeNull();
 
-      const openMainButton = scope.querySelector<HTMLButtonElement>('button[aria-label="在主区域预览"]');
+      const openMainButton = scope.querySelector<HTMLButtonElement>('button[aria-label="Preview in main area"]');
       expect(openMainButton).not.toBeNull();
 
       await act(async () => {
@@ -311,17 +311,17 @@ describe('FilePreviewDrawer', () => {
     expect(aside?.style.width).not.toBe('');
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="占满窗口"]')?.click();
+      container.querySelector<HTMLButtonElement>('button[aria-label="Fill window"]')?.click();
     });
 
-    expect(container.querySelector('button[aria-label="还原预览宽度"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Restore preview width"]')).not.toBeNull();
     expect(aside?.style.width).toBe('');
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="还原预览宽度"]')?.click();
+      container.querySelector<HTMLButtonElement>('button[aria-label="Restore preview width"]')?.click();
     });
 
-    expect(container.querySelector('button[aria-label="占满窗口"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Fill window"]')).not.toBeNull();
     expect(aside?.style.width).not.toBe('');
   });
 
@@ -393,8 +393,8 @@ describe('FilePreviewDrawer', () => {
 
     expect(container.querySelector('.fixed.inset-0')).toBeNull();
     expect(container.querySelector('aside')).toBeNull();
-    expect(container.querySelector('[aria-label="占满窗口"]')).toBeNull();
-    expect(container.querySelector('[aria-label="拖动调整预览宽度"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Fill window"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Drag to resize preview width"]')).toBeNull();
     expect(container.textContent).toContain('团队详情');
   });
 
@@ -508,10 +508,10 @@ describe('FilePreviewDrawer', () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
       for (const [selector, expectedLabel] of [
-        ['button[aria-label="打开生成物：result.svg"] span span', second.basename],
+        ['button[aria-label="Open artifact: result.svg"] span span', second.basename],
         ['.ai-file-chip__label', first.basename],
         ['.ai-file-chip-thumb', second.basename],
-        ['button[title="在右侧预览"]', 'Remote image'],
+        ['button[title="Preview on the right"]', 'Remote image'],
         ['[data-ugs-edited-files] button[title="source.ts"] span', 'source.ts'],
       ]) {
         const target = container.querySelector<HTMLElement>(selector);
@@ -646,7 +646,7 @@ describe('FilePreviewDrawer', () => {
       }));
     });
     expect(container.querySelector('[role="status"]')?.textContent)
-      .toContain('差异读取失败：P4 工作区映射检查失败');
+      .toContain('Failed to load diff: P4 工作区映射检查失败');
   });
 
   it('renders VCS diff marks for text previews', async () => {
@@ -704,7 +704,7 @@ describe('FilePreviewDrawer', () => {
       container.querySelector('[data-vcs-kind="replacedDeleted"]'),
     ).not.toBeNull();
     expect(container.querySelector('.ai-file-preview-diff__minimap')).not.toBeNull();
-    expect(container.textContent).toContain('相对版本库 · +1 / -1');
+    expect(container.textContent).toContain('vs VCS · +1 / -1');
   });
 
   it('opens a right-side secondary preview in main mode and jumps to the target code lines', async () => {
@@ -854,7 +854,7 @@ describe('FilePreviewDrawer', () => {
     const aside = container.querySelector<HTMLElement>('aside');
     expect(aside).not.toBeNull();
     expect(aside?.textContent).toContain('slides.pptx');
-    expect(aside?.textContent).toContain('12 页');
+    expect(aside?.textContent).toContain('12 pages');
   });
 
   it('renders ImageComparePane when compareBeforePath is provided and allows switching back to single image view', async () => {
@@ -906,7 +906,7 @@ describe('FilePreviewDrawer', () => {
     const comparePane = container.querySelector('[data-image-compare-pane="true"]');
     expect(comparePane).not.toBeNull();
     expect(comparePane?.querySelector('[data-dimension-status="match"]')?.textContent).toContain(
-      'Gốc 512×512 vs Mới 512×512',
+      'Original 512×512 vs New 512×512',
     );
     const images = Array.from(comparePane?.querySelectorAll<HTMLImageElement>('img') ?? []);
     expect(images.map((img) => img.getAttribute('src'))).toEqual([
@@ -916,7 +916,7 @@ describe('FilePreviewDrawer', () => {
 
     // Toggle to single image view
     const toggleBtn = container.querySelector<HTMLButtonElement>('[data-preview-compare-toggle="true"]');
-    expect(toggleBtn?.textContent).toContain('单图视图');
+    expect(toggleBtn?.textContent).toContain('Single View');
     await act(async () => {
       toggleBtn?.click();
     });
@@ -965,7 +965,7 @@ describe('FilePreviewDrawer', () => {
     const comparePane = container.querySelector('[data-image-compare-pane="true"]');
     expect(comparePane).not.toBeNull();
     expect(comparePane?.querySelector('[data-dimension-status="mismatch"]')?.textContent).toContain(
-      'Gốc 1200×630 vs Mới 1024×630',
+      'Original 1200×630 vs New 1024×630',
     );
     expect(comparePane?.querySelector('[data-dimension-warning="true"]')?.textContent).toContain(
       '-176×+0 px',

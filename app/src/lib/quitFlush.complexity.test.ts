@@ -71,7 +71,7 @@ it('tray quit saves a valid large workflow without counting its original history
   const saved = JSON.parse(localStorage.getItem(storageKey(id))!);
   expect(saved.messages.slice(0, messages.length)).toEqual(messages);
   expect(saved.messages.slice(messages.length)).toEqual([
-    expect.objectContaining({ role: 'assistant', text: expect.stringContaining('运行已中止（退出前保存）') }),
+    expect.objectContaining({ role: 'assistant', text: expect.stringContaining('Run aborted (Saved before exit)') }),
   ]);
   expect(saved.workflow.meta.run.status).toBe('interrupted');
   __resetHistorySessionCacheForTests();

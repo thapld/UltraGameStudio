@@ -242,15 +242,12 @@ function runningProgressLabel(
   locale: Locale,
   percent: number | null | undefined,
 ): string {
+  const isZh = locale === 'zh-CN';
   const clamped = clampPercent(percent);
   if (clamped == null) {
-    return locale === 'en-US'
-      ? 'Running, progress unknown'
-      : '正在运行，进度未知';
+    return isZh ? '正在运行，进度未知' : 'Running, progress unknown';
   }
-  return locale === 'en-US'
-    ? `Running, progress ${clamped}%`
-    : `正在运行，进度 ${clamped}%`;
+  return isZh ? `正在运行，进度 ${clamped}%` : `Running, progress ${clamped}%`;
 }
 
 function historyStatusLabel(
@@ -445,8 +442,10 @@ function HistorySessionContent({
   // Older sessions need only a date in the row; the tooltip keeps the full time.
   const compactTime = time.includes(' ') ? time.split(' ')[0] : time;
   const progress = status === 'running' ? clampPercent(percent) : null;
+  const isZh = locale === 'zh-CN';
+  const compressedLabel = isZh ? '上下文已压缩' : 'Context compressed';
   const details = [session.title, time, label,
-    session.contextCompressed ? '上下文已压缩' : undefined, session.preview,
+    session.contextCompressed ? compressedLabel : undefined, session.preview,
   ].filter(Boolean).join('\n');
 
   return (
@@ -457,7 +456,7 @@ function HistorySessionContent({
     >
       <StatusIndicator label={label} tone={status} className="shrink-0" />
       {session.contextCompressed === true ? (
-        <span role="img" aria-label="上下文已压缩" title="上下文已压缩"
+        <span role="img" aria-label={compressedLabel} title={compressedLabel}
           data-context-compressed="true" className="shrink-0 text-status-info">
           <Layers size={12} strokeWidth={1.8} aria-hidden="true" />
         </span>
@@ -2079,7 +2078,7 @@ export default function Sidebar({
       )}
 
       {/* Primary actions */}
-      <nav aria-label="常用入口" className="mt-1 flex flex-col gap-0.5 px-2 pb-3 pt-2">
+      <nav aria-label={locale === 'zh-CN' ? '常用入口' : 'Quick navigation'} className="mt-1 flex flex-col gap-0.5 px-2 pb-3 pt-2">
         <button
           type="button"
           onClick={() => { setSurface('chat'); newSession(); }}
@@ -2090,7 +2089,7 @@ export default function Sidebar({
         </button>
         <button type="button" onClick={() => setSurface('message-platforms')} aria-current={surface === 'message-platforms' ? 'page' : undefined} className={`${sidebarPrimaryButtonClassName} ${surface === 'message-platforms' ? 'bg-panel-2 text-fg' : ''}`}>
           <MessageCircle size={16} className="shrink-0 text-fg-faint transition-colors group-hover:text-fg-dim" />
-          <span>消息平台</span>
+          <span>{locale === 'zh-CN' ? '消息平台' : 'Message Platforms'}</span>
         </button>
         <button type="button" onClick={() => setSurface('scheduled-tasks')} aria-current={surface === 'scheduled-tasks' ? 'page' : undefined} className={`${sidebarPrimaryButtonClassName} ${surface === 'scheduled-tasks' ? 'bg-panel-2 text-fg' : ''}`}>
           <AlarmClock size={16} className="shrink-0 text-fg-faint transition-colors group-hover:text-fg-dim" aria-hidden="true" />
@@ -2299,7 +2298,7 @@ export default function Sidebar({
                     ? `${remoteConnectionLabel}：${remoteConnectionState.detail}`
                     : remoteConnectionLabel;
                 const projectScan = projectScanCache[workspace.id]?.scan;
-                const projectState = projectHealth(workspace, projectScan);
+                const projectState = projectHealth(workspace, projectScan, locale);
                 const headerPaths = workspaceHeaderPaths(workspace);
                 const visibleHeaderPaths = headerPaths.slice(
                   0,

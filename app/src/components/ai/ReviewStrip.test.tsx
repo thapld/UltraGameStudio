@@ -32,9 +32,9 @@ it('renders saved memory as a single disclosure strip rather than a diagnostic c
   expect(article.className).not.toMatch(/\bbg-panel\b|\bborder\b|\bp-3\b|\bpx-3\b/);
   const disclosure = article.querySelector<HTMLDetailsElement>('details[data-ugs-review-diagnostics]')!;
   expect(disclosure.open).toBe(false);
-  expect(disclosure.querySelector('summary [role="status"]')?.textContent).toBe('记忆已保存');
+  expect(disclosure.querySelector('summary [role="status"]')?.textContent).toBe('Memory saved');
   expect(disclosure.querySelector('summary [data-ugs-review-glyph]')).not.toBeNull();
-  expect(disclosure.querySelector('summary')?.textContent).not.toContain('复盘诊断');
+  expect(disclosure.querySelector('summary')?.textContent).not.toContain('Review diagnostics');
   expect(disclosure.querySelector('[data-ugs-review-body]')?.textContent).toContain(memory.detail);
 });
 
@@ -48,7 +48,7 @@ it('keeps a real saved lesson concise in the strip and its full evidence collaps
   const disclosure = article.querySelector<HTMLDetailsElement>('details[data-ugs-review-diagnostics]')!;
   expect(disclosure.open).toBe(false);
   const summary = disclosure.querySelector('summary')!;
-  expect(summary.querySelector('[role="status"]')?.textContent).toBe('经验已保存');
+  expect(summary.querySelector('[role="status"]')?.textContent).toBe('Lesson saved');
   expect(summary.querySelector('[data-ugs-review-glyph]')).not.toBeNull();
   expect(summary.textContent).toContain(saved.result!.lesson);
   expect(summary.textContent).not.toContain(skill.detail);
@@ -73,7 +73,7 @@ it('does not show a pending memory strip or settings action in chat', async () =
 it('shows the saved count once in the concise summary while keeping exact counts in diagnostics', async () => {
   await act(async () => { root.render(<MemoryReviewCard state={{ ...memory, phase: 'applied', appliedOps: 1, detail: undefined }} />); });
   const summary = container.querySelector('summary')!;
-  expect(summary.querySelector('[role="status"]')?.textContent).toBe('记忆已保存');
-  expect(summary.querySelector('.ugs-review-meta')?.textContent).toBe('1 项');
-  expect(container.querySelector('[data-ugs-review-body]')?.textContent).toContain('已保存 1 项');
+  expect(summary.querySelector('[role="status"]')?.textContent).toBe('Memory saved');
+  expect(summary.querySelector('.ugs-review-meta')?.textContent).toBe('1 items');
+  expect(container.querySelector('[data-ugs-review-body]')?.textContent).toContain('Saved 1');
 });

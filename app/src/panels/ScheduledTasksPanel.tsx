@@ -73,7 +73,7 @@ function TaskResults({ entry, locale, previewContainerRef }: { entry: ScheduledS
       return <article key={message.id} className="scheduled-task-result">
         <p className="mb-2 text-[11px] text-fg-faint">{new Date(message.createdAt).toLocaleString(locale)} · {scheduleText(locale, message.role === 'user' ? 'prompt' : 'history')}</p>
         <MessageContent text={message.text} cwd={messageCwd} onOpenFile={onOpenFile} streaming={live && index === visible.length - 1 && message.role === 'assistant'} showActions />
-        {message.role === 'assistant' && <MessageArtifacts text={message.text} cwd={messageCwd} onOpenFile={onOpenFile} />}
+        {message.role === 'assistant' && <MessageArtifacts text={message.text} cwd={messageCwd} locale={locale} onOpenFile={onOpenFile} />}
       </article>;
     })}</div>
     <FilePreviewDrawer refData={preview?.ref ?? null} cwd={preview?.cwd} overlayContainerRef={previewContainerRef} expandToMain onClose={() => setPreview(null)} />

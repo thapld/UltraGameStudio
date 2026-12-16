@@ -1,21 +1,26 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultComposer } from '@/store/sampleSessions';
 import { personalInstructionsKey } from '@/core/personalInstructions';
 import {
   loadComposer,
+  loadLocale,
   loadPersonalInstructions,
   loadPersonalInstructionsByModel,
   saveComposer,
+  saveLocale,
   savePersonalInstructions,
   savePersonalInstructionsByModel,
 } from '@/lib/composerStorage';
 
 const COMPOSER_KEY = 'ultragamestudio.composer.v1';
+const LOCALE_KEY_V1 = 'ultragamestudio.locale.v1';
+const LOCALE_KEY_V2 = 'ultragamestudio.locale.v2';
 const PERSONAL_INSTRUCTIONS_BY_MODEL_KEY =
   'ultragamestudio.personalInstructionsByModel.v1';
 
 afterEach(() => {
   window.localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 describe('composer workspace history persistence', () => {
@@ -126,5 +131,32 @@ describe('personal instructions persistence', () => {
     expect(loaded[personalInstructionsKey(selection)]).toContain(
       '使用 `larkdoc` skill；不要申请企业权限',
     );
+  });
+});
+
+describe('locale.v2 persistence', () => {
+  it('defaults to en-US even when stale locale.v1 is zh-CN or navigator is non-English', () => {
+    window.localStorage.setItem(LOCALE_KEY_V1, 'zh-CN');
+    vi.stubGlobal('navigator', {
+      languages: ['vi-VN', 'zh-CN'],
+      language: 'vi-VN',
+    });
+
+    expect(loadLocale()).toBe('en-US');
+  });
+
+  it('falls back to en-US when locale.v2 contains an invalid value', () => {
+    window.localStorage.setItem(LOCALE_KEY_V2, 'invalid-locale');
+    expect(loadLocale()).toBe('en-US');
+  });
+
+  it('round-trips explicit saveLocale under ultragamestudio.locale.v2', () => {
+    saveLocale('zh-CN');
+    expect(window.localStorage.getItem(LOCALE_KEY_V2)).toBe('zh-CN');
+    expect(loadLocale()).toBe('zh-CN');
+
+    saveLocale('en-US');
+    expect(window.localStorage.getItem(LOCALE_KEY_V2)).toBe('en-US');
+    expect(loadLocale()).toBe('en-US');
   });
 });

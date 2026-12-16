@@ -11,7 +11,7 @@ async function view(state: Partial<MemoryReviewChatState>, onOpenSettings = vi.f
   return { container, cleanup: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
 it.each([
-  ['applied', '记忆已保存', 'success', false, 1, 0],
+  ['applied', 'Memory saved', 'success', false, 1, 0],
 ] as const)('presents real %s state with text and semantic activity', async (phase, label, tone, active, appliedOps, queuedOps) => {
   const v = await view({ phase, appliedOps, queuedOps });
   try {

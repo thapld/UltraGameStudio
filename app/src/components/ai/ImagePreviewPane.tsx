@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocale } from '@/lib/useLocale';
+import { type Locale } from '@/lib/i18n';
 
 const INITIAL_VIEW = { scale: 1, x: 0, y: 0 };
 
-export default function ImagePreviewPane({ src, alt, onDismiss }: { src: string; alt: string; onDismiss?: () => void }) {
+export default function ImagePreviewPane({ src, alt, onDismiss, locale: localeProp }: { src: string; alt: string; onDismiss?: () => void; locale?: Locale }) {
+  const isZh = useLocale(localeProp) === 'zh-CN';
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ id: number; x: number; y: number; startX: number; startY: number; outside: boolean; moved: boolean } | null>(null);
   const [view, setView] = useState(INITIAL_VIEW);
@@ -38,14 +41,14 @@ export default function ImagePreviewPane({ src, alt, onDismiss }: { src: string;
     <div className="flex min-h-0 flex-1 flex-col bg-bg">
       <div className="flex shrink-0 items-center gap-3 border-b border-border-soft px-3 py-1.5 text-[11px] text-fg-faint"
         onClick={(event) => { if (!(event.target as Element).closest('button')) onDismiss?.(); }}>
-        <span>滚轮缩放 · 按住左键拖动{onDismiss && ' · 点击空白关闭'}</span>
-        <output aria-label="图片缩放比例" className="ml-auto tabular-nums">{Math.round(view.scale * 100)}%</output>
+        <span>{isZh ? '滚轮缩放 · 按住左键拖动' : 'Scroll to zoom · Drag to pan'}{onDismiss && (isZh ? ' · 点击空白关闭' : ' · Click outside to close')}</span>
+        <output aria-label={isZh ? '图片缩放比例' : 'Image zoom level'} className="ml-auto tabular-nums">{Math.round(view.scale * 100)}%</output>
         <button
           type="button"
           className="rounded px-2 py-1 hover:bg-border-soft hover:text-fg"
           onClick={() => setView(INITIAL_VIEW)}
-          title="恢复初始大小和位置"
-        >复位</button>
+          title={isZh ? '恢复初始大小和位置' : 'Reset size and position'}
+        >{isZh ? '复位' : 'Reset'}</button>
       </div>
       <div
         ref={viewportRef}

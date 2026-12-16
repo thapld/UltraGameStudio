@@ -92,7 +92,7 @@ describe('image generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('图片生成完成');
+      return !!assistant && assistant.text.includes('Image generation complete');
     }, 'image generation to finish');
 
     const messages = useStore.getState().messages;
@@ -103,7 +103,7 @@ describe('image generation chat flow', () => {
     expect(assistant?.text).toContain('MiniMax 海螺');
     expect(assistant?.text).toContain('一张赛博朋克海报');
     expect(assistant?.text).toContain(
-      '![生成图片 1](https://example.com/generated.png)',
+      '![Generated Image 1](https://example.com/generated.png)',
     );
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.minimax.io/v1/image_generation',
@@ -147,7 +147,7 @@ describe('image generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('图片生成完成');
+      return !!assistant && assistant.text.includes('Image generation complete');
     }, 'sticky image generation to finish');
 
     const body = JSON.parse(
@@ -178,13 +178,13 @@ describe('image generation chat flow', () => {
       const assistant = useStore
         .getState()
         .messages.find((message) => message.role === 'assistant');
-      return !!assistant && assistant.text.includes('图片生成失败');
+      return !!assistant && assistant.text.includes('Image generation failed');
     }, 'image generation failure message');
 
     const assistant = useStore
       .getState()
       .messages.find((message) => message.role === 'assistant');
-    expect(assistant?.text).toContain('请在设置 > 生图中配置可用的图片 Provider');
+    expect(assistant?.text).toContain('Configure an available image provider in Settings > Image Generation');
     expect(fetchMock).toHaveBeenCalled();
   });
 
@@ -218,7 +218,7 @@ describe('image generation chat flow', () => {
     const assistant = useStore
       .getState()
       .messages.find((message) => message.role === 'assistant');
-    expect(assistant?.text ?? '').not.toContain('图片生成完成');
+    expect(assistant?.text ?? '').not.toContain('Image generation complete');
   });
 
   it('reports the settled result (locations) to onSettled on success', async () => {

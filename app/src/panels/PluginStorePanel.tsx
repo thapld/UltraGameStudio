@@ -67,48 +67,49 @@ function useTranslationSettingsState(): TranslationSettings {
 const PLUGIN_STORE_KIND_FILTERS: Array<{
   id: PluginStoreKind | 'all';
   label: string;
+  zhLabel: string;
 }> = [
-  { id: 'all', label: '全部' },
-  { id: 'skill', label: 'Skills' },
-  { id: 'plugin', label: '插件' },
-  { id: 'index', label: '索引' },
+  { id: 'all', label: 'All', zhLabel: '全部' },
+  { id: 'skill', label: 'Skills', zhLabel: 'Skills' },
+  { id: 'plugin', label: 'Plugins', zhLabel: '插件' },
+  { id: 'index', label: 'Indexes', zhLabel: '索引' },
 ];
 
-function pluginStoreKindLabel(kind: PluginStoreKind): string {
+function pluginStoreKindLabel(kind: PluginStoreKind, isZh: boolean): string {
   switch (kind) {
     case 'skill':
       return 'Skill';
     case 'plugin':
-      return '插件';
+      return isZh ? '插件' : 'Plugin';
     case 'index':
-      return '索引';
+      return isZh ? '索引' : 'Index';
   }
 }
 
-function pluginStoreTrustLabel(item: PluginStoreItem): string {
+function pluginStoreTrustLabel(item: PluginStoreItem, isZh: boolean): string {
   switch (item.trust) {
     case 'official':
-      return '官方';
+      return isZh ? '官方' : 'Official';
     case 'curated':
-      return '精选';
+      return isZh ? '精选' : 'Curated';
     case 'registry':
       return 'Registry';
     case 'community':
-      return '社区';
+      return isZh ? '社区' : 'Community';
   }
 }
 
-function pluginStoreActionLabel(item: PluginStoreItem): string {
+function pluginStoreActionLabel(item: PluginStoreItem, isZh: boolean): string {
   if (
     item.installKind === 'skill' ||
     item.installKind === 'skillText' ||
     item.installKind === 'skillZip'
   ) {
-    return '安装';
+    return isZh ? '安装' : 'Install';
   }
-  if (item.installKind === 'pluginManifest') return '复制清单';
-  if (item.installKind === 'external') return '复制地址';
-  return '打开来源';
+  if (item.installKind === 'pluginManifest') return isZh ? '复制清单' : 'Copy manifest';
+  if (item.installKind === 'external') return isZh ? '复制地址' : 'Copy URL';
+  return isZh ? '打开来源' : 'Open source';
 }
 
 export interface PluginStorePanelProps {
@@ -135,6 +136,7 @@ export function PluginStorePanel({
   onSkillInstalled,
   projectRoot,
 }: PluginStorePanelProps) {
+  const isZh = locale === 'zh-CN';
   const translationSettings = useTranslationSettingsState();
   const translationKey = translationSettingsCacheKey(translationSettings);
   const [catalog, setCatalog] = useState<PluginStoreLoadResult>(() => ({
@@ -163,11 +165,16 @@ export function PluginStorePanel({
       setCatalog(next);
     } catch (err) {
       if (signal?.aborted) return;
-      setStatus({ tone: 'err', msg: `在线仓库加载失败: ${describeError(err)}` });
+      setStatus({
+        tone: 'err',
+        msg: isZh
+          ? `在线仓库加载失败: ${describeError(err)}`
+          : `Failed to load online registry: ${describeError(err)}`,
+      });
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [isZh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -221,7 +228,7 @@ export function PluginStorePanel({
     async (item: PluginStoreItem, overwrite: boolean) => {
       if (!item.installUrl) return;
       if (!selectedTargetId) {
-        setStatus({ tone: 'err', msg: '未找到可用安装目标。' });
+        setStatus({ tone: 'err', msg: isZh ? '未找到可用安装目标。' : 'No available install target found.' });
         return;
       }
       setInstallingId(item.id);
@@ -274,24 +281,30 @@ export function PluginStorePanel({
         setStatus({
           tone: 'ok',
           msg: installed.overwritten
-            ? `已覆盖安装 ${installed.name}。`
-            : `已安装 ${installed.name}。`,
+            ? (isZh ? `已覆盖安装 ${installed.name}。` : `Overwrote and installed ${installed.name}.`)
+            : (isZh ? `已安装 ${installed.name}。` : `Installed ${installed.name}.`),
         });
       } catch (err) {
         const msg = describeError(err);
-        if (!overwrite && msg.includes('已存在')) {
+        if (!overwrite && (msg.includes('已存在') || /already exists/i.test(msg))) {
           setInstallingId(null);
-          if (window.confirm(`目标 skill 已存在，覆盖安装「${item.title}」？`)) {
+          if (
+            window.confirm(
+              isZh
+                ? `目标 skill 已存在，覆盖安装「${item.title}」？`
+                : `Target skill already exists. Overwrite "${item.title}"?`,
+            )
+          ) {
             await handleInstall(item, true);
           }
           return;
         }
-        setStatus({ tone: 'err', msg: `安装失败: ${msg}` });
+        setStatus({ tone: 'err', msg: isZh ? `安装失败: ${msg}` : `Install failed: ${msg}` });
       } finally {
         setInstallingId((current) => (current === item.id ? null : current));
       }
     },
-    [loadTargets, onSkillInstalled, projectRoot, selectedTargetId],
+    [isZh, loadTargets, onSkillInstalled, projectRoot, selectedTargetId],
   );
 
   const handleAction = async (item: PluginStoreItem) => {
@@ -310,7 +323,7 @@ export function PluginStorePanel({
     }
     const text = item.installUrl || item.sourceUrl;
     if (text) {
-      await copyText(item, text, '已复制安装地址。');
+      await copyText(item, text, isZh ? '已复制安装地址。' : 'Install URL copied.');
       return;
     }
     if (item.sourceUrl) void openExternal(item.sourceUrl);
@@ -322,9 +335,9 @@ export function PluginStorePanel({
       await refreshSlashCatalog();
       await loadTargets();
       onSkillInstalled?.();
-      setStatus({ tone: 'ok', msg: '本地命令/技能目录已刷新。' });
+      setStatus({ tone: 'ok', msg: isZh ? '本地命令/技能目录已刷新。' : 'Local commands/skills catalog refreshed.' });
     } catch (err) {
-      setStatus({ tone: 'err', msg: `刷新失败: ${describeError(err)}` });
+      setStatus({ tone: 'err', msg: isZh ? `刷新失败: ${describeError(err)}` : `Refresh failed: ${describeError(err)}` });
     }
   };
 
@@ -347,7 +360,7 @@ export function PluginStorePanel({
             className="inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2.5 py-1 text-xs text-fg-dim transition-colors hover:border-accent hover:text-fg disabled:cursor-wait disabled:opacity-60"
           >
             <RefreshCw size={13} strokeWidth={2.2} className={loading ? 'animate-spin' : ''} />
-            刷新在线仓库
+            {isZh ? '刷新在线仓库' : 'Refresh registry'}
           </button>
           <button
             type="button"
@@ -355,7 +368,7 @@ export function PluginStorePanel({
             className="inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2.5 py-1 text-xs text-fg-dim transition-colors hover:border-accent hover:text-fg"
           >
             <RefreshCw size={13} strokeWidth={2.2} />
-            刷新本地目录
+            {isZh ? '刷新本地目录' : 'Refresh local'}
           </button>
         </div>
       </div>
@@ -381,7 +394,7 @@ export function PluginStorePanel({
             type="text"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索 skill、插件、来源…"
+            placeholder={isZh ? '搜索 skill、插件、来源…' : 'Search skills, plugins, sources…'}
             className="w-full rounded-lg border border-border bg-bg py-2 pl-9 pr-3 text-sm text-fg placeholder:text-fg-faint focus:border-accent focus:outline-none"
           />
         </div>
@@ -391,7 +404,7 @@ export function PluginStorePanel({
           onChange={(event) => setSourceId(event.target.value)}
           className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-accent"
         >
-          <option value="all">全部来源</option>
+          <option value="all">{isZh ? '全部来源' : 'All sources'}</option>
           {sourceOptions.map((source) => (
             <option key={source.id} value={source.id}>
               {source.name} ({source.count})
@@ -406,11 +419,11 @@ export function PluginStorePanel({
           className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-accent disabled:opacity-60"
         >
           {targets.length === 0 ? (
-            <option value="">桌面版可安装</option>
+            <option value="">{isZh ? '桌面版可安装' : 'Desktop install only'}</option>
           ) : (
             targets.map((target) => (
               <option key={target.id} value={target.id}>
-                {target.scope === 'project' ? '项目' : '全局'} · {target.label} ({target.skillCount})
+                {target.scope === 'project' ? (isZh ? '项目' : 'Project') : (isZh ? '全局' : 'Global')} · {target.label} ({target.skillCount})
               </option>
             ))
           )}
@@ -432,7 +445,7 @@ export function PluginStorePanel({
                   : 'border-transparent text-fg-dim hover:bg-panel hover:text-fg',
               )}
             >
-              {item.label}
+              {isZh ? item.zhLabel : item.label}
               <span className="ml-1 text-[11px] font-normal text-fg-faint">
                 {kindCounts.get(item.id) ?? 0}
               </span>
@@ -443,27 +456,29 @@ export function PluginStorePanel({
 
       {catalog.errors.length > 0 && (
         <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-[11px] leading-relaxed text-status-warning">
-          部分来源加载失败：
-          {catalog.errors.map((error) => `${error.sourceName}: ${error.message}`).join('；')}
+          {isZh ? '部分来源加载失败：' : 'Some sources failed to load: '}
+          {catalog.errors.map((error) => `${error.sourceName}: ${error.message}`).join(isZh ? '；' : '; ')}
         </div>
       )}
 
       <div className="flex items-center justify-between gap-3 text-[11px] text-fg-faint">
         <span>
-          共 {catalog.items.length} 项，当前显示 {filtered.length} 项
+          {isZh
+            ? `共 ${catalog.items.length} 项，当前显示 ${filtered.length} 项`
+            : `${filtered.length} of ${catalog.items.length} items shown`}
         </span>
         {catalog.loadedAtMs > 0 && (
-          <span>{new Date(catalog.loadedAtMs).toLocaleString()}</span>
+          <span>{new Date(catalog.loadedAtMs).toLocaleString(locale)}</span>
         )}
       </div>
 
       {loading && catalog.items.length === 0 ? (
         <p className="rounded-lg border border-border bg-bg-alt px-4 py-8 text-center text-xs text-fg-faint">
-          正在加载在线仓库…
+          {isZh ? '正在加载在线仓库…' : 'Loading online registry…'}
         </p>
       ) : filtered.length === 0 ? (
         <p className="rounded-lg border border-border bg-bg-alt px-4 py-8 text-center text-xs text-fg-faint">
-          没有匹配的条目。
+          {isZh ? '没有匹配的条目。' : 'No matching items.'}
         </p>
       ) : (
         <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
@@ -505,13 +520,14 @@ function PluginStoreItemCard({
   onAction: () => void;
   onOpen: () => void;
 }) {
+  const isZh = locale === 'zh-CN';
   const isInstallableSkill =
     item.installKind === 'skill' ||
     item.installKind === 'skillText' ||
     item.installKind === 'skillZip';
   const canInstallSkill = isInstallableSkill && desktop;
   const primaryDisabled = isInstallableSkill && !canInstallSkill;
-  const actionLabel = primaryDisabled ? '桌面版安装' : pluginStoreActionLabel(item);
+  const actionLabel = primaryDisabled ? (isZh ? '桌面版安装' : 'Desktop only') : pluginStoreActionLabel(item, isZh);
   const { descriptionRef, description } = useVisiblePluginDescription(
     item,
     locale,
@@ -522,10 +538,10 @@ function PluginStoreItemCard({
     <div className="flex min-h-[13rem] flex-col rounded-lg border border-border bg-bg-alt px-4 py-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
-          {pluginStoreKindLabel(item.kind)}
+          {pluginStoreKindLabel(item.kind, isZh)}
         </span>
         <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-fg-faint">
-          {pluginStoreTrustLabel(item)}
+          {pluginStoreTrustLabel(item, isZh)}
         </span>
         {item.category && (
           <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-fg-faint">
@@ -557,7 +573,7 @@ function PluginStoreItemCard({
           className="inline-flex items-center gap-1.5 rounded border border-accent bg-accent/15 px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:bg-accent/25 disabled:cursor-not-allowed disabled:border-border disabled:bg-panel disabled:text-fg-faint"
         >
           {copied ? <Check size={13} /> : <DownloadCloud size={13} />}
-          {installing ? '安装中…' : copied ? '已复制' : actionLabel}
+          {installing ? (isZh ? '安装中…' : 'Installing…') : copied ? (isZh ? '已复制' : 'Copied') : actionLabel}
         </button>
         {item.sourceUrl && (
           <button
@@ -566,7 +582,7 @@ function PluginStoreItemCard({
             className="inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2.5 py-1 text-xs text-fg-dim transition-colors hover:border-accent hover:text-fg"
           >
             <ExternalLink size={13} />
-            来源
+            {isZh ? '来源' : 'Source'}
           </button>
         )}
       </div>

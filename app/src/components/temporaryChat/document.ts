@@ -1,4 +1,5 @@
 // Moon Begin: isolated, text-only chat surface. No UGS runtime or provider imports.
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { renderTemporaryChatMarkdown } from './markdown';
 import katexSource from 'katex/dist/katex.min.js?raw';
 import { THINKING_LEVEL_DEFAULT_ID } from '@/lib/thinkingLevels';
@@ -13,11 +14,127 @@ export const TEMPORARY_CHAT_PERMISSIONS = [
   'payment', 'publickey-credentials-get', 'publickey-credentials-create',
 ].map((permission) => `${permission} 'none'`).join('; ');
 
-export function temporaryChatDocument({ fileTab = false, pasteImages = false }: { fileTab?: boolean; pasteImages?: boolean } = {}): string {
+export function temporaryChatDocument({ fileTab = false, pasteImages = false, locale = DEFAULT_LOCALE }: { fileTab?: boolean; pasteImages?: boolean; locale?: Locale } = {}): string {
+  const isZh = locale === 'zh-CN';
+  const labels = isZh
+    ? {
+        sessionListAria: '会话列表',
+        sessionToggleText: '☰ 会话',
+        newChatTitle: '新建会话',
+        zoomGroupAria: '随手聊缩放',
+        zoomGroupTitle: '按住 Ctrl 并滚动鼠标滚轮缩放',
+        zoomOut: '缩小',
+        zoomPercentAria: '缩放比例',
+        zoomIn: '放大',
+        zoomReset: '重置缩放',
+        sessionMenuAria: '随手聊会话列表',
+        logAria: '临时聊天信息流',
+        emptyHeading: '有什么想聊的？',
+        emptyBody: fileTab ? '当前文件的会话会保存在本地。' : '当前内容的会话会保存在本地。',
+        resizeInput: '拖动调整输入框高度',
+        removeReference: '移除引用',
+        inputAria: '临时聊天输入',
+        inputPlaceholder: '输入问题…',
+        loadingProviders: '正在读取渠道…',
+        channelAria: '渠道',
+        channelText: '渠道',
+        modelAria: '模型和思考深度',
+        modelText: '模型',
+        refresh: '刷新渠道',
+        pickerMenuAria: '渠道和模型选项',
+        searchAria: '搜索',
+        thinkingBack: '‹ 思考深度',
+        send: '发送',
+        stop: '停止生成',
+        savingScreenshot: '正在保存截图…',
+        pasteTooLong: '截图已保存，输入长度不足以插入路径。',
+        defaultThinking: '默认（不指定）',
+        thinkingTitle: '思考深度',
+        thinkingAriaSuffix: ' 的思考深度',
+        noMatches: '没有匹配项',
+        chooseProvider: '选择渠道',
+        copied: '已复制',
+        copyFailed: '复制失败',
+        openSessionPrefix: '打开会话：',
+        confirmDelete: '确认删除',
+        cancel: '取消',
+        deleteSession: '删除会话',
+        deleteSessionPrefix: '删除会话：',
+        newSession: '新会话',
+        thinking: '正在思考…',
+        replyFailedPrefix: '回答失败：',
+        replyFailed: '回答失败',
+        copy: '复制',
+        copyReplyPrefix: '复制回答 ',
+        stopped: '已停止',
+        retry: '重试',
+        refLoading: '正在读取：',
+        refError: '读取失败：',
+        refReady: '正在引用：',
+        searchProviders: '搜索渠道',
+        searchModels: '搜索模型',
+      }
+    : {
+        sessionListAria: 'Chat sessions',
+        sessionToggleText: '☰ Chats',
+        newChatTitle: 'New chat',
+        zoomGroupAria: 'Quick Chat zoom',
+        zoomGroupTitle: 'Hold Ctrl and scroll to zoom',
+        zoomOut: 'Zoom out',
+        zoomPercentAria: 'Zoom level',
+        zoomIn: 'Zoom in',
+        zoomReset: 'Reset zoom',
+        sessionMenuAria: 'Quick Chat sessions',
+        logAria: 'Quick Chat messages',
+        emptyHeading: 'What would you like to talk about?',
+        emptyBody: fileTab ? 'Chats for this file are saved locally.' : 'Chats for this content are saved locally.',
+        resizeInput: 'Drag to resize message input',
+        removeReference: 'Remove reference',
+        inputAria: 'Quick Chat input',
+        inputPlaceholder: 'Ask a question…',
+        loadingProviders: 'Loading providers…',
+        channelAria: 'Provider',
+        channelText: 'Provider',
+        modelAria: 'Model and thinking level',
+        modelText: 'Model',
+        refresh: 'Refresh providers',
+        pickerMenuAria: 'Provider and model options',
+        searchAria: 'Search',
+        thinkingBack: '‹ Thinking level',
+        send: 'Send',
+        stop: 'Stop generating',
+        savingScreenshot: 'Saving screenshot…',
+        pasteTooLong: 'Screenshot saved, but input is too full to insert the path.',
+        defaultThinking: 'Default (auto)',
+        thinkingTitle: 'Thinking level',
+        thinkingAriaPrefix: 'Thinking level for ',
+        noMatches: 'No matches',
+        chooseProvider: 'Select provider',
+        copied: 'Copied',
+        copyFailed: 'Copy failed',
+        openSessionPrefix: 'Open chat: ',
+        confirmDelete: 'Confirm delete',
+        cancel: 'Cancel',
+        deleteSession: 'Delete chat',
+        deleteSessionPrefix: 'Delete chat: ',
+        newSession: 'New chat',
+        thinking: 'Thinking…',
+        replyFailedPrefix: 'Reply failed: ',
+        replyFailed: 'Reply failed',
+        copy: 'Copy',
+        copyReplyPrefix: 'Copy reply ',
+        stopped: 'Stopped',
+        retry: 'Retry',
+        refLoading: 'Loading: ',
+        refError: 'Load failed: ',
+        refReady: 'Referencing: ',
+        searchProviders: 'Search providers',
+        searchModels: 'Search models',
+      };
   const nonce = crypto.randomUUID().replace(/-/g, '');
   const defaultSendShortcut = DEFAULT_SHORTCUT_SETTINGS['temporary-chat-send'];
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
+<html lang="${locale}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -57,42 +174,44 @@ svg{display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-wi
 .assistant math{font-family:"Cambria Math","STIX Two Math",math}.assistant .math-display{display:block;overflow-x:auto;overflow-y:hidden;margin:8px 0}.assistant .math-display math{min-width:100%}
 </style></head><body>
 <div class="session-toolbar">
-  <button class="session-toggle" type="button" aria-label="会话列表" aria-expanded="false">☰ 会话</button>
+  <button class="session-toggle" type="button" aria-label="${labels.sessionListAria}" aria-expanded="false">${labels.sessionToggleText}</button>
   <span class="session-title"></span>
-  <button class="session-new" type="button" aria-label="新建会话" title="新建会话">＋</button>
-  <div class="zoom-controls" role="group" aria-label="随手聊缩放" title="按住 Ctrl 并滚动鼠标滚轮缩放">
-    <button id="zoom-out" type="button" aria-label="缩小" title="缩小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-    <output id="zoom-percent" aria-label="缩放比例">100%</output>
-    <button id="zoom-in" type="button" aria-label="放大" title="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7v14"/></svg></button>
-    <button id="zoom-reset" type="button" aria-label="重置缩放" title="重置缩放"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/></svg></button>
+  <button class="session-new" type="button" aria-label="${labels.newChatTitle}" title="${labels.newChatTitle}">＋</button>
+  <div class="zoom-controls" role="group" aria-label="${labels.zoomGroupAria}" title="${labels.zoomGroupTitle}">
+    <button id="zoom-out" type="button" aria-label="${labels.zoomOut}" title="${labels.zoomOut}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <output id="zoom-percent" aria-label="${labels.zoomPercentAria}">100%</output>
+    <button id="zoom-in" type="button" aria-label="${labels.zoomIn}" title="${labels.zoomIn}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7v14"/></svg></button>
+    <button id="zoom-reset" type="button" aria-label="${labels.zoomReset}" title="${labels.zoomReset}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/></svg></button>
   </div>
-  <div class="session-menu" aria-label="随手聊会话列表" hidden></div>
+  <div class="session-menu" aria-label="${labels.sessionMenuAria}" hidden></div>
 </div>
-<main role="log" aria-label="临时聊天信息流"><h1>有什么想聊的？</h1><p>${fileTab ? '当前文件的会话会保存在本地。' : '当前内容的会话会保存在本地。'}</p></main>
+<main role="log" aria-label="${labels.logAria}"><h1>${labels.emptyHeading}</h1><p>${labels.emptyBody}</p></main>
 <div class="global-error error" role="alert" hidden></div>
 <div class="storage-error error" role="alert" hidden></div>
 <div class="composer">
-  <div class="composer-resize" role="separator" aria-label="拖动调整输入框高度" aria-orientation="horizontal" aria-valuemin="64" aria-valuenow="64" tabindex="0" title="拖动调整输入框高度"></div>
-  <div class="reference" hidden><span aria-hidden="true">✦</span><span class="reference-label"></span><button id="remove-reference" type="button" aria-label="移除引用" title="移除引用">×</button></div>
-  <textarea aria-label="临时聊天输入" aria-describedby="connection-status" maxlength="20000" placeholder="输入问题…"></textarea>
+  <div class="composer-resize" role="separator" aria-label="${labels.resizeInput}" aria-orientation="horizontal" aria-valuemin="64" aria-valuenow="64" tabindex="0" title="${labels.resizeInput}"></div>
+  <div class="reference" hidden><span aria-hidden="true">✦</span><span class="reference-label"></span><button id="remove-reference" type="button" aria-label="${labels.removeReference}" title="${labels.removeReference}">×</button></div>
+  <textarea aria-label="${labels.inputAria}" aria-describedby="connection-status" maxlength="20000" placeholder="${labels.inputPlaceholder}"></textarea>
   <div class="paste-error error" role="status" hidden></div>
-  <span id="connection-status" class="sr-only" role="status">正在读取渠道…</span>
+  <span id="connection-status" class="sr-only" role="status">${labels.loadingProviders}</span>
   <div class="composer-actions">
     <div class="models">
-      <button id="channel-picker" class="picker-trigger" type="button" aria-label="渠道" aria-controls="picker-menu" aria-expanded="false" disabled>✦ <span>渠道</span></button>
-      <button id="model-picker" class="picker-trigger" type="button" aria-label="模型和思考深度" aria-controls="picker-menu" aria-expanded="false" disabled>◇ <span>模型</span><small hidden></small></button>
-      <button id="refresh" type="button" title="刷新渠道" aria-label="刷新渠道">↻</button>
-      <div id="picker-menu" class="picker-menu" role="group" aria-label="渠道和模型选项" hidden>
-        <input class="picker-search" type="search" aria-label="搜索" autocomplete="off" spellcheck="false">
-        <button class="picker-back" type="button" hidden>‹ 思考深度</button>
+      <button id="channel-picker" class="picker-trigger" type="button" aria-label="${labels.channelAria}" aria-controls="picker-menu" aria-expanded="false" disabled>✦ <span>${labels.channelText}</span></button>
+      <button id="model-picker" class="picker-trigger" type="button" aria-label="${labels.modelAria}" aria-controls="picker-menu" aria-expanded="false" disabled>◇ <span>${labels.modelText}</span><small hidden></small></button>
+      <button id="refresh" type="button" title="${labels.refresh}" aria-label="${labels.refresh}">↻</button>
+      <div id="picker-menu" class="picker-menu" role="group" aria-label="${labels.pickerMenuAria}" hidden>
+        <input class="picker-search" type="search" aria-label="${labels.searchAria}" autocomplete="off" spellcheck="false">
+        <button class="picker-back" type="button" hidden>${labels.thinkingBack}</button>
         <div class="picker-results"></div>
       </div>
     </div>
     <span class="count" aria-live="polite" hidden></span>
-    <button id="send" class="send" type="button" aria-label="发送" disabled title="发送（${describeShortcutBinding(defaultSendShortcut)}）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+    <button id="send" class="send" type="button" aria-label="${labels.send}" disabled title="${isZh ? `发送（${describeShortcutBinding(defaultSendShortcut)}）` : `Send (${describeShortcutBinding(defaultSendShortcut)})`}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
   </div>
 </div>
 <script nonce="${nonce}">
+const L=${JSON.stringify(labels)};
+const isZh=${JSON.stringify(isZh)};
 const temporaryKatex=(()=>{const module={exports:{}};const exports=module.exports;${katexSource};return module.exports;})();
 const input=document.querySelector('textarea');
 const resizeHandle=document.querySelector('.composer-resize');
@@ -117,7 +236,7 @@ const pasteErrors=new Map();
 const pasteStatus=document.querySelector('.paste-error');
 let pasteId=0;
 let confirmDelete='';
-let state={models:[],selected:-1,turns:[],busy:false,status:'正在读取渠道…',error:'',sessions:[],sessionId:'',storageError:''};
+let state={models:[],selected:-1,turns:[],busy:false,status:L.loadingProviders,error:'',sessions:[],sessionId:'',storageError:''};
 let sendShortcut=${JSON.stringify(defaultSendShortcut)};
 let sendShortcutLabel=${JSON.stringify(describeShortcutBinding(defaultSendShortcut))};
 const normalizeShortcutKey=${normalizeShortcutKey.toString()};
@@ -136,7 +255,7 @@ function restoreScroll(){
   visibleScroll=main.scrollTop;wasHidden=false;
 }
 function updateStatus(){status.textContent=state.status;}
-function updateSendTitle(){send.title=state.busy?'停止生成':'发送（'+sendShortcutLabel+'）';}
+function updateSendTitle(){send.title=state.busy?L.stop:(isZh?L.send+'（'+sendShortcutLabel+'）':L.send+' ('+sendShortcutLabel+')');}
 let preferredInputHeight=null;
 let resizeDrag=null;
 function inputMaxHeight(){const overflow=Math.max(0,document.body.scrollHeight-document.documentElement.clientHeight);return Math.max(64,input.getBoundingClientRect().height+main.getBoundingClientRect().height-80-overflow);}
@@ -191,7 +310,7 @@ function canSend(pasting){return !pasting&&!state.historyLoading&&state.models[s
 function isPasting(){return Array.from(pendingPastes.values()).some(paste=>paste.sessionId===state.sessionId);}
 function updateDraft(){
   const pasting=isPasting();
-  pasteStatus.textContent=pasteErrors.get(state.sessionId)||(pasting?'正在保存截图…':'');
+  pasteStatus.textContent=pasteErrors.get(state.sessionId)||(pasting?L.savingScreenshot:'');
   pasteStatus.hidden=!pasteStatus.textContent;
   count.hidden=input.value.length<18000;
   count.textContent=count.hidden?'':input.value.length+' / 20000';
@@ -212,7 +331,7 @@ function finishPaste({id,paths,error}){
     const from=unchanged?start:current?input.selectionStart:draft.length;
     const to=unchanged?end:from;
     const insert=paths.map(path=>'\x60'+path+'\x60').join('\\n');
-    if(draft.length-(to-from)+insert.length>input.maxLength){error='截图已保存，输入长度不足以插入路径。';}
+    if(draft.length-(to-from)+insert.length>input.maxLength){error=L.pasteTooLong;}
     else if(current){input.setRangeText(insert,from,to,'end');}
     else{drafts.set(sessionId,draft.slice(0,from)+insert+draft.slice(to));}
   }
@@ -250,7 +369,7 @@ function renderPicker(){
   if(thinkingModel){
     const model=thinkingModel;
     pickerBack.title=model.model;
-    for(const {id,label} of [{id:defaultLevel,label:'默认（不指定）'},...levels]){
+    for(const {id,label} of [{id:defaultLevel,label:L.defaultThinking},...levels]){
       pickerResults.append(pickerChoice(label,index===state.selected&&id===(state.thinkingLevel||defaultLevel),()=>chooseModel(model,id)));
     }
   }else if(channels){
@@ -269,21 +388,21 @@ function renderPicker(){
       row.append(pickerChoice(model.model,i===state.selected,()=>chooseModel(model)));
       if(thinkingOptions(i).length){
         const next=textNode('button','picker-next','›');next.type='button';
-        next.title='思考深度';next.setAttribute('aria-label',model.model+' 的思考深度');
+        next.title=L.thinkingTitle;next.setAttribute('aria-label',isZh?(model.model+L.thinkingAriaSuffix):(L.thinkingAriaPrefix+model.model));
         next.onclick=()=>{thinkingModel=model;renderPicker();pickerBack.focus();};row.append(next);
       }
       pickerResults.append(row);
     });
   }
-  if(!pickerResults.childElementCount)pickerResults.append(textNode('p','picker-empty','没有匹配项'));
+  if(!pickerResults.childElementCount)pickerResults.append(textNode('p','picker-empty',L.noMatches));
 }
 function renderPickers(){
   const selected=state.models[state.selected];
   channelPicker.disabled=state.busy||!state.models.length;
   modelPicker.disabled=state.busy||!selected;
-  const channelText=selected?channelLabel(selected):'选择渠道';
+  const channelText=selected?channelLabel(selected):L.chooseProvider;
   channelPicker.querySelector('span').textContent=channelText;channelPicker.title=channelText;
-  modelPicker.querySelector('span').textContent=selected?.model||'模型';modelPicker.title=selected?.model||'模型和思考深度';
+  modelPicker.querySelector('span').textContent=selected?.model||L.modelText;modelPicker.title=selected?.model||L.modelAria;
   const level=thinkingOptions(state.selected).find(option=>option.id===state.thinkingLevel);
   const badge=modelPicker.querySelector('small');badge.hidden=!level;badge.textContent=level?.label||'';
   if(openPicker?.disabled)closePicker();
@@ -291,7 +410,7 @@ function renderPickers(){
 }
 const renderMarkdown=${renderTemporaryChatMarkdown.toString()};
 function markdownNode(className,text){const node=document.createElement('div');node.className=className;try{node.append(renderMarkdown(document,text,(target,formula,display)=>temporaryKatex.render(formula,target,{output:'mathml',displayMode:display,throwOnError:false,trust:false})));}catch{node.textContent=text;node.style.whiteSpace='pre-wrap';}return node;}
-function copy(text,button){const field=document.createElement('textarea');field.value=text;field.style.cssText='position:fixed;left:-9999px';document.body.append(field);field.select();try{button.textContent=document.execCommand('copy')?'已复制':'复制失败';}catch{button.textContent='复制失败';}field.remove();input.focus();}
+function copy(text,button){const field=document.createElement('textarea');field.value=text;field.style.cssText='position:fixed;left:-9999px';document.body.append(field);field.select();try{button.textContent=document.execCommand('copy')?L.copied:L.copyFailed;}catch{button.textContent=L.copyFailed;}field.remove();input.focus();}
 function closeSessions(){sessionMenu.hidden=true;sessionToggle.setAttribute('aria-expanded','false');confirmDelete='';}
 function renderSessions(){
   const signature=JSON.stringify([state.sessions,state.sessionId,confirmDelete]);
@@ -299,18 +418,18 @@ function renderSessions(){
   sessionMenu.dataset.signature=signature;sessionMenu.replaceChildren();
   state.sessions.forEach(session=>{
     const row=textNode('div','session-row','');row.dataset.active=String(session.id===state.sessionId);
-    const open=textNode('button','session-open',session.title);open.type='button';open.title=session.title;open.setAttribute('aria-label','打开会话：'+session.title);
+    const open=textNode('button','session-open',session.title);open.type='button';open.title=session.title;open.setAttribute('aria-label',L.openSessionPrefix+session.title);
     open.onclick=()=>{post('select-session',{id:session.id});closeSessions();};row.append(open);
     if(confirmDelete===session.id){
-      const yes=textNode('button','session-confirm','确认删除');yes.type='button';yes.onclick=()=>{post('delete-session',{id:session.id});confirmDelete='';};
-      const no=textNode('button','session-cancel','取消');no.type='button';no.onclick=()=>{confirmDelete='';renderSessions();};row.append(yes,no);
+      const yes=textNode('button','session-confirm',L.confirmDelete);yes.type='button';yes.onclick=()=>{post('delete-session',{id:session.id});confirmDelete='';};
+      const no=textNode('button','session-cancel',L.cancel);no.type='button';no.onclick=()=>{confirmDelete='';renderSessions();};row.append(yes,no);
     }else{
-      const remove=textNode('button','session-delete','×');remove.type='button';remove.title='删除会话';remove.setAttribute('aria-label','删除会话：'+session.title);
+      const remove=textNode('button','session-delete','×');remove.type='button';remove.title=L.deleteSession;remove.setAttribute('aria-label',L.deleteSessionPrefix+session.title);
       remove.onclick=()=>{confirmDelete=session.id;renderSessions();};row.append(remove);
     }
     sessionMenu.append(row);
   });
-  sessionTitle.textContent=state.sessions.find(session=>session.id===state.sessionId)?.title||'新会话';
+  sessionTitle.textContent=state.sessions.find(session=>session.id===state.sessionId)?.title||L.newSession;
   sessionTitle.title=sessionTitle.textContent;
 }
 function render(sessionChanged=false){
@@ -322,21 +441,21 @@ function render(sessionChanged=false){
     const block=textNode('section','turn','');
     block.append(textNode('div','message user',turn.user));
     if(turn.assistant)block.append(markdownNode('message assistant',turn.assistant));
-    else if(turn.status==='running')block.append(textNode('div','message assistant','正在思考…'));
-    if(turn.status==='error')block.append(textNode('div','error',turn.error?'回答失败：'+turn.error:'回答失败'));
+    else if(turn.status==='running')block.append(textNode('div','message assistant',L.thinking));
+    if(turn.status==='error')block.append(textNode('div','error',turn.error?L.replyFailedPrefix+turn.error:L.replyFailed));
     const actions=textNode('div','turn-actions','');
-    if(turn.assistant){const button=textNode('button','','复制');button.setAttribute('aria-label','复制回答 '+(index+1));button.onclick=()=>copy(turn.assistant,button);actions.append(button);}
-    if(turn.status==='stopped')actions.append(textNode('span','stopped','已停止'));
-    if(index===state.turns.length-1&&!state.busy&&(turn.status==='error'||turn.status==='stopped')){const button=textNode('button','','重试');button.setAttribute('aria-label','重试');button.onclick=()=>post('retry');actions.append(button);}
+    if(turn.assistant){const button=textNode('button','',L.copy);button.setAttribute('aria-label',L.copyReplyPrefix+(index+1));button.onclick=()=>copy(turn.assistant,button);actions.append(button);}
+    if(turn.status==='stopped')actions.append(textNode('span','stopped',L.stopped));
+    if(index===state.turns.length-1&&!state.busy&&(turn.status==='error'||turn.status==='stopped')){const button=textNode('button','',L.retry);button.setAttribute('aria-label',L.retry);button.onclick=()=>post('retry');actions.append(button);}
     block.append(actions);main.append(block);
-  });}else{main.replaceChildren(textNode('h1','','有什么想聊的？'),textNode('p','',${JSON.stringify(fileTab ? '当前文件的会话会保存在本地。' : '当前内容的会话会保存在本地。')}));}
+  });}else{main.replaceChildren(textNode('h1','',L.emptyHeading),textNode('p','',L.emptyBody));}
   renderPickers();
   document.querySelector('#refresh').disabled=state.busy;
   const error=document.querySelector('.global-error');error.textContent=state.error;error.hidden=!state.error;
   const storageError=document.querySelector('.storage-error');storageError.textContent=state.storageError;storageError.hidden=!state.storageError;
   const reference=document.querySelector('.reference');reference.hidden=!state.reference;
-  if(state.reference){const r=state.reference;const label=document.querySelector('.reference-label');label.textContent=(r.status==='loading'?'正在读取：':r.status==='error'?'读取失败：':'正在引用：')+r.label+(r.note?' · '+r.note:'');label.title=label.textContent;document.querySelector('#remove-reference').disabled=state.busy;}
-  send.setAttribute('aria-label',state.busy?'停止生成':'发送');updateSendTitle();
+  if(state.reference){const r=state.reference;const label=document.querySelector('.reference-label');label.textContent=(r.status==='loading'?L.refLoading:r.status==='error'?L.refError:L.refReady)+r.label+(r.note?' · '+r.note:'');label.title=label.textContent;document.querySelector('#remove-reference').disabled=state.busy;}
+  send.setAttribute('aria-label',state.busy?L.stop:L.send);updateSendTitle();
   send.innerHTML=state.busy?'<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/></svg>':'<svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>';
   document.querySelector('.session-toggle').disabled=!!state.historyLoading;document.querySelector('.session-new').disabled=!!state.historyLoading;
   renderSessions();updateStatus();updateDraft();pendingScroll=nextScroll;restoreScroll();
@@ -360,7 +479,7 @@ if(typeof ResizeObserver==='function')new ResizeObserver(restoreScroll).observe(
 for(const trigger of [channelPicker,modelPicker])trigger.addEventListener('click',()=>{
   if(openPicker===trigger){closePicker(true);return;}
   closePicker();closeSessions();openPicker=trigger;trigger.setAttribute('aria-expanded','true');pickerMenu.hidden=false;
-  pickerSearch.value='';pickerSearch.placeholder=trigger===channelPicker?'搜索渠道':'搜索模型';
+  pickerSearch.value='';pickerSearch.placeholder=trigger===channelPicker?L.searchProviders:L.searchModels;
   pickerSearch.setAttribute('aria-label',pickerSearch.placeholder);renderPicker();pickerSearch.focus();
 });
 pickerSearch.addEventListener('input',renderPicker);

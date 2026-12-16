@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, BarChart3, RefreshCw, Search } from 'lucide-react';
 import { openExternal } from '@/lib/tauri';
-import type { Locale } from '@/lib/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { INTELLIGENCE_SOURCE, modelRankings } from '@/lib/modelRankings';
 import './ModelRankings.css';
 
@@ -9,7 +9,7 @@ function price(value: number): string {
   return value === 0 ? '$0' : `$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 9 }).format(value)}`;
 }
 
-export default function ModelRankings({ locale = 'zh-CN' }: { locale?: Locale }) {
+export default function ModelRankings({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
   const zh = locale === 'zh-CN';
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');

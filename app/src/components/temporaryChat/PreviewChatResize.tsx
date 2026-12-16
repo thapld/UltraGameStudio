@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { loadPaneWidth, savePaneWidth } from '@/lib/composerStorage';
+import { useLocale } from '@/lib/useLocale';
 
 const PREVIEW_CHAT_WIDTH_EVENT = 'ugs:preview-chat-width';
 const PREVIEW_CHAT_WIDTH_KEY = 'ultragamestudio.previewChatWidth.v1';
@@ -26,6 +27,7 @@ export function PreviewChatResizeHandle({ onResize, storageKey = PREVIEW_CHAT_WI
   onResize: (width: number) => void;
   storageKey?: string;
 }) {
+  const isZh = useLocale() === 'zh-CN';
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number; width: number; moved: boolean } | null>(null);
 
   const finish = (event: PointerEvent<HTMLDivElement>) => {
@@ -35,7 +37,7 @@ export function PreviewChatResizeHandle({ onResize, storageKey = PREVIEW_CHAT_WI
   };
 
   return <div className="ugs-preview-chat-resize" role="separator" aria-orientation="vertical"
-    aria-label="拖动调整随手聊宽度" title="拖动调整随手聊宽度"
+    aria-label={isZh ? '拖动调整随手聊宽度' : 'Drag to resize Quick Chat width'} title={isZh ? '拖动调整随手聊宽度' : 'Drag to resize Quick Chat width'}
     onPointerDown={(event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
       const width = event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0;

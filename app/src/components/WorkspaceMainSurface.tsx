@@ -5,6 +5,7 @@ import MessagePlatformsPanel from '@/panels/MessagePlatformsPanel';
 import ScheduledTasksPanel from '@/panels/ScheduledTasksPanel';
 import ArtifactsPanel from '@/panels/DownloadsModal';
 import { useStore } from '@/store/useStore';
+import { DEFAULT_LOCALE } from '@/lib/i18n';
 import { sessionSource } from '@/components/temporaryChat/context';
 import { PreviewChatResizeHandle, usePreviewChatWidth } from '@/components/temporaryChat/PreviewChatResize';
 import TemporaryChatFrame from '@/components/temporaryChat/TemporaryChatFrame';
@@ -21,7 +22,9 @@ function wasSessionChatOpen(key: string): boolean {
 }
 
 export default function WorkspaceMainSurface() {
-  const locale = useStore((s) => s.locale);
+  const locale = useStore((s) => s.locale) ?? DEFAULT_LOCALE;
+  const isZh = locale === 'zh-CN';
+  const sessionChatLabel = isZh ? '会话随手聊' : 'Session Quick Chat';
   const assetCenterEnabled = useStore((s) => s.assetCenterEnabled);
   const { surface, setSurface } = useMainSurface();
   const returnToChat = useCallback(() => setSurface('chat'), [setSurface]);
@@ -60,17 +63,17 @@ export default function WorkspaceMainSurface() {
       </div>
       {/* Keep an open frame alive while another session is selected. */}
       {Array.from(sessionChats, ([key, target]) => target && <aside key={key} className="ugs-preview-chat"
-        hidden={key !== panelKey} aria-label="会话随手聊" data-resized={width !== null}
+        hidden={key !== panelKey} aria-label={sessionChatLabel} data-resized={width !== null}
         data-file-preview-ignore-outside-pointer="true"
         style={width === null ? undefined : { '--ugs-preview-chat-width': `${width}px` } as CSSProperties}>
         <PreviewChatResizeHandle onResize={resize} storageKey={SESSION_CHAT_WIDTH_KEY} />
         <div className="ugs-preview-chat-heading">
-          <span className="ugs-preview-chat-mark" aria-hidden="true">✦</span><span>会话随手聊</span>
-          <button type="button" aria-label="关闭会话随手聊" title="关闭随手聊" onClick={() => setSessionChat(key, null)}>
+          <span className="ugs-preview-chat-mark" aria-hidden="true">✦</span><span>{sessionChatLabel}</span>
+          <button type="button" aria-label={isZh ? '关闭会话随手聊' : 'Close Session Quick Chat'} title={isZh ? '关闭随手聊' : 'Close Quick Chat'} onClick={() => setSessionChat(key, null)}>
             <X size={15} />
           </button>
         </div>
-        <TemporaryChatFrame source={sessionSource(target.sessionId, target.workspace)} title="会话随手聊" updateSource />
+        <TemporaryChatFrame source={sessionSource(target.sessionId, target.workspace)} title={sessionChatLabel} updateSource />
       </aside>)}
     </div>
     {surface === 'message-platforms' && <MessagePlatformsPanel onClose={returnToChat} />}

@@ -36,11 +36,11 @@ it('opens on hover, defaults to today, switches dates, reacts to new calls and c
 
 it('closes with Escape and returns focus to the trigger', async () => {
   await act(async () => root.render(<AgentUsage />));
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Agent 使用情况"]')!.focus());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Agent usage"]')!.focus());
   await act(async () => host.querySelector<HTMLSelectElement>('select')!.focus());
   await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(host.querySelector('#ugs-agent-usage-panel')).toBeNull();
-  expect(document.activeElement?.getAttribute('aria-label')).toBe('Agent 使用情况');
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Agent usage');
 });
 
 it('shows active calls from all sessions without inventing token counts', async () => {
@@ -51,9 +51,9 @@ it('shows active calls from all sessions without inventing token counts', async 
   await act(async () => { id = startActiveAgentUsage({ recordedAt: now, application: 'codex', provider: 'Kuro', model: 'astra' }); });
   const active = host.querySelector<HTMLTableRowElement>('tr[data-status="running"]')!;
   expect(active.textContent).toContain('astra');
-  expect(active.textContent).toContain('进行中');
+  expect(active.textContent).toContain('Running');
   expect(active.textContent).toContain('—');
-  expect(host.textContent).toContain('全部会话');
+  expect(host.textContent).toContain('All sessions');
   expect(host.textContent).toContain('terra');
   await act(async () => updateActiveAgentUsage(id, { inputTokens: 100, outputTokens: 20, cachedInputTokens: 30, hasUsage: true }));
   expect(active.textContent).toContain('70');

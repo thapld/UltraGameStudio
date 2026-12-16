@@ -13,7 +13,7 @@ export const SUPPORTED_LOCALES = [
 ] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
-export const DEFAULT_LOCALE: Locale = 'zh-CN';
+export const DEFAULT_LOCALE: Locale = 'en-US';
 
 export interface PromptItemLocaleValue {
   label: string;
@@ -2139,6 +2139,11 @@ const UI_FULL = {
     'workspaceList.alreadyExists': 'Workspace "{name}" already exists. Switched to it.',
     'workspaceList.addRemote': 'Add cloud project…',
     'workspaceList.remoteBadge': 'Cloud',
+    'projectTabs.ariaLabel': 'Project tabs',
+    'projectTabs.empty': 'No projects yet',
+    'projectTabs.addLocal': 'Add local project',
+    'projectTabs.addRemote': 'Add remote project',
+    'projectTabs.projectSettings': 'Project settings',
     'remoteWorkspace.statusChecking': 'Checking',
     'remoteWorkspace.statusConnected': 'Connected',
     'remoteWorkspace.statusFailed': 'Disconnected',
@@ -2152,6 +2157,33 @@ const UI_FULL = {
     'remoteWorkspace.connectionMissing': 'Not configured. Connect the cloud service once before creating a project.',
     'remoteWorkspace.connectionEdit': 'Configure cloud service',
     'remoteWorkspace.connectionHide': 'Collapse',
+    'remoteWorkspace.authEmail': 'Email login',
+    'remoteWorkspace.authToken': 'Access token',
+    'remoteWorkspace.email': 'Email',
+    'remoteWorkspace.password': 'Password',
+    'remoteWorkspace.emailCode': '6-digit verification code',
+    'remoteWorkspace.login': 'Sign in',
+    'remoteWorkspace.register': 'Sign up',
+    'remoteWorkspace.verifyEmail': 'Verify email',
+    'remoteWorkspace.resendCode': 'Resend code',
+    'remoteWorkspace.forgotPassword': 'Forgot password',
+    'remoteWorkspace.resetPassword': 'Reset password',
+    'remoteWorkspace.emailLoggedIn': 'Signed in',
+    'remoteWorkspace.emailLoginRequired': 'This runner has multi-user mode enabled. Please sign in with email.',
+    'remoteWorkspace.emailCodeSent': 'Verification code sent. Check your email.',
+    'remoteWorkspace.emailVerified': 'Email verified and sign-in saved.',
+    'remoteWorkspace.gateTitle': 'Verify identity',
+    'remoteWorkspace.gateSubtitle': 'Verify your email before adding a remote project. Once verified, an account is assigned with access scoped to your own projects.',
+    'remoteWorkspace.gateServerLabel': 'Remote server URL',
+    'remoteWorkspace.gateContinue': 'Continue',
+    'remoteWorkspace.gateAssignedUser': 'Assigned account',
+    'remoteWorkspace.gateVerifiedHint': 'Identity verified. Opening remote project setup…',
+    'remoteWorkspace.gateEnter': 'Open remote project setup',
+    'remoteWorkspace.gateNeedServer': 'Enter a remote server URL first.',
+    'remoteWorkspace.gateServerUnreachable': 'Unable to reach the remote server. Check the URL and network, then try again.',
+    'remoteWorkspace.gateMultiuserDisabled': 'Multi-user email authentication is not enabled on this backend (authMode is not multiuser), so sign-up/sign-in is unavailable. Restart the runner in multiuser mode with UGS_RUNNER_AUTH_MODE=multiuser, UGS_RUNNER_JWT_SECRET, and SMTP configured.',
+    'remoteWorkspace.signedInAs': 'Signed in as',
+    'remoteWorkspace.switchAccount': 'Switch account',
     'remoteWorkspace.serverUrl': 'Server URL',
     'remoteWorkspace.serverUrlHint': 'Global cloud service URL, not project-specific.',
     'remoteWorkspace.token': 'Access token',
@@ -3322,6 +3354,9 @@ const UI_FULL = {
     'settings.models.grokAccountSignedIn': 'Signed in as {email}',
     'settings.models.grokAccountHelp':
       'Leave the API key blank to use the local grok login (Grok subscription quota). After the unified CLI (2.x) is signed in, the model list includes the subscription Claude, GPT, and Gemini models, billed from prepaid credit. The Grok Build desktop login is not shared with the CLI; authorize here once.',
+    'settings.models.minimaxLogin': 'Local mcode login',
+    'settings.models.minimaxHelp':
+      'Leave the API key blank to use your local mcode login session. Enter models as provider/model (e.g. minimax/MiniMax-M3), or leave blank for the CLI default.',
     'settings.models.statusUnavailable': 'Unavailable',
     'settings.models.runtimeMode': 'Runtime mode',
     'settings.models.runtimeModeDirect': 'Direct API',
@@ -7506,6 +7541,14 @@ export function localeAiName(locale: Locale): string {
 
 export function languageAdaptationPrompt(locale: Locale): string {
   const language = localeAiName(locale);
+  if (locale !== 'zh-CN') {
+    return [
+      '',
+      `Language requirement (high priority): The current UI language is ${language} (${locale}).`,
+      `Unless the user explicitly requests a different language in this turn, all user-facing explanations, answers, workflow names, node labels, node prompts, and other visible output must be written in ${language}.`,
+      'Do not switch to another language on your own because of code, error messages, or tool output.',
+    ].join('\n');
+  }
   return [
     '',
     `语言要求（高优先级）：当前界面语言是 ${language} (${locale})。`,
@@ -7524,6 +7567,9 @@ export function languageAdaptationPrompt(locale: Locale): string {
  */
 export function languageDirectiveReminder(locale: Locale): string {
   const language = localeAiName(locale);
+  if (locale !== 'zh-CN') {
+    return `\n\n[Language Directive] Regardless of the language of prior context, tool output, code, or file paths, write the entire body of this response in ${language}. When covering multiple topics or steps, use \`---\` dividers or level-2/3 headings (\`##\`/\`###\`) to separate sections for readability.`;
+  }
   return `\n\n[语言强制] 不论上文、工具输出、代码或文件路径是什么语言，本次回复正文必须完整使用${language}撰写。回复涉及多个主题或步骤时，用 \`---\` 分割线或二/三级标题（\`##\`/\`###\`）分隔各段落，便于阅读。`;
 }
 

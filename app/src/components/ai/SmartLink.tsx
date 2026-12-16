@@ -1,6 +1,7 @@
 import { isValidElement, type MouseEvent, type ReactNode } from 'react';
 import { ExternalLink, Image as ImageIcon } from 'lucide-react';
 import { openExternal } from '@/lib/tauri';
+import { useLocale } from '@/lib/useLocale';
 import { parseFileRef, type FileRef } from './lib/filePath';
 import FileChip, { type OpenFileFn } from './FileChip';
 import AudioPlayer from './AudioPlayer';
@@ -28,6 +29,7 @@ export default function SmartLink({
   cwd?: string;
   defaultModelAnimations?: string[];
 }) {
+  const isZh = useLocale() === 'zh-CN';
   const url = href ?? '';
   const labelText = childrenToText(children);
   const isAudioUrl =
@@ -77,7 +79,7 @@ export default function SmartLink({
         type="button"
         onClick={() => void onOpenFile(createImagePreviewRef(url, labelText))}
         data-file-preview-trigger="true"
-        title="在右侧预览"
+        title={isZh ? '在右侧预览' : 'Preview on the right'}
         className="inline-flex items-center gap-0.5 text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
       >
         {children}

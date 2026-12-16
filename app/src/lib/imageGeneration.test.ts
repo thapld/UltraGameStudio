@@ -1,3 +1,4 @@
+import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateCloudflareImage, tauriAvailable } from '@/lib/tauri';
 import {
@@ -15,6 +16,9 @@ import {
   stripImageCommand,
 } from './imageGeneration';
 
+const tauriIpc = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriIpc.invoke }));
+
 vi.mock('@/lib/tauri', async () => ({
   ...(await vi.importActual<object>('@/lib/tauri')),
   generateCloudflareImage: vi.fn(),
@@ -22,7 +26,10 @@ vi.mock('@/lib/tauri', async () => ({
 }));
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  tauriIpc.invoke.mockReset();
+  delete (globalThis as Record<string, unknown>).isTauri;
   vi.mocked(generateCloudflareImage).mockReset();
   vi.mocked(tauriAvailable).mockReset();
   vi.mocked(tauriAvailable).mockReturnValue(false);
@@ -571,5 +578,48 @@ describe('flow-router preset and /images/edits reskin', () => {
     expect(fallbackInit?.headers).toEqual({
       Authorization: 'Bearer fr-token',
     });
+  });
+
+  it('forwards img traceId through tauriFetch without mutating headers and redacts secrets on error', async () => {
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.mocked(tauriAvailable).mockReturnValue(true);
+    Object.defineProperty(globalThis, 'isTauri', { configurable: true, value: true });
+    tauriIpc.invoke.mockResolvedValueOnce({
+      status: 500,
+      statusText: 'Internal Server Error',
+      headers: [{ name: 'Content-Type', value: 'text/plain' }],
+      bodyBase64: btoa('upstream failed with Bearer fr-secret-token and api_key=leak_me'),
+      url: 'https://vps.example.com/v1/images/generations',
+    });
+
+    await expect(
+      generateImage(
+        {
+          prompt: 'cyber shield',
+          providerId: 'flow-router',
+          model: 'gemini-3-pro-image-preview',
+        },
+        {
+          ...DEFAULT_IMAGE_GENERATION_SETTINGS,
+          providerKeys: { 'flow-router': 'fr-secret-token' },
+          providerBaseUrls: { 'flow-router': 'https://vps.example.com/v1' },
+        },
+      ),
+    ).rejects.toSatisfy((err: Error) => {
+      expect(err.message).toMatch(/^500 Internal Server Error:.*\[trace=img-[0-9a-z]+-[0-9a-z]{6}\]$/);
+      expect(err.message).toContain('Bearer [REDACTED]');
+      expect(err.message).toContain('api_key=[REDACTED]');
+      expect(err.message).not.toContain('fr-secret-token');
+      expect(err.message).not.toContain('leak_me');
+      return true;
+    });
+
+    expect(tauriIpc.invoke).toHaveBeenCalledTimes(1);
+    const reqPayload = tauriIpc.invoke.mock.calls[0]?.[1]?.request as {
+      traceId?: string;
+      headers: Array<{ name: string; value: string }>;
+    };
+    expect(reqPayload.traceId).toMatch(/^img-/);
+    expect(reqPayload.headers.some((h) => h.name.toLowerCase().includes('trace'))).toBe(false);
   });
 });

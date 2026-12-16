@@ -40,6 +40,26 @@ const SECRET_NAMES = [
   TAMI_CREDENTIALS_SECRET,
 ];
 
+export const DESKTOP_NO_PLAINTEXT_SECRETS: readonly string[] = [
+  ...SECRET_NAMES,
+];
+
+const DESKTOP_NO_PLAINTEXT_SECRET_SET = new Set<string>(
+  DESKTOP_NO_PLAINTEXT_SECRETS,
+);
+
+/**
+ * Returns true when plaintext `localStorage` fallback is blocked on Tauri desktop
+ * for the given secret (or in general when `secretName` is omitted).
+ */
+export function isDesktopPlaintextFallbackBlocked(
+  secretName?: string,
+): boolean {
+  if (!isTauri()) return false;
+  if (secretName === undefined) return true;
+  return DESKTOP_NO_PLAINTEXT_SECRET_SET.has(secretName);
+}
+
 const GENERATION_LEGACY_STORAGE_TARGETS: ReadonlyArray<
   readonly [relPath: string, legacyKey: string]
 > = [
@@ -1024,7 +1044,9 @@ async function loadSecureStorage(): Promise<void> {
     secureReady = false;
     initializationError = err;
     console.warn(
-      "[secureStorage] initialization failed; keeping localStorage fallback",
+      isTauri()
+        ? "[secureStorage] initialization failed; desktop plaintext localStorage fallback is disabled"
+        : "[secureStorage] initialization failed; keeping localStorage fallback",
       err,
     );
   }
@@ -1047,17 +1069,12 @@ export function initializeSecureStorage(): Promise<void> {
 }
 
 /**
- * 同步把内存中的密钥记录回写进 localStorage 对应位置，作为「进程即将被终止
- * （如系统托盘右键菜单退出）时 OS keychain 异步写可能尚未落盘」的兜底。
- *
- * 这是纯同步操作（localStorage.setItem），可在 beforeunload / 退出握手事件里
- * 安全调用。下次启动时 initializeSecureStorage 的迁移逻辑（migrateLocalStorageSecrets）
- * 只会在原生逻辑记录从未存储（读取结果省略该记录）时导入明文 key，并经回读
- * 校验后剥离。已有原生记录（包括删除标记及缺失的单项）始终优先，避免旧副本
- * 回滚新值或复活已删除的 key；读取失败时保留恢复副本，不自动覆盖。
+ * 同步把内存中的密钥记录回写进 localStorage 对应位置，仅用于非桌面（浏览器 /
+ * dev）模式下的 beforeunload 兜底；在 Tauri 桌面端已强制禁用任何明文 localStorage
+ * 密钥回写（由 `flushSecureStorage()` 负责落盘 OS keychain）。
  */
 export function flushSecretsToLocalStorageFallback(): void {
-  if (!hasWindow()) return;
+  if (isDesktopPlaintextFallbackBlocked() || !hasWindow()) return;
 
   const providerKeys = readSecureRecord(PROVIDER_API_KEYS_SECRET);
   if (Object.keys(providerKeys).length > 0) {

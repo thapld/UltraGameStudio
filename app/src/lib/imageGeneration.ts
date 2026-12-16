@@ -4,6 +4,7 @@ import {
   writeSettingsRaw,
 } from '@/lib/generationSettingsStore';
 import { generateCloudflareImage, tauriAvailable, tauriFetch } from '@/lib/tauri';
+import { createTraceId, redactLogSecrets } from '@/lib/traceId';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
 import { APP_VERSION } from '@/lib/updateCheck';
 
@@ -1278,6 +1279,7 @@ export async function generateImage(
     providerId,
     request,
   );
+  const traceId = createTraceId('img');
   const images = await generateWithProvider(
     providerId,
     prompt,
@@ -1288,6 +1290,7 @@ export async function generateImage(
       ...request,
       removeBackground: effectiveRemoveBackground,
     },
+    traceId,
   );
   const includeRemoveBackground =
     providerId === 'flow-router' ||
@@ -1313,6 +1316,7 @@ async function generateWithProvider(
   settings: ImageGenerationSettings,
   signal?: AbortSignal,
   request?: ImageGenerationRequest,
+  traceId?: string,
 ): Promise<string[]> {
   switch (imageProviderById(providerId, settings).apiKind) {
     case 'cloudflare':
@@ -1325,7 +1329,7 @@ async function generateWithProvider(
       return generateSiliconFlow(providerId, prompt, model, settings, signal);
     case 'openai-images':
     case 'zhipu-openai':
-      return generateOpenAiImages(providerId, prompt, model, settings, signal, request);
+      return generateOpenAiImages(providerId, prompt, model, settings, signal, request, traceId);
     case 'google-gemini-image':
       return generateGoogleGeminiImage(providerId, prompt, model, settings, signal);
     case 'google-imagen':
@@ -1460,6 +1464,7 @@ async function generateOpenAiImages(
   settings: ImageGenerationSettings,
   signal?: AbortSignal,
   request?: ImageGenerationRequest,
+  traceId?: string,
 ): Promise<string[]> {
   const provider = imageProviderById(providerId, settings);
   const apiKey = settings.providerKeys[providerId]?.trim();
@@ -1467,6 +1472,7 @@ async function generateOpenAiImages(
   const baseUrl = imageProviderBaseUrl(providerId, settings);
   const size = resolveImageSize(request ?? {});
   const n = resolveImageCount(request?.n);
+  const fetchOptions = traceId ? { traceId } : undefined;
   const referenceImages = (request?.referenceImages ?? [])
     .map((img) => img.trim())
     .filter(Boolean)
@@ -1480,18 +1486,22 @@ async function generateOpenAiImages(
     };
     if (apiKey) jsonHeaders.Authorization = `Bearer ${apiKey}`;
 
-    let response = await tauriFetch(editsUrl, {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify({
-        model,
-        prompt: editPrompt,
-        images: referenceImages,
-        size,
-        n,
-      }),
-      signal,
-    });
+    let response = await tauriFetch(
+      editsUrl,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          model,
+          prompt: editPrompt,
+          images: referenceImages,
+          size,
+          n,
+        }),
+        signal,
+      },
+      fetchOptions,
+    );
 
     if (response.status === 415) {
       const form = new FormData();
@@ -1514,41 +1524,53 @@ async function generateOpenAiImages(
         const contentType = encoded.headers.get('content-type');
         if (contentType) multipartHeaders['Content-Type'] = contentType;
         const bodyBytes = new Uint8Array(await encoded.arrayBuffer());
-        response = await tauriFetch(editsUrl, {
-          method: 'POST',
-          headers: multipartHeaders,
-          body: bodyBytes,
-          signal,
-        });
+        response = await tauriFetch(
+          editsUrl,
+          {
+            method: 'POST',
+            headers: multipartHeaders,
+            body: bodyBytes,
+            signal,
+          },
+          fetchOptions,
+        );
       } else {
-        response = await tauriFetch(editsUrl, {
-          method: 'POST',
-          headers: multipartHeaders,
-          body: form,
-          signal,
-        });
+        response = await tauriFetch(
+          editsUrl,
+          {
+            method: 'POST',
+            headers: multipartHeaders,
+            body: form,
+            signal,
+          },
+          fetchOptions,
+        );
       }
     }
-    return imagesFromResponse(response);
+    return imagesFromResponse(response, traceId, [apiKey]);
   }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await tauriFetch(`${baseUrl}/images/generations`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      prompt,
-      n,
-      size,
-      response_format: 'url',
-    }),
-    signal,
-  });
-  return imagesFromResponse(response);
+  const response = await tauriFetch(
+    `${baseUrl}/images/generations`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        prompt,
+        n,
+        size,
+        response_format: 'url',
+      }),
+      signal,
+    },
+    fetchOptions,
+  );
+  return imagesFromResponse(response, traceId, [apiKey]);
 }
 
 async function generateGoogleGeminiImage(
@@ -2220,10 +2242,16 @@ async function generateComfyUi(
   return images;
 }
 
-async function imagesFromResponse(response: Response): Promise<string[]> {
+async function imagesFromResponse(
+  response: Response,
+  traceId?: string,
+  extraSecrets: ReadonlyArray<string | undefined | null> = [],
+): Promise<string[]> {
+  const suffix = traceId ? ` [trace=${traceId}]` : '';
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`${response.status} ${response.statusText}${text ? `: ${text}` : ''}`);
+    const detail = text ? `: ${redactLogSecrets(text, extraSecrets)}` : '';
+    throw new Error(`${response.status} ${response.statusText}${detail}${suffix}`);
   }
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType.startsWith('image/')) {
@@ -2233,7 +2261,7 @@ async function imagesFromResponse(response: Response): Promise<string[]> {
   const json = (await response.json()) as Record<string, unknown>;
   const images = imagesFromJson(json);
   if (images.length > 0) return images;
-  throw new Error('Provider returned no image.');
+  throw new Error(`Provider returned no image.${suffix}`);
 }
 
 function imagesFromJson(json: Record<string, unknown>): string[] {

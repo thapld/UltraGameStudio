@@ -9,15 +9,22 @@ const mocks = vi.hoisted(() => ({
   tauriInvoke: vi.fn<(command: string, args?: unknown) => Promise<unknown>>(
     async () => null,
   ),
+  freeChannelAutoKeys: vi.fn(async () => ({})),
+  freeProxyEnsure: vi.fn<
+    (channels: unknown[]) => Promise<{ port: number; token?: string }>
+  >(async () => ({ port: 8766, token: 'fixture-proxy-token' })),
+  isTauri: true,
   tauriAvailable: false,
 }));
 
 vi.mock('@/lib/tauri', () => ({
-  isTauri: () => true,
+  isTauri: () => mocks.isTauri,
   tauriAvailable: () => mocks.tauriAvailable,
   secureSecretGetMany: mocks.secureSecretGetMany,
   secureSecretSet: mocks.secureSecretSet,
   secureSecretDelete: mocks.secureSecretDelete,
+  freeChannelAutoKeys: mocks.freeChannelAutoKeys,
+  freeProxyEnsure: mocks.freeProxyEnsure,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -437,5 +444,292 @@ describe('generation provider keys and Tami credentials persistence', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+function dumpAllLocalStorage(): string {
+  const entries: Array<[string, string | null]> = [];
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    if (key !== null) entries.push([key, window.localStorage.getItem(key)]);
+  }
+  return JSON.stringify(entries);
+}
+
+describe('desktop plaintext localStorage lock (Option A — all 8 secrets)', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    mocks.isTauri = true;
+    mocks.tauriAvailable = true;
+    mocks.secureSecretGetMany.mockResolvedValue({});
+    mocks.secureSecretSet.mockResolvedValue(undefined);
+    mocks.secureSecretDelete.mockResolvedValue(undefined);
+    mocks.tauriInvoke.mockResolvedValue(null);
+    mocks.freeProxyEnsure.mockResolvedValue({
+      port: 8766,
+      token: 'fixture-proxy-secret-token',
+    });
+    const secure = await import('@/lib/secureStorage');
+    secure.resetSecureStorageForTests();
+  });
+
+  it('registers all 8 secret buckets in DESKTOP_NO_PLAINTEXT_SECRETS and blocks them only on Tauri desktop', async () => {
+    const secure = await import('@/lib/secureStorage');
+    const allEight = [
+      secure.PROVIDER_API_KEYS_SECRET,
+      secure.GATEWAY_CHANNEL_API_KEYS_SECRET,
+      secure.FREE_CHANNEL_API_KEYS_SECRET,
+      secure.FREE_PROXY_TOKEN_SECRET,
+      secure.REMOTE_WORKSPACE_SECRET,
+      secure.REMOTE_RUNNER_CONNECTION_SECRET,
+      secure.GENERATION_PROVIDER_KEYS_SECRET,
+      secure.TAMI_CREDENTIALS_SECRET,
+    ];
+
+    expect(secure.DESKTOP_NO_PLAINTEXT_SECRETS).toEqual(allEight);
+    mocks.isTauri = true;
+    expect(secure.isDesktopPlaintextFallbackBlocked()).toBe(true);
+    for (const secretName of allEight) {
+      expect(secure.isDesktopPlaintextFallbackBlocked(secretName)).toBe(true);
+    }
+    expect(secure.isDesktopPlaintextFallbackBlocked('unknown.secret')).toBe(false);
+
+    mocks.isTauri = false;
+    expect(secure.isDesktopPlaintextFallbackBlocked()).toBe(false);
+    for (const secretName of allEight) {
+      expect(secure.isDesktopPlaintextFallbackBlocked(secretName)).toBe(false);
+    }
+  });
+
+  it('never writes any of the 8 secrets to localStorage on desktop quit flush or keychain write failure', async () => {
+    const secure = await import('@/lib/secureStorage');
+    await secure.initializeSecureStorage();
+
+    window.localStorage.setItem(
+      'ugs_providers',
+      JSON.stringify([{ id: 'p1', kind: 'anthropic', name: 'P1', baseUrl: '' }]),
+    );
+    window.localStorage.setItem(
+      'ugs_model_gateway_v1',
+      JSON.stringify({
+        version: 1,
+        providers: [{ id: 'p1', channels: [{ id: 'default' }] }],
+      }),
+    );
+
+    const canarySecrets = {
+      provider: 'sk-desktop-provider-canary',
+      gateway: 'sk-desktop-gateway-canary',
+      freeChannel: 'sk-desktop-free-channel-canary',
+      freeProxy: 'tok-desktop-free-proxy-canary',
+      remoteWorkspace: 'tok-desktop-remote-ws-canary',
+      remoteRunner: 'tok-desktop-remote-runner-canary',
+      generation: 'sk-desktop-generation-canary',
+      tami: 'tami_sk_desktop_canary',
+    };
+
+    mocks.secureSecretSet.mockRejectedValue(new Error('keychain write denied'));
+
+    secure.writeSecureRecord(secure.PROVIDER_API_KEYS_SECRET, {
+      p1: canarySecrets.provider,
+    });
+    secure.writeSecureRecord(secure.GATEWAY_CHANNEL_API_KEYS_SECRET, {
+      [secure.gatewayChannelSecretKey('p1', 'default')]: canarySecrets.gateway,
+    });
+    secure.writeSecureRecord(secure.FREE_CHANNEL_API_KEYS_SECRET, {
+      groq: canarySecrets.freeChannel,
+    });
+    secure.writeSecureSecret(
+      secure.FREE_PROXY_TOKEN_SECRET,
+      canarySecrets.freeProxy,
+    );
+    secure.writeSecureRecord(secure.REMOTE_WORKSPACE_SECRET, {
+      'rw1:token': canarySecrets.remoteWorkspace,
+    });
+    secure.writeSecureRecord(secure.REMOTE_RUNNER_CONNECTION_SECRET, {
+      token: canarySecrets.remoteRunner,
+    });
+    secure.writeSecureRecord(secure.GENERATION_PROVIDER_KEYS_SECRET, {
+      [secure.generationProviderSecretKey(
+        'settings/imageGeneration.v1.json',
+        'flow-router',
+      )]: canarySecrets.generation,
+    });
+    secure.writeSecureRecord(secure.TAMI_CREDENTIALS_SECRET, {
+      apiKey: canarySecrets.tami,
+    });
+
+    secure.flushSecretsToLocalStorageFallback();
+    await expect(secure.flushSecureStorage()).rejects.toThrow(/安全存储写入失败/);
+    secure.flushSecretsToLocalStorageFallback();
+
+    const dumped = dumpAllLocalStorage();
+    for (const secret of Object.values(canarySecrets)) {
+      expect(dumped).not.toContain(secret);
+    }
+    expect(window.localStorage.getItem('ugs_free_channel_keys_v1')).toBeNull();
+    expect(window.localStorage.getItem('ugs_free_proxy_token_v1')).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem('ugs_providers')!)[0].apiKey).toBeUndefined();
+    expect(
+      JSON.parse(window.localStorage.getItem('ugs_model_gateway_v1')!).providers[0]
+        .channels[0].apiKey,
+    ).toBeUndefined();
+  });
+
+  it('logs desktop fallback disabled and leaves localStorage secret-free when keychain initialization fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const secure = await import('@/lib/secureStorage');
+      mocks.secureSecretGetMany.mockRejectedValue(
+        new Error('keychain unavailable'),
+      );
+
+      await secure.initializeSecureStorage();
+      secure.flushSecretsToLocalStorageFallback();
+
+      expect(secure.secureStorageAvailable()).toBe(false);
+      expect(window.localStorage.length).toBe(0);
+
+      // Force top-level loadSecureStorage catch path via failed first-time migration
+      secure.resetSecureStorageForTests();
+      mocks.secureSecretGetMany.mockResolvedValue({});
+      window.localStorage.setItem(
+        'ugs_providers',
+        JSON.stringify([{ id: 'p1', apiKey: 'sk-init-fail-canary' }]),
+      );
+      mocks.secureSecretSet.mockRejectedValue(new Error('migration write denied'));
+      await secure.initializeSecureStorage();
+
+      expect(
+        warn.mock.calls.some((args) =>
+          String(args[0]).includes('desktop plaintext localStorage fallback is disabled'),
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('fails closed in freeChannels when Tauri keychain is unavailable without writing plaintext keys or proxy token to localStorage', async () => {
+    const secure = await import('@/lib/secureStorage');
+    const freeChannels = await import('@/lib/freeChannels');
+
+    mocks.secureSecretGetMany.mockRejectedValue(new Error('keychain locked'));
+    await secure.initializeSecureStorage();
+    expect(secure.secureStorageAvailable()).toBe(false);
+
+    expect(freeChannels.setFreeChannelKey('groq', 'sk-free-fail-closed')).toBe(
+      false,
+    );
+    expect(
+      freeChannels.applyFreeChannelEnvKeys({ groq: 'sk-env-fail-closed' }),
+    ).toEqual([]);
+    expect(
+      freeChannels.importFreeChannelsConfig({
+        keys: { groq: 'sk-import-fail-closed' },
+        models: {},
+      }),
+    ).toEqual({ keys: 0, models: 0, skipped: 0 });
+
+    mocks.freeProxyEnsure.mockResolvedValueOnce({
+      port: 8770,
+      token: 'tok-proxy-fail-closed',
+    });
+    await freeChannels.ensureFreeProxy();
+    const providers = freeChannels.freeChannelGatewayProviders();
+
+    const dumped = dumpAllLocalStorage();
+    expect(dumped).not.toContain('sk-free-fail-closed');
+    expect(dumped).not.toContain('sk-env-fail-closed');
+    expect(dumped).not.toContain('sk-import-fail-closed');
+    expect(dumped).not.toContain('tok-proxy-fail-closed');
+    expect(window.localStorage.getItem('ugs_free_channel_keys_v1')).toBeNull();
+    expect(window.localStorage.getItem('ugs_free_proxy_token_v1')).toBeNull();
+    expect(providers[0].channels[0].apiKey).toBe('freecc');
+  });
+
+  it('stores freeChannels keys and proxy token in keychain when ready on Tauri and leaves localStorage empty', async () => {
+    const secure = await import('@/lib/secureStorage');
+    const freeChannels = await import('@/lib/freeChannels');
+
+    await secure.initializeSecureStorage();
+    expect(secure.secureStorageAvailable()).toBe(true);
+
+    expect(freeChannels.setFreeChannelKey('groq', 'sk-free-keychain')).toBe(
+      true,
+    );
+    mocks.freeProxyEnsure.mockResolvedValueOnce({
+      port: 8771,
+      token: 'tok-proxy-keychain',
+    });
+    await freeChannels.ensureFreeProxy();
+    await secure.flushSecureStorage();
+
+    expect(
+      secure.readSecureRecord(secure.FREE_CHANNEL_API_KEYS_SECRET),
+    ).toEqual({ groq: 'sk-free-keychain' });
+    expect(secure.readSecureSecret(secure.FREE_PROXY_TOKEN_SECRET)).toBe(
+      'tok-proxy-keychain',
+    );
+    const dumped = dumpAllLocalStorage();
+    expect(dumped).not.toContain('sk-free-keychain');
+    expect(dumped).not.toContain('tok-proxy-keychain');
+  });
+
+  it('preserves browser/dev localStorage fallback when isTauri() is false', async () => {
+    mocks.isTauri = false;
+    mocks.tauriAvailable = false;
+    const secure = await import('@/lib/secureStorage');
+    const freeChannels = await import('@/lib/freeChannels');
+
+    await secure.initializeSecureStorage();
+    window.localStorage.setItem(
+      'ugs_providers',
+      JSON.stringify([{ id: 'p1', kind: 'anthropic', name: 'P1', baseUrl: '' }]),
+    );
+    window.localStorage.setItem(
+      'ugs_model_gateway_v1',
+      JSON.stringify({
+        version: 1,
+        providers: [{ id: 'p1', channels: [{ id: 'default' }] }],
+      }),
+    );
+
+    secure.writeSecureRecord(secure.PROVIDER_API_KEYS_SECRET, {
+      p1: 'sk-browser-provider',
+    });
+    secure.writeSecureRecord(secure.GATEWAY_CHANNEL_API_KEYS_SECRET, {
+      [secure.gatewayChannelSecretKey('p1', 'default')]: 'sk-browser-gateway',
+    });
+    secure.writeSecureRecord(secure.FREE_CHANNEL_API_KEYS_SECRET, {
+      groq: 'sk-browser-free',
+    });
+    secure.writeSecureSecret(
+      secure.FREE_PROXY_TOKEN_SECRET,
+      'tok-browser-proxy',
+    );
+
+    secure.flushSecretsToLocalStorageFallback();
+
+    expect(
+      JSON.parse(window.localStorage.getItem('ugs_providers')!)[0].apiKey,
+    ).toBe('sk-browser-provider');
+    expect(
+      JSON.parse(window.localStorage.getItem('ugs_model_gateway_v1')!).providers[0]
+        .channels[0].apiKey,
+    ).toBe('sk-browser-gateway');
+    expect(
+      JSON.parse(window.localStorage.getItem('ugs_free_channel_keys_v1')!),
+    ).toEqual({ groq: 'sk-browser-free' });
+    expect(window.localStorage.getItem('ugs_free_proxy_token_v1')).toBe(
+      'tok-browser-proxy',
+    );
+    expect(freeChannels.setFreeChannelKey('deepseek', 'sk-browser-ds')).toBe(
+      true,
+    );
+    expect(
+      JSON.parse(window.localStorage.getItem('ugs_free_channel_keys_v1')!),
+    ).toMatchObject({ groq: 'sk-browser-free', deepseek: 'sk-browser-ds' });
   });
 });

@@ -32,3 +32,7 @@
 - 2026-12-16 [D-023]: Normalize stored legacy Chinese status/timing prefixes at render time in `messageText.ts`/`LazyMessageContent`/`MessageContent` — zero disk mutation, lossless `zh-CN`.
 - 2026-12-16 [D-024]: Localize unguarded chat/runtime emitters (`remoteChatTurn`, `run-node`, `failure`, `MessagePlatformRunner`, `SkillLearningRecovery`, `useStore`) via optional `locale`.
 - 2026-12-16 [D-025]: Exempt `"__unassigned__"` with `"__default__"` in Rust `skills/{host,service}.rs` when `origin.cwd.is_none()` — mirrors `isDefaultWorkspaceAlias`, fixes `frozen cwd` errors.
+- 2026-12-16 [D-026] [Locked — Gate 1]: Option A (#4): Enable release `tauri_plugin_log` (5 MB × `KeepSome(5)`, `Info` for app + `Warn` for noisy crates `ureq`/`reqwest`/`hyper`/`hyper_util`/`rustls`/`tao`/`wry`), pure-Rust `log_redact`, and `TauriFetchOptions.traceId` → `proxy_http`.
+- 2026-12-16 [D-027] [Locked — Gate 1]: Option A (#3): Keep `PRAGMA synchronous=FULL` under `PRAGMA journal_mode=WAL`, `-wal`/`-shm` `safe_chain`, `idx_receipts_lookup`/`idx_batches_origin`, and `PRAGMA user_version=1` in `skills/state.rs`.
+- 2026-12-16 [D-028] [Locked — Gate 1]: Option A (#7): Block plaintext `localStorage` fallback on Tauri desktop for all 8 secrets (`flushSecretsToLocalStorageFallback` + `freeChannels.ts`); keep browser fallback.
+- 2026-12-16 [D-029] [Locked — Scope]: Group A excludes Group C (`backend/*`, `docker-compose*.yml` per `D-002`), Group B (Prompt Caching, `free_proxy_stop`, Circuit Breaker), and lockfiles.

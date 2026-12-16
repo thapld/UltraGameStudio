@@ -288,4 +288,23 @@ describe('tauriFetch hard HTTP budgets', () => {
     expect(native).toHaveBeenCalledExactlyOnceWith('http://127.0.0.1/model', init);
     expect(response.bodyUsed).toBe(false);
   });
+
+  it('forwards optional traceId to proxy_http without mutating request headers', async () => {
+    desktop(true);
+    ipc.invoke.mockResolvedValue(payload());
+    await tauriFetch(
+      'http://127.0.0.1/model',
+      { method: 'GET', headers: { Authorization: 'Bearer tok-1' } },
+      { traceId: 'tami-trace-99' },
+    );
+    expect(ipc.invoke).toHaveBeenCalledExactlyOnceWith('proxy_http', {
+      request: {
+        method: 'GET',
+        url: 'http://127.0.0.1/model',
+        headers: [{ name: 'Authorization', value: 'Bearer tok-1' }],
+        bodyBase64: null,
+        traceId: 'tami-trace-99',
+      },
+    });
+  });
 });

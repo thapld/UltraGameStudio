@@ -19,6 +19,7 @@
 
 use std::io::Read;
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -52,6 +53,9 @@ pub struct ProxyHttpRequest {
     /// Maximum decoded response bytes. None keeps ordinary callers unlimited.
     #[serde(default)]
     pub max_response_bytes: Option<u64>,
+    /// Optional client correlation ID for structured proxy logging.
+    #[serde(default)]
+    pub trace_id: Option<String>,
 }
 
 /// Response returned to JS; rebuilt into a standard `Response` there.
@@ -69,6 +73,23 @@ pub struct ProxyHttpResponse {
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_TIMEOUT: Duration = Duration::from_secs(1800);
+static TRACE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn resolve_trace_id(incoming: Option<&str>) -> String {
+    if let Some(raw) = incoming {
+        let sanitized: String = raw
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            .take(64)
+            .collect();
+        if !sanitized.is_empty() {
+            return sanitized;
+        }
+    }
+    let seq = TRACE_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+    format!("px-{}-{seq}", std::process::id())
+}
 
 fn status_text_for(code: u16) -> &'static str {
     match code {
@@ -98,12 +119,23 @@ fn status_text_for(code: u16) -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn collect_response(
     response: ureq::Response,
     final_url: String,
     max_response_bytes: Option<u64>,
     deadline: Option<Instant>,
 ) -> Result<ProxyHttpResponse, String> {
+    collect_response_with_len(response, final_url, max_response_bytes, deadline)
+        .map(|(payload, _)| payload)
+}
+
+fn collect_response_with_len(
+    response: ureq::Response,
+    final_url: String,
+    max_response_bytes: Option<u64>,
+    deadline: Option<Instant>,
+) -> Result<(ProxyHttpResponse, usize), String> {
     assert_http_deadline(deadline)?;
     let status = response.status();
     let status_text = {
@@ -134,6 +166,7 @@ fn collect_response(
         return Err("HTTP_RESPONSE_TOO_LARGE: proxy_http response exceeded byte limit".to_string());
     }
 
+    let body_len = bytes.len();
     let payload = ProxyHttpResponse {
         status,
         status_text,
@@ -142,7 +175,7 @@ fn collect_response(
         url: final_url,
     };
     assert_http_deadline(deadline)?;
-    Ok(payload)
+    Ok((payload, body_len))
 }
 
 // The std resolver cannot be interrupted on every OS. Bound the HTTP worker's wait,
@@ -188,15 +221,35 @@ fn proxy_http_blocking(request: ProxyHttpRequest) -> Result<ProxyHttpResponse, S
     proxy_http_blocking_started_at(request, Instant::now())
 }
 
-fn proxy_http_blocking_started_at(request: ProxyHttpRequest, started_at: Instant) -> Result<ProxyHttpResponse, String> {
-    let url = request.url.trim();
-    if url.is_empty() {
-        return Err("proxy_http: url is empty".to_string());
+fn format_transport_error(safe_url: &str, raw_url: &str, transport: &ureq::Transport) -> String {
+    let mut parts = vec![format!(
+        "proxy_http: request failed: {safe_url}: {}",
+        transport.kind()
+    )];
+    if let Some(msg) = transport.message() {
+        if !msg.is_empty() {
+            parts.push(msg.to_string());
+        }
     }
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err(format!("proxy_http: unsupported url scheme: {url}"));
+    if let Some(source) = std::error::Error::source(transport) {
+        parts.push(source.to_string());
     }
+    let joined = parts.join(": ");
+    let without_raw_url = if raw_url.is_empty() {
+        joined
+    } else {
+        joined.replace(raw_url, safe_url)
+    };
+    crate::log_redact::redact_secrets(&without_raw_url)
+}
 
+fn proxy_http_blocking_started_at(
+    request: ProxyHttpRequest,
+    started_at: Instant,
+) -> Result<ProxyHttpResponse, String> {
+    let trace_id = resolve_trace_id(request.trace_id.as_deref());
+    let raw_url = request.url.trim().to_string();
+    let safe_url = crate::log_redact::sanitize_url_for_log(&raw_url);
     let method = {
         let m = request.method.trim();
         if m.is_empty() {
@@ -205,6 +258,52 @@ fn proxy_http_blocking_started_at(request: ProxyHttpRequest, started_at: Instant
             m.to_ascii_uppercase()
         }
     };
+
+    match proxy_http_blocking_inner(request, started_at, &method, &safe_url) {
+        Ok((response, body_bytes)) => {
+            let elapsed_ms = started_at.elapsed().as_millis();
+            if (200..400).contains(&response.status) {
+                log::info!(
+                    "proxy_http trace_id={trace_id} method={method} url={safe_url} status={} elapsed_ms={elapsed_ms} bytes={body_bytes}",
+                    response.status
+                );
+            } else {
+                log::warn!(
+                    "proxy_http trace_id={trace_id} method={method} url={safe_url} status={} elapsed_ms={elapsed_ms} bytes={body_bytes}",
+                    response.status
+                );
+            }
+            Ok(response)
+        }
+        Err(err) => {
+            let scrubbed = if raw_url.is_empty() {
+                err
+            } else {
+                err.replace(&raw_url, &safe_url)
+            };
+            let safe_err = crate::log_redact::redact_secrets(&scrubbed);
+            let elapsed_ms = started_at.elapsed().as_millis();
+            log::warn!(
+                "proxy_http trace_id={trace_id} method={method} url={safe_url} error={safe_err} elapsed_ms={elapsed_ms}"
+            );
+            Err(safe_err)
+        }
+    }
+}
+
+fn proxy_http_blocking_inner(
+    request: ProxyHttpRequest,
+    started_at: Instant,
+    method: &str,
+    safe_url: &str,
+) -> Result<(ProxyHttpResponse, usize), String> {
+    let url = request.url.trim();
+    if url.is_empty() {
+        return Err("proxy_http: url is empty".to_string());
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!("proxy_http: unsupported url scheme: {safe_url}"));
+    }
 
     if request.timeout_ms.is_some_and(|timeout| timeout == 0 || timeout > MAX_TIMEOUT.as_millis() as u64) {
         return Err("HTTP_INVALID_BUDGET: proxy_http timeout must be between 1 and 1800000ms".to_string());
@@ -236,7 +335,7 @@ fn proxy_http_blocking_started_at(request: ProxyHttpRequest, started_at: Instant
     }
     let agent = builder.build();
 
-    let mut req = agent.request(&method, url);
+    let mut req = agent.request(method, url);
     for header in &request.headers {
         let name = header.name.trim();
         if name.is_empty() {
@@ -269,11 +368,11 @@ fn proxy_http_blocking_started_at(request: ProxyHttpRequest, started_at: Instant
     };
 
     match result {
-        Ok(response) => collect_response(response, final_url, request.max_response_bytes, deadline),
+        Ok(response) => collect_response_with_len(response, final_url, request.max_response_bytes, deadline),
         // A non-2xx status is a normal HTTP response for our purposes: mirror
         // browser fetch() semantics and return it instead of erroring.
-        Err(ureq::Error::Status(_, response)) => collect_response(response, final_url, request.max_response_bytes, deadline),
-        Err(err) => Err(format!("proxy_http: request failed: {err}")),
+        Err(ureq::Error::Status(_, response)) => collect_response_with_len(response, final_url, request.max_response_bytes, deadline),
+        Err(ureq::Error::Transport(transport)) => Err(format_transport_error(safe_url, url, &transport)),
     }
 }
 
@@ -402,5 +501,54 @@ mod tests {
         })).unwrap();
         let error = proxy_http_blocking(request).unwrap_err();
         assert!(error.contains("HTTP_INVALID_BUDGET"), "{error}");
+    }
+
+    #[test]
+    fn resolve_trace_id_sanitizes_truncates_and_generates_fallback() {
+        assert_eq!(resolve_trace_id(Some("  tami-123.abc_XYZ  ")), "tami-123.abc_XYZ");
+        assert_eq!(resolve_trace_id(Some("bad trace!@#id")), "badtraceid");
+        let long = "a".repeat(80);
+        assert_eq!(resolve_trace_id(Some(&long)).len(), 64);
+        let generated_1 = resolve_trace_id(Some("   !!!   "));
+        let generated_2 = resolve_trace_id(None);
+        assert!(generated_1.starts_with("px-"), "{generated_1}");
+        assert!(generated_2.starts_with("px-"), "{generated_2}");
+        assert_ne!(generated_1, generated_2);
+    }
+
+    #[test]
+    fn proxy_http_accepts_camel_case_trace_id_and_redacts_error_secrets() {
+        let request: ProxyHttpRequest = serde_json::from_value(serde_json::json!({
+            "url": "ftp://user:secretpass@example.com/resource?key=AIzaSySecret123&api_key=super_secret_123&token=tami_sk_live_999",
+            "traceId": "tami-trace-42",
+        })).unwrap();
+        assert_eq!(request.trace_id.as_deref(), Some("tami-trace-42"));
+        let err = proxy_http_blocking(request).unwrap_err();
+        assert!(!err.contains("secretpass"), "{err}");
+        assert!(!err.contains("AIzaSySecret123"), "{err}");
+        assert!(!err.contains("super_secret_123"), "{err}");
+        assert!(!err.contains("tami_sk_live_999"), "{err}");
+        assert!(!err.contains("[REDACTED]]"), "{err}");
+        assert!(err.contains("?<redacted>"), "{err}");
+    }
+
+    #[test]
+    fn proxy_http_transport_error_never_leaks_url_userinfo_or_query_key() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        let request: ProxyHttpRequest = serde_json::from_value(serde_json::json!({
+            "url": format!("http://alice:secretpass@127.0.0.1:{port}/v1beta/models?key=AIzaSySecret123&token=tami_sk_live_999"),
+            "timeoutMs": 2000,
+            "traceId": "tami-transport-test",
+        })).unwrap();
+        let err = proxy_http_blocking(request).unwrap_err();
+        assert!(!err.contains("alice"), "{err}");
+        assert!(!err.contains("secretpass"), "{err}");
+        assert!(!err.contains("AIzaSySecret123"), "{err}");
+        assert!(!err.contains("tami_sk_live_999"), "{err}");
+        assert!(!err.contains("[REDACTED]]"), "{err}");
+        assert!(err.contains(&format!("http://127.0.0.1:{port}/v1beta/models?<redacted>")), "{err}");
     }
 }

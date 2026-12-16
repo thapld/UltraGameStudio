@@ -1,3 +1,5 @@
+import { createTraceId, redactLogSecrets } from './traceId';
+
 export const DEFAULT_TAMI_BASE_URL = 'https://tami.demover.site';
 
 export const TAMI_FILE_UPLOAD_MAX_BYTES = 24 * 1024 * 1024;
@@ -80,12 +82,17 @@ export interface TamiClientOptions {
 export class TamiClientError extends Error {
   readonly status?: number;
   readonly code?: string;
+  readonly traceId?: string;
 
-  constructor(message: string, opts?: { status?: number; code?: string }) {
+  constructor(
+    message: string,
+    opts?: { status?: number; code?: string; traceId?: string },
+  ) {
     super(redactTamiSecrets(message));
     this.name = 'TamiClientError';
     this.status = opts?.status;
     this.code = opts?.code;
+    this.traceId = opts?.traceId;
   }
 }
 
@@ -98,15 +105,7 @@ export function redactTamiSecrets(
   input: string,
   extraSecrets: ReadonlyArray<string | undefined | null> = [],
 ): string {
-  let out = input
-    .replace(/tami_sk_[A-Za-z0-9._-]+/g, '[REDACTED]')
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]');
-  for (const raw of extraSecrets) {
-    const secret = raw?.trim();
-    if (!secret) continue;
-    out = out.split(secret).join('[REDACTED]');
-  }
-  return out;
+  return redactLogSecrets(input, extraSecrets);
 }
 
 export function estimateBase64ByteLength(base64: string): number {
@@ -263,13 +262,14 @@ function normalizeArtSetRecord(raw: unknown): TamiArtSet {
 async function resolveDefaultFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
+  traceId?: string,
 ): Promise<Response> {
   if (
     typeof window !== 'undefined' &&
     '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>)
   ) {
     const { tauriFetch } = await import('./tauri');
-    return tauriFetch(input, init);
+    return tauriFetch(input, init, traceId ? { traceId } : undefined);
   }
   return fetch(input, init);
 }
@@ -332,12 +332,23 @@ function extractExistingItemArtCandidate(
 export class TamiClient {
   readonly baseUrl: string;
   private readonly apiKey: string;
-  private readonly fetchFn: typeof fetch;
+  private readonly fetchFn?: typeof fetch;
 
   constructor(options: TamiClientOptions = {}) {
     this.baseUrl = normalizeTamiBaseUrl(options.baseUrl);
     this.apiKey = options.apiKey?.trim() ?? '';
-    this.fetchFn = options.fetchFn ?? resolveDefaultFetch;
+    this.fetchFn = options.fetchFn;
+  }
+
+  private dispatchFetch(
+    url: string,
+    init: RequestInit,
+    traceId: string,
+  ): Promise<Response> {
+    if (this.fetchFn) {
+      return this.fetchFn(url, init);
+    }
+    return resolveDefaultFetch(url, init, traceId);
   }
 
   private redact(text: string): string {
@@ -380,18 +391,27 @@ export class TamiClient {
     }
 
     const url = this.resolveUrl(path);
+    const traceId = createTraceId('tami');
     let response: Response;
     try {
-      response = await this.fetchFn(url, {
-        method: init.method ?? 'GET',
-        headers,
-        body: init.body,
-      });
+      response = await this.dispatchFetch(
+        url,
+        {
+          method: init.method ?? 'GET',
+          headers,
+          body: init.body,
+        },
+        traceId,
+      );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      throw new TamiClientError(this.redact(`Tami request failed: ${msg}`), {
-        code: 'NETWORK_ERROR',
-      });
+      throw new TamiClientError(
+        this.redact(`Tami request failed: ${msg} [trace=${traceId}]`),
+        {
+          code: 'NETWORK_ERROR',
+          traceId,
+        },
+      );
     }
 
     if (init.allowNotFoundNull && response.status === 404) {
@@ -406,13 +426,17 @@ export class TamiClient {
       } catch {
         if (!response.ok) {
           throw new TamiClientError(
-            this.redact(`Tami HTTP ${response.status}: ${rawText.slice(0, 300)}`),
-            { status: response.status, code: 'HTTP_ERROR' },
+            this.redact(
+              `Tami HTTP ${response.status}: ${rawText.slice(0, 300)} [trace=${traceId}]`,
+            ),
+            { status: response.status, code: 'HTTP_ERROR', traceId },
           );
         }
         throw new TamiClientError(
-          this.redact(`Invalid JSON from Tami (${response.status}).`),
-          { status: response.status, code: 'INVALID_JSON' },
+          this.redact(
+            `Invalid JSON from Tami (${response.status}). [trace=${traceId}]`,
+          ),
+          { status: response.status, code: 'INVALID_JSON', traceId },
         );
       }
     }
@@ -430,9 +454,10 @@ export class TamiClient {
         (isRecord(parsed.error) && typeof parsed.error.code === 'string'
           ? parsed.error.code
           : undefined);
-      throw new TamiClientError(this.redact(errMsg), {
+      throw new TamiClientError(this.redact(`${errMsg} [trace=${traceId}]`), {
         status: response.status,
         code: errCode ?? 'TAMI_API_ERROR',
+        traceId,
       });
     }
 
@@ -442,8 +467,8 @@ export class TamiClient {
         rawText.slice(0, 300) ||
         response.statusText;
       throw new TamiClientError(
-        this.redact(`Tami HTTP ${response.status}: ${detail}`),
-        { status: response.status, code: 'HTTP_ERROR' },
+        this.redact(`Tami HTTP ${response.status}: ${detail} [trace=${traceId}]`),
+        { status: response.status, code: 'HTTP_ERROR', traceId },
       );
     }
 
@@ -466,29 +491,42 @@ export class TamiClient {
       });
     }
     const url = this.resolveUrl(trimmed);
+    const traceId = createTraceId('tami');
     let response: Response;
     try {
-      response = await this.fetchFn(url, {
-        method: 'GET',
-      });
+      response = await this.dispatchFetch(
+        url,
+        {
+          method: 'GET',
+        },
+        traceId,
+      );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new TamiClientError(
-        this.redact(`Failed to download public asset: ${msg}`),
-        { code: 'NETWORK_ERROR' },
+        this.redact(`Failed to download public asset: ${msg} [trace=${traceId}]`),
+        { code: 'NETWORK_ERROR', traceId },
       );
     }
     if (!response.ok) {
       throw new TamiClientError(
-        this.redact(`Asset download HTTP ${response.status} for ${url}`),
-        { status: response.status, code: 'ASSET_DOWNLOAD_FAILED' },
+        this.redact(
+          `Asset download HTTP ${response.status} for ${url} [trace=${traceId}]`,
+        ),
+        { status: response.status, code: 'ASSET_DOWNLOAD_FAILED', traceId },
       );
     }
     const buf = new Uint8Array(await response.arrayBuffer());
     if (buf.byteLength === 0) {
-      throw new TamiClientError(`Downloaded empty asset (0 bytes) from ${url}`, {
-        code: 'EMPTY_ASSET_BODY',
-      });
+      throw new TamiClientError(
+        this.redact(
+          `Downloaded empty asset (0 bytes) from ${url} [trace=${traceId}]`,
+        ),
+        {
+          code: 'EMPTY_ASSET_BODY',
+          traceId,
+        },
+      );
     }
     return {
       bytes: buf,

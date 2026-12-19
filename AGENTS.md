@@ -13,12 +13,18 @@
   - Test (`<TEST_CMD>`): `cargo test`
 - **Security Scan** *(when `osv-scanner` is installed)*: `osv-scanner scan source -r .`
 
-## Allowed Models & Cross-Model Review
+## Allowed Models & Cross-Model Review (`neonskill v2.16.0`)
 
-- **Antigravity**: `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-4-neon`, `claude-sonnet-5-5`, `claude-opus-5-5`
+- **Antigravity**: `gemini-helium`, `gemini-4-carbon`, `gemini-4-neon`, `claude-sonnet-5-5`, `claude-opus-5-5` *(legacy fallback: `gemini-4-hydrogen` only if separate quota remains)*
 - **Codex**: `gpt-6-luna`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`
 - **Claude**: `haiku`, `sonnet`, `opus`, `fable`
-- Cross-model review is mandatory: `neon-review` must run on a different provider/model family than the implementer. Never downgrade coding, review, or test work to `flash_lite` or unlisted providers.
+- **Tier routing**:
+  - **Tier 1 (Scout / UI trace)**: `antigravity/gemini-helium` (`low`) → `codex/gpt-6-luna` (`low`–`medium`) → `claude/haiku` (`low`–`medium`). No spillover to `gemini-4-neon`.
+  - **Tier 2 (`neon-ship`, `neon-merge`, `neon-init`, `neon-cleanup`, `neon-handoff`)**: `antigravity/gemini-helium` (`low`–`medium`) → `codex/gpt-6.2-sol` (`low`) / `gpt-6-luna` (`medium`) → `claude/sonnet` (`low`–`medium`) → `antigravity/gemini-4-carbon` (`low`–`medium`). No spillover to `gemini-4-neon`.
+  - **Tier 3 (`neon-slice`, `neon-fix`, `/swarm` & `neon-teamwork` workers)**: `antigravity/gemini-helium` (`medium`; hard slices: `high`) → `codex/gpt-6.2-sol` (`medium`–`high`) → `claude/sonnet` (`medium`–`high`) → `antigravity/gemini-4-carbon` (`medium`–`high`, or legacy `gemini-4-hydrogen` if separate quota remains). Never auto-route `neon-slice` to `gemini-4-neon`.
+  - **Tier 4 (`neon-plan`, `neon-review`, `@verifier`, `neon-eval`, Coordinator)**: `gemini-4-neon` (`high`) → `claude/opus` (`high`) → `codex/gpt-6.2-sol` / `gpt-6.2-astra` (`high`) → `gemini-4-carbon` (`high`).
+  - **Tier 5 (Firefighting / 2-strike stuck bug)**: `gemini-4-neon` (`xhigh`) → `claude/fable` (`high`–`xhigh`) / `opus` (`xhigh`) → `codex/gpt-6.2-sol` / `gpt-6.2-astra` (`xhigh`).
+- Cross-model review is mandatory: `neon-review` must run on a different provider/model family than the implementer (`Helium` → `Neon` / `Claude Opus` / `Codex`). Never downgrade coding, review, or test work to `flash_lite` or unlisted providers.
 - `Hard Stop: if available ∩ allowed is empty, stop and ask the user.`
 
 ## Done Means

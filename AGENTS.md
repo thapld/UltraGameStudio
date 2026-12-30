@@ -13,18 +13,19 @@
   - Test (`<TEST_CMD>`): `cargo test`
 - **Security Scan** *(when `osv-scanner` is installed)*: `osv-scanner scan source -r .`
 
-## Allowed Models & Cross-Model Review (`neonskill v2.16.0`)
+## Allowed Models & Cross-Model Review (`neonskill v3.2.1`)
 
-- **Antigravity**: `gemini-helium`, `gemini-4-carbon`, `gemini-4-neon`, `claude-sonnet-5-5`, `claude-opus-5-5` *(legacy fallback: `gemini-4-hydrogen` only if separate quota remains)*
-- **Codex**: `gpt-6-luna`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`
-- **Claude**: `haiku`, `sonnet`, `opus`, `fable`
-- **Tier routing**:
-  - **Tier 1 (Scout / UI trace)**: `antigravity/gemini-helium` (`low`) → `codex/gpt-6-luna` (`low`–`medium`) → `claude/haiku` (`low`–`medium`). No spillover to `gemini-4-neon`.
-  - **Tier 2 (`neon-ship`, `neon-merge`, `neon-init`, `neon-cleanup`, `neon-handoff`)**: `antigravity/gemini-helium` (`low`–`medium`) → `codex/gpt-6.2-sol` (`low`) / `gpt-6-luna` (`medium`) → `claude/sonnet` (`low`–`medium`) → `antigravity/gemini-4-carbon` (`low`–`medium`). No spillover to `gemini-4-neon`.
-  - **Tier 3 (`neon-slice`, `neon-fix`, `/swarm` & `neon-teamwork` workers)**: `antigravity/gemini-helium` (`medium`; hard slices: `high`) → `codex/gpt-6.2-sol` (`medium`–`high`) → `claude/sonnet` (`medium`–`high`) → `antigravity/gemini-4-carbon` (`medium`–`high`, or legacy `gemini-4-hydrogen` if separate quota remains). Never auto-route `neon-slice` to `gemini-4-neon`.
-  - **Tier 4 (`neon-plan`, `neon-review`, `@verifier`, `neon-eval`, Coordinator)**: `gemini-4-neon` (`high`) → `claude/opus` (`high`) → `codex/gpt-6.2-sol` / `gpt-6.2-astra` (`high`) → `gemini-4-carbon` (`high`).
-  - **Tier 5 (Firefighting / 2-strike stuck bug)**: `gemini-4-neon` (`xhigh`) → `claude/fable` (`high`–`xhigh`) / `opus` (`xhigh`) → `codex/gpt-6.2-sol` / `gpt-6.2-astra` (`xhigh`).
-- Cross-model review is mandatory: `neon-review` must run on a different provider/model family than the implementer (`Helium` → `Neon` / `Claude Opus` / `Codex`). Never downgrade coding, review, or test work to `flash_lite` or unlisted providers.
+- **Antigravity (`--agent antigravity`)**: `gemini-helium` (T1–T3), `gemini-4-neon` (T4–T5), `gemini-4-carbon` (`high` max — **NEVER `xhigh`**, strictly **T5 Security / Adversarial Audit** & Design Council Soft Fallback only; **NEVER** T1–T3 or routine T4 fallback). Never invoke Claude via `--agent antigravity`.
+- **Claude (`--agent claude` — dynamic aliases)**: `haiku` (T1), `sonnet` (T2–T3), `opus` (T4–T5), `fable` (T5 Security / Adversarial Audit & firefighting).
+- **Codex (`--agent codex` — live latest)**: use the newest live model from `neonskill routing check` / `orca agent models --agent codex` (prefer latest `sol` if live, otherwise newest live model such as `gpt-6-luna`; never older replaced versions like `gpt-5.6-*`).
+- **Tier routing (`v3.2.0` / `v3.2.1`)**:
+  - **Tier 1 (Scout / UI trace)**: `antigravity/gemini-helium` (`low`) → `claude/haiku` (`low`) → `codex/<live-latest>` (`low`). No spillover to `neon` or `gemini-4-carbon`.
+  - **Tier 2 (`neon-ship`, `neon-merge`, `neon-init`, `neon-cleanup`, `neon-handoff`)**: `antigravity/gemini-helium` (`low`–`medium`) → `claude/sonnet` (`low`–`medium`) → `codex/<live-latest>` (`medium`). No spillover to `neon` or `gemini-4-carbon`.
+  - **Tier 3 (`neon-slice`, `neon-fix`, `/swarm` & `neon-teamwork` workers)**: `antigravity/gemini-helium` (`medium`–`high`) → `claude/sonnet` (`high`) → `codex/<live-latest>` (`high`). Never auto-route to `neon` or `gemini-4-carbon`.
+  - **Tier 4 (`neon-plan`, Design Council, `neon-review`, `@verifier`, `neon-eval`, Coordinator)**: `antigravity/gemini-4-neon` (`high`) ↔ `claude/opus` (`high`) → `codex/<live-latest>` (`high`). Mandatory T4 Design Council (max 2 rounds, `Design Council:` receipt in `SPEC.md`, unresolved escalated to Gate 1) for non-trivial architecture/features. No routine `gemini-4-carbon` fallback on T4.
+  - **Tier 5 (Security / Adversarial Audit & Firefighting)**: Security/Adversarial Audit (auth, billing, wallet, migration, concurrency, crypto, multi-tenant): `antigravity/gemini-4-carbon` (`high`, never `xhigh`) alongside `claude/fable` (`high`–`xhigh`). Firefighting / 2-strike: `antigravity/gemini-4-neon` (`xhigh`) → `claude/fable` (`high`–`xhigh`) / `claude/opus` (`xhigh`) → `codex/<live-latest>` (`xhigh`).
+- **Soft Cross-Model Review**: prefer a different provider/model than the implementer; if unavailable, fall back to a fresh-context session on the current provider (never hard-block). Never downgrade coding, review, or test work to `flash_lite` or unlisted providers.
+- **Live check**: verify live catalog via `neonskill routing check` or `orca agent models --agent <id>`.
 - `Hard Stop: if available ∩ allowed is empty, stop and ask the user.`
 
 ## Done Means
@@ -58,7 +59,7 @@
 
 Run routine read, edit, and local check steps without stopping. **Stop and wait for owner approval before:**
 1. **Gate 1**: Implementing code after `SPEC.md` is written.
-2. **Gate 2**: Merging into `main` or marking a PR Ready.
+2. **Gate 2**: Merging into `main` or marking a PR Ready. (After merge, clean up merged secondary worktrees automatically once clean and verified.)
 3. Running `git push --force`, production deploys, any write/activate operation on live Tami CMS production, destructive deletes, or paid API/infrastructure spend.
 
 ## Hard Operational Constraints
